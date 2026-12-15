@@ -1,0 +1,89 @@
+// Все игровые числа TopTanks собраны здесь, чтобы правила было легко менять.
+
+export const GAME = {
+  width: 960,
+  height: 640,
+  title: 'TopTanks',
+} as const;
+
+export const COLORS = {
+  sky: 0x8fd6d0,
+  skyLight: 0xc9efdf,
+  sun: 0xfff0b5,
+  duneFar: 0x7fc0b3,
+  duneMid: 0x5aa99a,
+  terrain: 0xd39a5d,
+  terrainDark: 0xb87a43,
+  terrainEdge: 0x6f4a2f,
+  ink: 0x12303a,
+  panel: 0x12303a,
+  panelLight: 0x1d4a55,
+  cream: 0xfff4dc,
+  player: 0x1f9d8b,
+  playerAccent: 0x9fe3d3,
+  enemy: 0xd95d39,
+  enemyAccent: 0xffc08a,
+  projectile: 0xffd166,
+  explosion: 0xffb703,
+  damage: 0xfff4dc,
+  fireButton: 0xffb703,
+  fireButtonDisabled: 0x6b7f82,
+  hpPlayer: 0x19a89d,
+  hpEnemy: 0xe2573e,
+  hpBack: 0x0a2027,
+  trajectory: 0xfff4dc,
+  white: 0xffffff,
+} as const;
+
+export const TERRAIN = {
+  cellWidth: 8,
+  baseline: 505,
+  minHeight: 190,
+  maxHeight: 610,
+  craterRadius: 64,
+  craterDepth: 38,
+} as const;
+
+export const TANK = {
+  playerX: 150,
+  enemyX: 810,
+  maxHp: 100,
+  turretPivotY: 30,
+  barrelLength: 46,
+  hitRadius: 28,
+  hitOffsetY: 18,
+} as const;
+
+export const AIM = {
+  minAngle: 5,
+  maxAngle: 85,
+  minPower: 15,
+  maxPower: 100,
+  defaultAngle: 50,
+  defaultPower: 50,
+  angleSpeed: 42,
+  powerSpeed: 48,
+} as const;
+
+export const PROJECTILE = {
+  gravity: 520,
+  minSpeed: 360,
+  maxSpeed: 760,
+  radius: 6,
+  explosionRadius: 72,
+  maxDirectDamage: 45,
+  maxSplashDamage: 32,
+  minSplashDamage: 8,
+} as const;
+
+export const AI = {
+  turnDelayMs: 850,
+  shotDelayMs: 500,
+  accuracy: 0.72,
+  minAngle: 15,
+  maxAngle: 75,
+  minPower: 25,
+  maxPower: 100,
+  angleStep: 3,
+  powerStep: 5,
+} as const;

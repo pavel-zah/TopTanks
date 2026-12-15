@@ -1,0 +1,37 @@
+// Адаптер платформы: один билд для GitHub Pages (mock) и VK Mini Apps (позже).
+// VK Bridge и VKWebAppInit подключим отдельной реализацией.
+
+export interface PlatformAdapter {
+  readonly name: 'web' | 'vk';
+  init(): Promise<void>;
+  load(key: string): Promise<string | null>;
+  save(key: string, value: string): Promise<void>;
+}
+
+class MockPlatformAdapter implements PlatformAdapter {
+  readonly name = 'web' as const;
+
+  async init(): Promise<void> {
+    // Локальная версия не требует инициализации SDK.
+  }
+
+  async load(key: string): Promise<string | null> {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  async save(key: string, value: string): Promise<void> {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // В приватном режиме/при переполнении просто игнорируем сохранение.
+    }
+  }
+}
+
+export function createPlatformAdapter(): PlatformAdapter {
+  return new MockPlatformAdapter();
+}
