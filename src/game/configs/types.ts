@@ -74,6 +74,12 @@ export interface WeaponConfig {
   blastRadius: number;
   /** Базовый урон одного попадания/выстрела в HP. */
   damage: number;
+  /** Максимальный сплэш-урон у эпицентра взрыва (на расстоянии 0). */
+  splashMaxDamage: number;
+  /** Минимальный сплэш-урон на границе blastRadius. */
+  splashMinDamage: number;
+  /** Радиус кратера в рельефе при взрыве, px; 0 — рельеф не разрушается. */
+  craterRadius: number;
   /** Сила импульса отбрасывания от эпицентра; 0 — не отбрасывает. */
   knockbackForce: number;
   /** Число снарядов/выстрелов за одну атаку (целое, >= 1). */

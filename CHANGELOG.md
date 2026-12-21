@@ -2,6 +2,112 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Подготовка к ДЗ №2 — срез 5: оружие, боезапас и Turn Delay
+
+**Что сделано:**
+
+- `src/game/configs/types.ts` и `src/game/configs/weapons.ts` — `WeaponConfig` аккуратно
+  расширен data-driven полями `splashMaxDamage`, `splashMinDamage`, `craterRadius` (урон,
+  радиус взрыва и кратер теперь берутся из конфига оружия, а не из `PROJECTILE`/сцены):
+  - базука: `damage: 45`, `splashMaxDamage: 32`, `splashMinDamage: 8`, `blastRadius: 72`,
+    `craterRadius: 64`, `affectedByWind: true`, `ammo: -1`, `turnDelay: 0` (инвариант
+    срезов 1–4 сохранён);
+  - граната: `damage: 38`, `splashMaxDamage: 28`, `splashMinDamage: 8`, `blastRadius: 64`,
+    `craterRadius: 56`, `fuseTime: 3`, `bounces: true`, `affectedByWind: false`, `ammo: -1`,
+    `turnDelay: 0`;
+  - дробовик: `category: 'hitscan'`, `damage: 16`, `splashMaxDamage: 12`,
+    `splashMinDamage: 4`, `blastRadius: 26`, `craterRadius: 18`, `projectilesCount: 2`,
+    `affectedByWind: false`, `bounces: false`, `fuseTime: 0`, `ammo: 2`, `turnDelay: 0`.
+  `knockbackForce` сохранён в конфигах, но в бою пока не используется (срез 6).
+- `src/game/core/weapons.ts` — чистая логика без Phaser/DOM/таймеров (обычные объекты,
+  импорты с `.ts` для Node 24): `createWeaponAmmo`, `getOwnTurnNumber`
+  (`Math.ceil(turnNumber / 2)`), `isWeaponUnlocked`, `canUseWeapon`, `consumeWeaponAmmo`
+  (один заряд за атаку, не за снаряд; `-1` не меняется, конечный не ниже 0),
+  `getDirectDamage`, `computeSplashDamage` (линейно `splashMaxDamage → splashMinDamage` в
+  пределах `blastRadius`, `Math.round`, вне радиуса 0), `getSpreadAngles`.
+- `src/game/core/weapons.test.mjs` — 10 unit-тестов на встроенном `node --test`:
+  `getOwnTurnNumber` (1→1, 2→1, 3→2, 4→2, 5→3), `createWeaponAmmo` для `WEAPONS`,
+  `consumeWeaponAmmo` (2→1→0→0, бесконечный −1, списание за атаку), `isWeaponUnlocked`/
+  `canUseWeapon` (turnDelay 0 и синтетический 2, нулевой/бесконечный запас, комбинации),
+  урон базуки 45 / 32→8 / 72 / вне радиуса 0 и монотонность, урон гранаты и дробовика из
+  конфигов, контракт полей `WEAPONS`/`getWeaponConfig`, `getSpreadAngles`.
+  В `package.json` script `test` добавлен четвёртый набор; всего 40 тестов.
+- `src/game/constants.ts` — добавлены `AIM.minAngleHitscan: -15` (дробовику можно целиться
+  чуть вниз; для базуки/гранаты остался `AIM.minAngle: 5`), `WEAPON_FX`
+  (`grenadeRestitution: 0.55`, `shotgunSpreadDeg: 3`, `hitscanStep: 2`, `tracerWidth: 2`,
+  `tracerDurationMs: 140`, `previewStep: 0.065`, `previewSteps: 30`,
+  `hitscanPreviewDotEvery: 10`), `WEAPON_HUD` (раскладка карточек 112×54, gap 8,
+  rightMargin 20, centerY 583), цвета `grenadeProjectile` и `tracer`. Из `PROJECTILE` удалены
+  ставшие дублирующими `explosionRadius`, `maxDirectDamage`, `maxSplashDamage`,
+  `minSplashDamage` (использовались только сценой); `gravity/minSpeed/maxSpeed/radius`,
+  `AIM.maxAngle/minPower/maxPower` не менялись. `TERRAIN.craterRadius` оставлен (используется
+  тестами маски), сцена режет кратер по `weapon.craterRadius`.
+- `src/game/GameScene.ts`:
+  - раздельные `playerWeapon`/`enemyWeapon` (враг всегда базука), `playerAmmo =
+    createWeaponAmmo(WEAPONS)`; `resetState()` сбрасывает выбор на базуку и полный боезапас;
+  - выбор оружия игроком: клавиши `1`/`2`/`3` (`KeyCodes.ONE/TWO/THREE`) и три кнопки-карточки
+    HUD внизу справа (название, `∞`/число заряда или «Ход N» при `turnDelay`, жёлтая подсветка
+    выбранного, серые недоступные с отключённым вводом); только в `PLAYER_CONTROL` +
+    `activeSide === 'player'` и по `canUseWeapon`; успешный выбор меняет `playerWeapon`,
+    прижимает угол к диапазону оружия и шлёт `weapon_selected` (`{ weapon_id }`); вне хода
+    игрока/в полёте/отступлении выбор игнорируется; HUD обновляется только по изменениям
+    (выбор/выстрел/начало хода/`create()`); нижняя подсказка обновлена;
+  - авто-переключение на базуку при начале хода игрока и после расхода последнего заряда
+    (`ensurePlayerWeaponAvailable`), дополнительная проверка `canUseWeapon` в `launchShot`;
+  - `launchShot(owner)`: оружие стороны, проверка для игрока, угол/дуло/скорость до списания,
+    `turn.beginProjectile()`, списание заряда один раз за атаку, обновление HUD, старые
+    `shot_player`/`shot_enemy` (`{ angle, power }`) и новое `shot_fired`
+    (`{ weapon_id, turn, affectedByWind, owner }`); для `hitscan` — `resolveHitscan` сразу,
+    без летящего снаряда; иначе `Projectile` с `weapon` и `fuseRemaining = weapon.fuseTime`
+    (цвет круга по категории);
+  - граната: ветер `windAcceleration(wind, projectile.weapon.affectedByWind)` = 0; таймер
+    `fuseRemaining` уменьшается на шаг подшага; по истечении — взрыв в текущей точке с
+    `directHit = false`; прямое попадание — взрыв сразу; выход за границы — `resolveMiss`;
+    столкновение с твёрдым рельефом при `bounces && fuseTime > 0` — возврат на предыдущую
+    не-твёрдую позицию и `reflectVelocity(..., WEAPON_FX.grenadeRestitution)`, таймер идёт
+    дальше; без `bounces` — взрыв при контакте как у базуки;
+  - дробовик: `resolveHitscan` пускает `projectilesCount` лучей через `getSpreadAngles` из
+    дула; `traceHitscanRay` шагает по 2 px до круга танка (`TANK.hitRadius`, `direct: true`),
+    твёрдого рельефа (`direct: false`) или края экрана (мимо); на каждое попадание — трассер
+    (`Graphics` + tween с `destroy`), `spawnExplosion`, урон/кратер из конфига,
+    `projectile_hit` (`{ weapon_id, owner, direct }`), `redraw(dirty)`; после лучей —
+    `syncTankGround()`, `updateHud()`, ровно один `turn.beginRetreat()`, статус и
+    `scheduleRetreatEnd()`; урон/кратеры применяются последовательно;
+  - `applyDamage`/`resolveExplosion` переведены на `weapon.damage`/`computeSplashDamage`/
+    `weapon.craterRadius`; для базуки сохранены 45 / 32→8 / радиус 72 / кратер 64,
+    `enemyDamageMultiplier`, `hit_tank` и прежние эффекты; `projectile_hit` отправляется на
+    каждое попадание (взрыв снаряда и каждый луч дробовика);
+  - `drawTrajectory()` использует `playerWeapon`: для базуки/гранаты `stepProjectile` с
+    ветром по `affectedByWind` (граната без ветра), для хитскана — прямые лучи разброса до
+    рельефа/края без гравитации/ветра; `previewMotion` переиспользуется;
+  - ИИ (`findEnemyShot`/`simulateEnemyShot`) использует `enemyWeapon` (базука, ветер влияет);
+    сетка, шум, задержки не менялись.
+- Обновлены `docs/ARCHITECTURE.md` и `README.md`.
+
+**Проверки:** `npm run test` — 4 набора, 40 тестов (все проходят); `npm run typecheck` — без
+ошибок; `npm run build` — успешно; бандл `dist/assets/index-*.js`: 1397.46 kB → 1403.99 kB
+(gzip 366.87 → 368.54 kB, +1.67 kB). Smoke в headless Chrome (CDP, dev-сервер): старт — выбрана
+базука, карточки `∞`/2/`∞`; выбор клавишами `1`/`2`/`3` и кликом по карточке шлёт
+`weapon_selected`; базука 50°/50 при ветре 0…−5 — прямое попадание 45, `projectile_hit`
+`direct: true`; дробовик с чистого старта в центр врага — 2 луча, 2×16 = 32 урона, 2
+`projectile_hit`, заряд 2→1; второй выстрел в землю — 2 луча, заряд 1→0 и авто-возврат базуки
+без `weapon_selected`, пустой дробовик не выбирается клавишей и карточкой; выбор игнорируется
+в ход врага и в отступлении; граната (низкий выстрел) — `affectedByWind: false`, взрыв по
+таймеру через ~3016 мс, `projectile_hit` `direct: false`; бой завершается (победа/поражение),
+`R` перезапускает бой и сбрасывает заряды/выбор (дробовик снова доступен); ошибок страницы,
+исключений и warning/error в консоли нет. Dev-сервер остановлен.
+
+**Что не менялось / не входит:** HP 100, генерация ветра и его правила, топливо/движение/
+отступление 3 с, рельеф/кислота/отрисовка, сетка/шум/тайминги ИИ (враг по-прежнему только
+базука), старые события и их параметры (`shot_player`/`shot_enemy` `{ angle, power }`,
+`hit_tank` `{ target, damage, owner }`, `turn_start`, `battle_start/end/restart`);
+`core/turnState.ts`, `core/terrainMask.ts`, `core/events.ts`, `AnalyticsService`,
+`PlatformAdapter`, `config.ts`, `main.ts`, `style.css`, `index.html`, `configs/bots.ts`,
+`configs/levels.ts`, `configs/index.ts` не менялись. Не добавлялись: отбрасывание/knockback,
+fall damage, ring-out/урон кислоты, бочки/мины/ящики, Sudden Death, движение и выбор оружия
+ИИ, профили ботов/пристрелка/фаза 2, таймер хода, пауза/настройки/звук, мета-прогрессия;
+новых зависимостей, ассетов и имён событий нет.
+
 ## Подготовка к ДЗ №2 — срез 4: баллистика, ветер, топливо и движение
 
 **Что сделано:**

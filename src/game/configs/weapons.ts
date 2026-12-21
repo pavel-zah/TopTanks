@@ -1,4 +1,4 @@
-// Стартовый набор оружия этапов 1–2 ГДД (срез 1, к сцене пока не подключён).
+// Стартовый набор оружия этапов 1–2 ГДД (срез 5: подключён к GameScene через core/weapons.ts).
 // Все числа — в конфигах; значения можно менять без правки логики боя.
 
 import type { WeaponConfig } from './types';
@@ -13,6 +13,9 @@ export const WEAPONS: readonly WeaponConfig[] = [
     fuseTime: 0, // взрыв при контакте
     blastRadius: 72,
     damage: 45,
+    splashMaxDamage: 32, // сплэш 32 → 8 в радиусе 72
+    splashMinDamage: 8,
+    craterRadius: 64,
     knockbackForce: 320,
     projectilesCount: 1,
     turnDelay: 0, // доступна с первого хода
@@ -27,6 +30,9 @@ export const WEAPONS: readonly WeaponConfig[] = [
     fuseTime: 0, // попадание мгновенное
     blastRadius: 26, // малый радиус взрыва
     damage: 16, // за один выстрел; projectilesCount: 2 даёт до 32 за ход
+    splashMaxDamage: 12,
+    splashMinDamage: 4,
+    craterRadius: 18, // небольшой кратер от каждого луча
     knockbackForce: 80,
     projectilesCount: 2, // два выстрела за ход
     turnDelay: 0,
@@ -41,6 +47,9 @@ export const WEAPONS: readonly WeaponConfig[] = [
     fuseTime: 3, // таймер взрыва 1–5 сек
     blastRadius: 64,
     damage: 38,
+    splashMaxDamage: 28,
+    splashMinDamage: 8,
+    craterRadius: 56,
     knockbackForce: 260,
     projectilesCount: 1,
     turnDelay: 0,

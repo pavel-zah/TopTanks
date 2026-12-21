@@ -31,6 +31,8 @@ export const COLORS = {
   enemy: 0xd95d39,
   enemyAccent: 0xffc08a,
   projectile: 0xffd166,
+  grenadeProjectile: 0x9be564,
+  tracer: 0xfff4dc,
   explosion: 0xffb703,
   damage: 0xfff4dc,
   fireButton: 0xffb703,
@@ -87,6 +89,8 @@ export const TANK = {
 
 export const AIM = {
   minAngle: 5,
+  // Дробовик (хитскан) может целиться чуть вниз: враг на старте чуть ниже линии 0°.
+  minAngleHitscan: -15,
   maxAngle: 85,
   minPower: 15,
   maxPower: 100,
@@ -101,10 +105,34 @@ export const PROJECTILE = {
   minSpeed: 360,
   maxSpeed: 760,
   radius: 6,
-  explosionRadius: 72,
-  maxDirectDamage: 45,
-  maxSplashDamage: 32,
-  minSplashDamage: 8,
+} as const;
+
+// Поведение оружия сверх конфигов: рикошет гранаты, разброс/шаг хитскана, предпросмотр.
+export const WEAPON_FX = {
+  // Доля скорости, сохраняемая гранатой при отскоке от рельефа.
+  grenadeRestitution: 0.55,
+  // Дробовик (хитскан): полный разброс лучей в градусах и шаг трассировки в px.
+  shotgunSpreadDeg: 3,
+  hitscanStep: 2,
+  // Трассер выстрела дробовика: толщина линии и время жизни в мс.
+  tracerWidth: 2,
+  tracerDurationMs: 140,
+  // Предпросмотр траектории: шаг по времени (с) и число точек.
+  previewStep: 0.065,
+  previewSteps: 30,
+  // Предпросмотр хитскана: точка каждые N шагов луча.
+  hitscanPreviewDotEvery: 10,
+} as const;
+
+// Раскладка кнопок-карточек оружия в нижней правой части HUD (960×640).
+export const WEAPON_HUD = {
+  cardWidth: 112,
+  cardHeight: 54,
+  gap: 8,
+  rightMargin: 20,
+  centerY: GAME.height - 57,
+  titleOffsetY: -11,
+  ammoOffsetY: 11,
 } as const;
 
 // Ветер (ГДД §3.1): сила от −10 (влево) до +10 (вправо).

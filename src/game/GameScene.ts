@@ -1,10 +1,23 @@
 import Phaser from 'phaser';
-import { AI, AIM, COLORS, GAME, MOVEMENT, PROJECTILE, TANK, TERRAIN, TURN, WIND } from './constants';
-import { getWeaponConfig } from './configs/weapons';
+import {
+  AI,
+  AIM,
+  COLORS,
+  GAME,
+  MOVEMENT,
+  PROJECTILE,
+  TANK,
+  TURN,
+  WEAPON_FX,
+  WEAPON_HUD,
+  WIND,
+} from './constants';
+import { WEAPONS, getWeaponConfig } from './configs/weapons';
 import type { WeaponConfig } from './configs/types';
 import {
   computeLaunchVelocity,
   generateWind,
+  reflectVelocity,
   stepProjectile,
   windAcceleration,
 } from './core/ballistics';
@@ -12,6 +25,16 @@ import type { ProjectileMotion } from './core/ballistics';
 import { TerrainMask } from './core/terrainMask';
 import { TURN_STATE, TurnStateMachine } from './core/turnState';
 import type { TurnSide, TurnState } from './core/turnState';
+import {
+  canUseWeapon,
+  computeSplashDamage,
+  consumeWeaponAmmo,
+  createWeaponAmmo,
+  getDirectDamage,
+  getOwnTurnNumber,
+  getSpreadAngles,
+  isWeaponUnlocked,
+} from './core/weapons';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
 
@@ -21,7 +44,16 @@ interface Projectile {
   vx: number;
   vy: number;
   owner: TurnSide;
+  weapon: WeaponConfig;
+  fuseRemaining: number;
   dot: Phaser.GameObjects.Arc;
+}
+
+interface WeaponCardView {
+  weapon: WeaponConfig;
+  background: Phaser.GameObjects.Rectangle;
+  nameText: Phaser.GameObjects.Text;
+  ammoText: Phaser.GameObjects.Text;
 }
 
 interface TankView {
@@ -43,7 +75,9 @@ export class GameScene extends Phaser.Scene {
 
   private turn!: TurnStateMachine;
   private projectile: Projectile | null = null;
-  private weapon!: WeaponConfig;
+  private playerWeapon!: WeaponConfig;
+  private enemyWeapon!: WeaponConfig;
+  private playerAmmo!: Record<string, number>;
   private wind = 0;
   private previousWind: number | null = null;
   private playerFuel: number = MOVEMENT.maxFuel;
@@ -72,6 +106,7 @@ export class GameScene extends Phaser.Scene {
   private fuelText!: Phaser.GameObjects.Text;
   private moveLeftButton!: Phaser.GameObjects.Rectangle;
   private moveRightButton!: Phaser.GameObjects.Rectangle;
+  private weaponCards: WeaponCardView[] = [];
 
   private resultLayer!: Phaser.GameObjects.Container;
   private resultTitle!: Phaser.GameObjects.Text;
@@ -83,6 +118,7 @@ export class GameScene extends Phaser.Scene {
   private restartKey!: Phaser.Input.Keyboard.Key;
   private moveLeftKey!: Phaser.Input.Keyboard.Key;
   private moveRightKey!: Phaser.Input.Keyboard.Key;
+  private weaponKeys!: Phaser.Input.Keyboard.Key[];
 
   constructor() {
     super('GameScene');
@@ -108,6 +144,7 @@ export class GameScene extends Phaser.Scene {
     this.updateHud();
     this.updateWindHud();
     this.updateFuelHud();
+    this.updateWeaponHud();
 
     analytics.track('battle_start');
     this.beginTurn();
@@ -119,6 +156,7 @@ export class GameScene extends Phaser.Scene {
     const dt = Math.min(delta / 1000, 0.05);
 
     if (this.isPlayerControl()) {
+      this.handleWeaponInput();
       this.handleAimInput(dt);
       this.handleMovement(dt);
       this.updatePlayerTurret();
@@ -144,7 +182,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private resetState(): void {
-    this.weapon = this.loadWeapon();
+    const bazooka = this.loadWeapon();
+    this.playerWeapon = bazooka;
+    this.enemyWeapon = bazooka;
+    this.playerAmmo = createWeaponAmmo(WEAPONS);
     this.turn = new TurnStateMachine('player');
     this.projectile = null;
     this.playerHp = TANK.maxHp;
@@ -162,7 +203,7 @@ export class GameScene extends Phaser.Scene {
     this.moveRightHeld = false;
   }
 
-  /** Конфиг текущего оружия (пока только базука); без него бой невозможен. */
+  /** Конфиг базуки — стартовое оружие игрока и оружие ИИ; без него бой невозможен. */
   private loadWeapon(): WeaponConfig {
     const weapon = getWeaponConfig('bazooka');
     if (!weapon) {
@@ -323,7 +364,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         GAME.width / 2,
         GAME.height - 15,
-        'Q/E или ◀▶ — движение · тяните по полю — прицел · ПРОБЕЛ — выстрел',
+        '1/2/3 — оружие · Q/E — движение · ПРОБЕЛ — выстрел',
         {
           fontFamily: 'system-ui, sans-serif',
           fontSize: '13px',
@@ -390,6 +431,131 @@ export class GameScene extends Phaser.Scene {
     this.moveRightButton.on('pointerout', () => {
       this.moveRightHeld = false;
     });
+
+    this.createWeaponHud();
+  }
+
+  /** Кнопки-карточки оружия в нижней правой части HUD: название, заряд и подсветка выбора. */
+  private createWeaponHud(): void {
+    const { cardWidth, cardHeight, gap, rightMargin, centerY, titleOffsetY, ammoOffsetY } =
+      WEAPON_HUD;
+    const totalWidth = WEAPONS.length * cardWidth + (WEAPONS.length - 1) * gap;
+    const startX = GAME.width - rightMargin - totalWidth;
+    this.weaponCards = [];
+
+    WEAPONS.forEach((weapon, index) => {
+      const x = startX + index * (cardWidth + gap) + cardWidth / 2;
+      const background = this.add
+        .rectangle(x, centerY, cardWidth, cardHeight, COLORS.panel)
+        .setStrokeStyle(3, COLORS.ink)
+        .setDepth(22)
+        .setInteractive({ useHandCursor: true });
+      const nameText = this.add
+        .text(x, centerY + titleOffsetY, `${index + 1}. ${weapon.name}`, {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: '#fff4dc',
+        })
+        .setOrigin(0.5)
+        .setDepth(23);
+      const ammoText = this.add
+        .text(x, centerY + ammoOffsetY, '', {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '14px',
+          fontStyle: 'bold',
+          color: '#fff4dc',
+        })
+        .setOrigin(0.5)
+        .setDepth(23);
+
+      background.on('pointerdown', () => this.selectPlayerWeapon(weapon));
+      this.weaponCards.push({ weapon, background, nameText, ammoText });
+    });
+  }
+
+  /** Перерисовывает карточки оружия; вызывается только при выборе/выстреле/начале хода. */
+  private updateWeaponHud(): void {
+    const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
+    for (const card of this.weaponCards) {
+      const { weapon } = card;
+      const unlocked = isWeaponUnlocked(weapon, ownTurn);
+      const available = canUseWeapon(weapon, this.playerAmmo, ownTurn);
+      const selected = this.playerWeapon.id === weapon.id;
+
+      if (selected) {
+        card.background.setFillStyle(COLORS.fireButton);
+        card.background.setStrokeStyle(4, COLORS.ink);
+      } else if (available) {
+        card.background.setFillStyle(COLORS.panel);
+        card.background.setStrokeStyle(3, COLORS.ink);
+      } else {
+        card.background.setFillStyle(COLORS.fireButtonDisabled);
+        card.background.setStrokeStyle(2, COLORS.ink);
+      }
+      card.background.setAlpha(available ? 1 : 0.8);
+
+      const textColor = selected ? '#12303a' : available ? '#fff4dc' : '#d5dede';
+      card.nameText.setColor(textColor);
+      card.ammoText.setColor(textColor);
+
+      const remaining = this.playerAmmo[weapon.id] ?? 0;
+      if (!unlocked) {
+        card.ammoText.setText(`Ход ${weapon.turnDelay}`);
+      } else if (weapon.ammo === -1) {
+        card.ammoText.setText('∞');
+      } else {
+        card.ammoText.setText(`${Math.max(0, remaining)}`);
+      }
+
+      if (card.background.input) {
+        card.background.input.enabled = available;
+      }
+    }
+  }
+
+  /** Выбор оружия игроком: только в его ход и только если оружие открыто и есть заряд. */
+  private selectPlayerWeapon(weapon: WeaponConfig): void {
+    if (!this.isPlayerControl()) return;
+    const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
+    if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
+    if (this.playerWeapon.id === weapon.id) return;
+
+    this.playerWeapon = weapon;
+    this.clampPlayerAngle();
+    this.updateWeaponHud();
+    analytics.track('weapon_selected', { weapon_id: weapon.id });
+  }
+
+  /** Если выбранное оружие закончилось или закрыто — вернуть бесконечную базуку. */
+  private ensurePlayerWeaponAvailable(): void {
+    const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
+    if (canUseWeapon(this.playerWeapon, this.playerAmmo, ownTurn)) return;
+    this.playerWeapon = this.loadWeapon();
+    this.clampPlayerAngle();
+    this.updatePlayerTurret();
+    this.updateAimText();
+  }
+
+  /** Минимальный угол прицела: хитскану (дробовику) можно целиться чуть вниз. */
+  private getAimMinAngle(): number {
+    return this.playerWeapon.category === 'hitscan' ? AIM.minAngleHitscan : AIM.minAngle;
+  }
+
+  private clampPlayerAngle(): void {
+    this.playerAngle = Phaser.Math.Clamp(
+      this.playerAngle,
+      this.getAimMinAngle(),
+      AIM.maxAngle,
+    );
+  }
+
+  private handleWeaponInput(): void {
+    for (let i = 0; i < this.weaponKeys.length; i += 1) {
+      if (!Phaser.Input.Keyboard.JustDown(this.weaponKeys[i])) continue;
+      const weapon = WEAPONS[i];
+      if (weapon) this.selectPlayerWeapon(weapon);
+    }
   }
 
   private createResultLayer(): void {
@@ -453,6 +619,11 @@ export class GameScene extends Phaser.Scene {
     this.restartKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
     this.moveLeftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
     this.moveRightKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
+    this.weaponKeys = [
+      this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE),
+      this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO),
+      this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.THREE),
+    ];
 
     this.input.on('pointerdown', this.handlePointerAim, this);
     this.input.on('pointermove', this.handlePointerAim, this);
@@ -546,7 +717,7 @@ export class GameScene extends Phaser.Scene {
     const distance = Math.hypot(dx, dy);
     this.playerAngle = Phaser.Math.Clamp(
       Phaser.Math.RadToDeg(Math.atan2(dy, dx)),
-      AIM.minAngle,
+      this.getAimMinAngle(),
       AIM.maxAngle,
     );
     this.playerPower = Phaser.Math.Clamp(
@@ -569,7 +740,11 @@ export class GameScene extends Phaser.Scene {
     if (up) this.playerPower += AIM.powerSpeed * dt;
     if (down) this.playerPower -= AIM.powerSpeed * dt;
 
-    this.playerAngle = Phaser.Math.Clamp(this.playerAngle, AIM.minAngle, AIM.maxAngle);
+    this.playerAngle = Phaser.Math.Clamp(
+      this.playerAngle,
+      this.getAimMinAngle(),
+      AIM.maxAngle,
+    );
     this.playerPower = Phaser.Math.Clamp(this.playerPower, AIM.minPower, AIM.maxPower);
   }
 
@@ -592,6 +767,12 @@ export class GameScene extends Phaser.Scene {
     const g = this.trajectoryGraphics;
     g.clear();
 
+    const weapon = this.playerWeapon;
+    if (weapon.category === 'hitscan') {
+      this.drawHitscanPreview(g, weapon);
+      return;
+    }
+
     const start = this.getMuzzle('player', this.playerAngle);
     const velocity = computeLaunchVelocity('player', this.playerAngle, this.playerPower);
     const motion = this.previewMotion;
@@ -599,15 +780,14 @@ export class GameScene extends Phaser.Scene {
     motion.y = start.y;
     motion.vx = velocity.vx;
     motion.vy = velocity.vy;
-    const step = 0.065;
     const modifiers = {
       gravity: PROJECTILE.gravity,
-      windAcceleration: windAcceleration(this.wind, this.weapon.affectedByWind),
+      windAcceleration: windAcceleration(this.wind, weapon.affectedByWind),
     };
 
     g.fillStyle(COLORS.trajectory, 0.75);
-    for (let i = 0; i < 30; i += 1) {
-      stepProjectile(motion, step, modifiers);
+    for (let i = 0; i < WEAPON_FX.previewSteps; i += 1) {
+      stepProjectile(motion, WEAPON_FX.previewStep, modifiers);
 
       if (motion.x < 0 || motion.x > GAME.width || motion.y > GAME.height) break;
       if (this.terrain.isSolid(motion.x, motion.y)) {
@@ -616,6 +796,47 @@ export class GameScene extends Phaser.Scene {
       }
       if (i % 2 === 1) {
         g.fillCircle(motion.x, motion.y, 3);
+      }
+    }
+  }
+
+  /** Предпросмотр хитскана (дробовик): прямые лучи разброса без ветра и гравитации. */
+  private drawHitscanPreview(
+    g: Phaser.GameObjects.Graphics,
+    weapon: WeaponConfig,
+  ): void {
+    const muzzle = this.getMuzzle('player', this.playerAngle);
+    const baseAngle = Phaser.Math.RadToDeg(
+      this.getBarrelRotation('player', this.playerAngle),
+    );
+    const angles = getSpreadAngles(
+      baseAngle,
+      weapon.projectilesCount,
+      WEAPON_FX.shotgunSpreadDeg,
+    );
+    const maxSteps = Math.ceil(
+      Math.hypot(GAME.width, GAME.height) / WEAPON_FX.hitscanStep,
+    );
+
+    g.fillStyle(COLORS.trajectory, 0.75);
+    for (const spreadAngle of angles) {
+      const radians = Phaser.Math.DegToRad(spreadAngle);
+      const dirX = Math.cos(radians);
+      const dirY = Math.sin(radians);
+      let x = muzzle.x;
+      let y = muzzle.y;
+
+      for (let i = 0; i < maxSteps; i += 1) {
+        x += dirX * WEAPON_FX.hitscanStep;
+        y += dirY * WEAPON_FX.hitscanStep;
+        if (x < 0 || x > GAME.width || y < 0 || y > GAME.height) break;
+        if (this.terrain.isSolid(x, y)) {
+          g.fillCircle(x, y, 4);
+          break;
+        }
+        if (i % WEAPON_FX.hitscanPreviewDotEvery === WEAPON_FX.hitscanPreviewDotEvery - 1) {
+          g.fillCircle(x, y, 2);
+        }
       }
     }
   }
@@ -643,20 +864,50 @@ export class GameScene extends Phaser.Scene {
     ) {
       return;
     }
-    this.turn.beginProjectile();
-    this.resetMoveHeld();
+
+    const weapon = owner === 'player' ? this.playerWeapon : this.enemyWeapon;
+    if (owner === 'player') {
+      const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
+      if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
+    }
 
     const angle = owner === 'player' ? this.playerAngle : this.enemyAngle;
     const power = owner === 'player' ? this.playerPower : this.enemyPower;
     const muzzle = this.getMuzzle(owner, angle);
     const velocity = computeLaunchVelocity(owner, angle, power);
 
+    this.turn.beginProjectile();
+    this.resetMoveHeld();
+
+    if (owner === 'player') {
+      // Один заряд за атаку (дробовик с 2 лучами тратит 1 заряд).
+      consumeWeaponAmmo(weapon, this.playerAmmo);
+      this.ensurePlayerWeaponAvailable();
+      this.updateWeaponHud();
+    }
+
     this.trajectoryGraphics.clear();
     this.setFireEnabled(false);
     this.updateStatus(owner === 'player' ? 'Снаряд в полёте…' : 'Ход противника…');
 
+    analytics.track(owner === 'player' ? 'shot_player' : 'shot_enemy', {
+      angle: Math.round(angle),
+      power: Math.round(power),
+    });
+    analytics.track('shot_fired', {
+      weapon_id: weapon.id,
+      turn: this.turn.turnNumber,
+      affectedByWind: weapon.affectedByWind,
+      owner,
+    });
+
+    if (weapon.category === 'hitscan') {
+      this.resolveHitscan(owner, weapon, angle);
+      return;
+    }
+
     const dot = this.add
-      .circle(muzzle.x, muzzle.y, PROJECTILE.radius, COLORS.projectile)
+      .circle(muzzle.x, muzzle.y, PROJECTILE.radius, this.getProjectileColor(weapon))
       .setStrokeStyle(2, COLORS.ink)
       .setDepth(6);
 
@@ -666,13 +917,16 @@ export class GameScene extends Phaser.Scene {
       vx: velocity.vx,
       vy: velocity.vy,
       owner,
+      weapon,
+      fuseRemaining: weapon.fuseTime,
       dot,
     };
+  }
 
-    analytics.track(owner === 'player' ? 'shot_player' : 'shot_enemy', {
-      angle: Math.round(angle),
-      power: Math.round(power),
-    });
+  private getProjectileColor(weapon: WeaponConfig): number {
+    return weapon.category === 'ricochet_timer'
+      ? COLORS.grenadeProjectile
+      : COLORS.projectile;
   }
 
   private updateProjectile(dt: number): void {
@@ -683,11 +937,17 @@ export class GameScene extends Phaser.Scene {
     const h = Math.min(dt, 0.04) / steps;
     const modifiers = {
       gravity: PROJECTILE.gravity,
-      windAcceleration: windAcceleration(this.wind, this.weapon.affectedByWind),
+      windAcceleration: windAcceleration(this.wind, projectile.weapon.affectedByWind),
     };
+    const hasFuse = projectile.weapon.fuseTime > 0;
 
     for (let i = 0; i < steps; i += 1) {
+      const prevX = projectile.x;
+      const prevY = projectile.y;
       stepProjectile(projectile, h, modifiers);
+      if (hasFuse) {
+        projectile.fuseRemaining -= h;
+      }
 
       const targetX =
         projectile.owner === 'player' ? this.enemyTank.x : this.playerTank.x;
@@ -713,7 +973,25 @@ export class GameScene extends Phaser.Scene {
         return;
       }
 
+      if (hasFuse && projectile.fuseRemaining <= 0) {
+        this.resolveExplosion(projectile.x, projectile.y, false);
+        return;
+      }
+
       if (this.terrain.isSolid(projectile.x, projectile.y)) {
+        if (projectile.weapon.bounces && hasFuse) {
+          // Возвращаем гранату на последнюю не-твёрдую позицию и отражаем скорость.
+          projectile.x = prevX;
+          projectile.y = prevY;
+          const reflected = reflectVelocity(
+            projectile.vx,
+            projectile.vy,
+            WEAPON_FX.grenadeRestitution,
+          );
+          projectile.vx = reflected.vx;
+          projectile.vy = reflected.vy;
+          continue;
+        }
         this.resolveExplosion(projectile.x, projectile.y, false);
         return;
       }
@@ -739,11 +1017,123 @@ export class GameScene extends Phaser.Scene {
     if (!projectile) return;
 
     const owner = projectile.owner;
+    const weapon = projectile.weapon;
     projectile.dot.destroy();
     this.projectile = null;
     this.turn.beginRetreat();
 
-    const centers = {
+    const centers = this.getTankCenters();
+
+    this.spawnExplosion(x, y);
+    this.applyDamage(weapon, x, y, owner, directHit, centers);
+    analytics.track('projectile_hit', {
+      weapon_id: weapon.id,
+      owner,
+      direct: directHit,
+    });
+
+    const dirty = this.terrain.destroyAt(x, y, weapon.craterRadius);
+    this.terrainRenderer.redraw(dirty);
+    this.syncTankGround();
+    this.updateHud();
+    this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
+    this.scheduleRetreatEnd();
+  }
+
+  /** Мгновенная хитскан-атака (дробовик): projectilesCount лучей с разбросом. */
+  private resolveHitscan(owner: TurnSide, weapon: WeaponConfig, angle: number): void {
+    const muzzle = this.getMuzzle(owner, angle);
+    const baseAngle = Phaser.Math.RadToDeg(this.getBarrelRotation(owner, angle));
+    const angles = getSpreadAngles(
+      baseAngle,
+      weapon.projectilesCount,
+      WEAPON_FX.shotgunSpreadDeg,
+    );
+    const centers = this.getTankCenters();
+    const targetSide: TurnSide = owner === 'player' ? 'enemy' : 'player';
+    let hitCount = 0;
+
+    for (const spreadAngle of angles) {
+      const radians = Phaser.Math.DegToRad(spreadAngle);
+      const hit = this.traceHitscanRay(
+        muzzle.x,
+        muzzle.y,
+        Math.cos(radians),
+        Math.sin(radians),
+        centers[targetSide],
+      );
+      if (!hit) continue;
+
+      hitCount += 1;
+      this.drawTracer(muzzle.x, muzzle.y, hit.x, hit.y);
+      this.spawnExplosion(hit.x, hit.y);
+      this.applyDamage(weapon, hit.x, hit.y, owner, hit.direct, centers);
+      analytics.track('projectile_hit', {
+        weapon_id: weapon.id,
+        owner,
+        direct: hit.direct,
+      });
+
+      const dirty = this.terrain.destroyAt(hit.x, hit.y, weapon.craterRadius);
+      this.terrainRenderer.redraw(dirty);
+    }
+
+    this.syncTankGround();
+    this.updateHud();
+    this.turn.beginRetreat();
+    this.updateStatus(this.getRetreatStatus(hitCount > 0 ? 'ВЗРЫВ!' : 'Промах!'));
+    this.scheduleRetreatEnd();
+  }
+
+  /** Ведёт луч до первого попадания в танк (direct) или твёрдый рельеф; край экрана — мимо. */
+  private traceHitscanRay(
+    startX: number,
+    startY: number,
+    dirX: number,
+    dirY: number,
+    targetCenter: { x: number; y: number },
+  ): { x: number; y: number; direct: boolean } | null {
+    const step = WEAPON_FX.hitscanStep;
+    const maxSteps = Math.ceil(Math.hypot(GAME.width, GAME.height) / step);
+    let x = startX;
+    let y = startY;
+
+    for (let i = 0; i < maxSteps; i += 1) {
+      x += dirX * step;
+      y += dirY * step;
+
+      if (x < 0 || x > GAME.width || y < 0 || y > GAME.height) return null;
+
+      const hitDistance = Phaser.Math.Distance.Between(
+        x,
+        y,
+        targetCenter.x,
+        targetCenter.y,
+      );
+      if (hitDistance <= TANK.hitRadius) {
+        return { x, y, direct: true };
+      }
+      if (this.terrain.isSolid(x, y)) {
+        return { x, y, direct: false };
+      }
+    }
+    return null;
+  }
+
+  private drawTracer(x1: number, y1: number, x2: number, y2: number): void {
+    const tracer = this.add.graphics().setDepth(7);
+    tracer.lineStyle(WEAPON_FX.tracerWidth, COLORS.tracer, 0.95);
+    tracer.lineBetween(x1, y1, x2, y2);
+    this.tweens.add({
+      targets: tracer,
+      alpha: 0,
+      duration: WEAPON_FX.tracerDurationMs,
+      onComplete: () => tracer.destroy(),
+    });
+  }
+
+  private getTankCenters(): Record<TurnSide, { x: number; y: number }> {
+    return {
       player: {
         x: this.playerTank.x,
         y: this.terrain.surfaceYAt(this.playerTank.x) - TANK.hitOffsetY,
@@ -753,16 +1143,6 @@ export class GameScene extends Phaser.Scene {
         y: this.terrain.surfaceYAt(this.enemyTank.x) - TANK.hitOffsetY,
       },
     };
-
-    this.spawnExplosion(x, y);
-    this.applyDamage(x, y, owner, directHit, centers);
-
-    const dirty = this.terrain.destroyAt(x, y, TERRAIN.craterRadius);
-    this.terrainRenderer.redraw(dirty);
-    this.syncTankGround();
-    this.updateHud();
-    this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
-    this.scheduleRetreatEnd();
   }
 
   /** Понятный статус на время RETREAT: игроку подсказка о движении, врагу — ожидание. */
@@ -786,6 +1166,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private applyDamage(
+    weapon: WeaponConfig,
     x: number,
     y: number,
     owner: TurnSide,
@@ -804,16 +1185,9 @@ export class GameScene extends Phaser.Scene {
       let damage = 0;
 
       if (directHit && target === directTarget) {
-        damage = PROJECTILE.maxDirectDamage;
-      } else if (distance <= PROJECTILE.explosionRadius) {
-        const ratio = distance / PROJECTILE.explosionRadius;
-        damage = Math.round(
-          Phaser.Math.Linear(
-            PROJECTILE.maxSplashDamage,
-            PROJECTILE.minSplashDamage,
-            ratio,
-          ),
-        );
+        damage = getDirectDamage(weapon);
+      } else {
+        damage = computeSplashDamage(weapon, distance);
       }
 
       if (owner === 'enemy' && damage > 0) {
@@ -930,7 +1304,7 @@ export class GameScene extends Phaser.Scene {
     const step = 0.07;
     const modifiers = {
       gravity: PROJECTILE.gravity,
-      windAcceleration: windAcceleration(this.wind, this.weapon.affectedByWind),
+      windAcceleration: windAcceleration(this.wind, this.enemyWeapon.affectedByWind),
     };
     const targetX = this.playerTank.x;
     const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
@@ -989,6 +1363,8 @@ export class GameScene extends Phaser.Scene {
     if (this.turn.activeSide === 'player') {
       this.playerFuel = MOVEMENT.maxFuel;
       this.updateFuelHud();
+      this.ensurePlayerWeaponAvailable();
+      this.updateWeaponHud();
       this.updateStatus('ВАШ ХОД');
       this.setFireEnabled(true);
       this.updateAimText();
