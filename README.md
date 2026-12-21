@@ -64,9 +64,18 @@ src/
     config.ts                     # конфигурация Phaser
     GameScene.ts                  # бой: ввод, ходы, стрельба, урон, HUD, рестарт
     terrain.ts                    # разрушаемый рельеф (сетка высот)
+    configs/
+      types.ts                    # типы WeaponConfig / LevelConfig / BotProfile и др.
+      weapons.ts                  # seed-конфиги оружия (этап 1–2, пока не подключены к бою)
+      bots.ts                     # профили ботов (4 архетипа)
+      levels.ts                   # seed-конфиги 4 стартовых уровней
+      index.ts                    # реэкспорт типов и конфигов
+    core/
+      events.ts                   # единый список событий аналитики
     platform/PlatformAdapter.ts   # адаптер платформы (пока mock/localStorage)
     services/AnalyticsService.ts  # единая точка событий аналитики
 docs/
+  ARCHITECTURE.md                 # схема «как есть» и целевая архитектура ДЗ2
   PROJECT_PLAN.md                 # план реализации по ГДД Worms (механики, архитектура, этапы)
   AGENT_WORKFLOW.md               # как вести правки с AI-агентом, шаблоны, срезы ДЗ2
   TANK_STARS_REFERENCE.md         # разбор референса мета-оболочки

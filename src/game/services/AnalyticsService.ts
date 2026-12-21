@@ -1,17 +1,10 @@
 // Единая точка аналитики TopTanks.
 // Пока пишет события в консоль; позже сюда подключим Яндекс Метрику и VK.
+// Имена и типы событий — в едином реестре core/events.ts.
 
-export type AnalyticsEvent =
-  | 'battle_start'
-  | 'shot_player'
-  | 'shot_enemy'
-  | 'hit_tank'
-  | 'battle_end'
-  | 'battle_restart';
+import type { AnalyticsEvent, AnalyticsParams } from '../core/events';
 
-export interface AnalyticsParams {
-  [key: string]: string | number | boolean;
-}
+export type { AnalyticsEvent, AnalyticsParams } from '../core/events';
 
 interface YandexMetricaWindow extends Window {
   ym?: (counterId: number, method: string, ...args: unknown[]) => void;
