@@ -68,6 +68,7 @@ src/
     services/AnalyticsService.ts  # единая точка событий аналитики
 docs/
   PROJECT_PLAN.md                 # план реализации по ГДД Worms (механики, архитектура, этапы)
+  AGENT_WORKFLOW.md               # как вести правки с AI-агентом, шаблоны, срезы ДЗ2
   TANK_STARS_REFERENCE.md         # разбор референса мета-оболочки
   DECISIONS.md                    # принятые решения по игре и ДЗ
   PRE_DEV_QUESTIONS.md            # вопросы до старта
