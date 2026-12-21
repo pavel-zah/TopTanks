@@ -1,5 +1,14 @@
 import Phaser from 'phaser';
-import { AI, AIM, COLORS, GAME, PROJECTILE, TANK, TERRAIN, TURN } from './constants';
+import { AI, AIM, COLORS, GAME, MOVEMENT, PROJECTILE, TANK, TERRAIN, TURN, WIND } from './constants';
+import { getWeaponConfig } from './configs/weapons';
+import type { WeaponConfig } from './configs/types';
+import {
+  computeLaunchVelocity,
+  generateWind,
+  stepProjectile,
+  windAcceleration,
+} from './core/ballistics';
+import type { ProjectileMotion } from './core/ballistics';
 import { TerrainMask } from './core/terrainMask';
 import { TURN_STATE, TurnStateMachine } from './core/turnState';
 import type { TurnSide, TurnState } from './core/turnState';
@@ -34,6 +43,13 @@ export class GameScene extends Phaser.Scene {
 
   private turn!: TurnStateMachine;
   private projectile: Projectile | null = null;
+  private weapon!: WeaponConfig;
+  private wind = 0;
+  private previousWind: number | null = null;
+  private playerFuel: number = MOVEMENT.maxFuel;
+  private moveLeftHeld = false;
+  private moveRightHeld = false;
+  private readonly previewMotion: ProjectileMotion = { x: 0, y: 0, vx: 0, vy: 0 };
 
   private playerHp: number = TANK.maxHp;
   private enemyHp: number = TANK.maxHp;
@@ -50,6 +66,12 @@ export class GameScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
   private fireButton!: Phaser.GameObjects.Rectangle;
   private fireLabel!: Phaser.GameObjects.Text;
+  private windGraphics!: Phaser.GameObjects.Graphics;
+  private windText!: Phaser.GameObjects.Text;
+  private fuelGraphics!: Phaser.GameObjects.Graphics;
+  private fuelText!: Phaser.GameObjects.Text;
+  private moveLeftButton!: Phaser.GameObjects.Rectangle;
+  private moveRightButton!: Phaser.GameObjects.Rectangle;
 
   private resultLayer!: Phaser.GameObjects.Container;
   private resultTitle!: Phaser.GameObjects.Text;
@@ -59,6 +81,8 @@ export class GameScene extends Phaser.Scene {
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private fireKey!: Phaser.Input.Keyboard.Key;
   private restartKey!: Phaser.Input.Keyboard.Key;
+  private moveLeftKey!: Phaser.Input.Keyboard.Key;
+  private moveRightKey!: Phaser.Input.Keyboard.Key;
 
   constructor() {
     super('GameScene');
@@ -82,6 +106,8 @@ export class GameScene extends Phaser.Scene {
     this.createResultLayer();
     this.bindInput();
     this.updateHud();
+    this.updateWindHud();
+    this.updateFuelHud();
 
     analytics.track('battle_start');
     this.beginTurn();
@@ -94,6 +120,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.isPlayerControl()) {
       this.handleAimInput(dt);
+      this.handleMovement(dt);
       this.updatePlayerTurret();
       this.updateAimText();
       this.drawTrajectory();
@@ -103,6 +130,9 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (this.turn.state === TURN_STATE.PROJECTILE_SIM && this.projectile) {
       this.updateProjectile(dt);
+    } else if (this.turn.state === TURN_STATE.RETREAT && this.canPlayerMove()) {
+      // В отступлении игрок может только доехать остатком топлива.
+      this.handleMovement(dt);
     }
 
     if (
@@ -114,6 +144,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private resetState(): void {
+    this.weapon = this.loadWeapon();
     this.turn = new TurnStateMachine('player');
     this.projectile = null;
     this.playerHp = TANK.maxHp;
@@ -124,6 +155,20 @@ export class GameScene extends Phaser.Scene {
     this.enemyPower = AIM.defaultPower;
     this.enemyAccuracy = AI.accuracy;
     this.enemyDamageMultiplier = 1;
+    this.wind = 0;
+    this.previousWind = null;
+    this.playerFuel = MOVEMENT.maxFuel;
+    this.moveLeftHeld = false;
+    this.moveRightHeld = false;
+  }
+
+  /** Конфиг текущего оружия (пока только базука); без него бой невозможен. */
+  private loadWeapon(): WeaponConfig {
+    const weapon = getWeaponConfig('bazooka');
+    if (!weapon) {
+      throw new Error('Не найден конфиг оружия "bazooka" (configs/weapons.ts).');
+    }
+    return weapon;
   }
 
   private drawBackground(): void {
@@ -210,6 +255,8 @@ export class GameScene extends Phaser.Scene {
 
   private createHud(): void {
     this.hpGraphics = this.add.graphics().setDepth(20);
+    this.windGraphics = this.add.graphics().setDepth(20);
+    this.fuelGraphics = this.add.graphics().setDepth(20);
 
     const labelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'system-ui, sans-serif',
@@ -230,12 +277,21 @@ export class GameScene extends Phaser.Scene {
       .setDepth(21);
 
     this.statusText = this.add
-      .text(GAME.width / 2, 16, '', {
+      .text(GAME.width / 2, 12, '', {
         ...labelStyle,
         fontSize: '22px',
         color: '#fff4dc',
         stroke: '#12303a',
         strokeThickness: 4,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(21);
+
+    // Ветер: подпись со стрелкой и числом + двусторонняя шкала по центру под HP-барами.
+    this.windText = this.add
+      .text(GAME.width / 2, 64, '', {
+        ...topLabelStyle,
+        fontSize: '15px',
       })
       .setOrigin(0.5, 0)
       .setDepth(21);
@@ -255,12 +311,25 @@ export class GameScene extends Phaser.Scene {
       })
       .setDepth(21);
 
-    this.add
-      .text(GAME.width / 2, GAME.height - 17, 'Тяните по полю — прицел · ПРОБЕЛ — выстрел', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '14px',
-        color: '#12303a',
+    // Топливо: подпись и полоса в нижней левой части, под УГОЛ/СИЛА.
+    this.fuelText = this.add
+      .text(24, GAME.height - 68, '', {
+        ...topLabelStyle,
+        fontSize: '15px',
       })
+      .setDepth(21);
+
+    this.add
+      .text(
+        GAME.width / 2,
+        GAME.height - 15,
+        'Q/E или ◀▶ — движение · тяните по полю — прицел · ПРОБЕЛ — выстрел',
+        {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '13px',
+          color: '#12303a',
+        },
+      )
       .setOrigin(0.5, 0.5)
       .setDepth(21);
 
@@ -281,6 +350,45 @@ export class GameScene extends Phaser.Scene {
 
     this.fireButton.on('pointerdown', () => {
       if (this.isPlayerControl()) this.launchShot('player');
+    });
+
+    // Экранные кнопки движения: слева от «ОГОНЬ!», в нижней зоне (не мешают прицелу).
+    const moveY = GAME.height - 56;
+    const moveStyle: Phaser.Types.GameObjects.Text.TextStyle = {
+      ...labelStyle,
+      fontSize: '22px',
+      color: '#fff4dc',
+    };
+    this.moveLeftButton = this.add
+      .rectangle(272, moveY, 56, 48, COLORS.panelLight)
+      .setStrokeStyle(3, COLORS.ink)
+      .setDepth(22)
+      .setInteractive({ useHandCursor: true });
+    this.moveRightButton = this.add
+      .rectangle(340, moveY, 56, 48, COLORS.panelLight)
+      .setStrokeStyle(3, COLORS.ink)
+      .setDepth(22)
+      .setInteractive({ useHandCursor: true });
+    this.add.text(272, moveY, '◀', moveStyle).setOrigin(0.5).setDepth(23);
+    this.add.text(340, moveY, '▶', moveStyle).setOrigin(0.5).setDepth(23);
+
+    this.moveLeftButton.on('pointerdown', () => {
+      if (this.canPlayerMove()) this.moveLeftHeld = true;
+    });
+    this.moveRightButton.on('pointerdown', () => {
+      if (this.canPlayerMove()) this.moveRightHeld = true;
+    });
+    this.moveLeftButton.on('pointerup', () => {
+      this.moveLeftHeld = false;
+    });
+    this.moveRightButton.on('pointerup', () => {
+      this.moveRightHeld = false;
+    });
+    this.moveLeftButton.on('pointerout', () => {
+      this.moveLeftHeld = false;
+    });
+    this.moveRightButton.on('pointerout', () => {
+      this.moveRightHeld = false;
     });
   }
 
@@ -343,15 +451,37 @@ export class GameScene extends Phaser.Scene {
     }) as Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
     this.fireKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
     this.restartKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+    this.moveLeftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
+    this.moveRightKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
 
     this.input.on('pointerdown', this.handlePointerAim, this);
     this.input.on('pointermove', this.handlePointerAim, this);
+    this.input.on('pointerup', this.handlePointerUp, this);
+    this.input.on('pointerupoutside', this.handlePointerUp, this);
+    this.game.events.on(Phaser.Core.Events.BLUR, this.handleBlur, this);
   }
 
   private onShutdown(): void {
     this.input.off('pointerdown', this.handlePointerAim, this);
     this.input.off('pointermove', this.handlePointerAim, this);
+    this.input.off('pointerup', this.handlePointerUp, this);
+    this.input.off('pointerupoutside', this.handlePointerUp, this);
+    this.game.events.off(Phaser.Core.Events.BLUR, this.handleBlur, this);
+    this.resetMoveHeld();
     this.terrainRenderer.destroy();
+  }
+
+  private handlePointerUp(): void {
+    this.resetMoveHeld();
+  }
+
+  private handleBlur(): void {
+    this.resetMoveHeld();
+  }
+
+  private resetMoveHeld(): void {
+    this.moveLeftHeld = false;
+    this.moveRightHeld = false;
   }
 
   /** Игрок управляет прицелом и огнём только в свой ход. */
@@ -362,11 +492,52 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
+  /** Движение разрешено в ход игрока и в его отступлении, пока бой не окончен. */
+  private canPlayerMove(): boolean {
+    if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
+    if (this.turn.activeSide !== 'player') return false;
+    return (
+      this.turn.state === TURN_STATE.PLAYER_CONTROL ||
+      this.turn.state === TURN_STATE.RETREAT
+    );
+  }
+
+  /** Горизонтальное движение танка игрока с расходом топлива и привязкой к рельефу. */
+  private handleMovement(dt: number): void {
+    if (!this.canPlayerMove() || this.playerFuel <= 0) return;
+
+    const left = this.moveLeftKey.isDown || this.moveLeftHeld;
+    const right = this.moveRightKey.isDown || this.moveRightHeld;
+    const direction = left === right ? 0 : left ? -1 : 1;
+    if (direction === 0) return;
+
+    const maxDistance = this.playerFuel / MOVEMENT.fuelPerPixel;
+    const requested = MOVEMENT.speed * dt;
+    const nextX = Phaser.Math.Clamp(
+      this.playerTank.x + direction * Math.min(requested, maxDistance),
+      MOVEMENT.minX,
+      MOVEMENT.maxX,
+    );
+    const moved = Math.abs(nextX - this.playerTank.x);
+    if (moved <= 0) return;
+
+    this.setPlayerTankX(nextX);
+    this.playerFuel = Math.max(0, this.playerFuel - moved * MOVEMENT.fuelPerPixel);
+    this.updateFuelHud();
+  }
+
+  /** Ставит танк игрока на новую X и прижимает к поверхности рельефа. */
+  private setPlayerTankX(x: number): void {
+    this.playerTank.x = x;
+    this.playerTank.root.x = x;
+    this.playerTank.root.y = this.terrain.surfaceYAt(x);
+  }
+
   private handlePointerAim(pointer: Phaser.Input.Pointer): void {
     if (!this.isPlayerControl() || !pointer.isDown) return;
     if (pointer.y > GAME.height - 140) return;
 
-    const pivotX = TANK.playerX;
+    const pivotX = this.playerTank.x;
     const pivotY = this.terrain.surfaceYAt(pivotX) - TANK.turretPivotY;
     const dx = pointer.x - pivotX;
     const dy = pivotY - pointer.y;
@@ -422,53 +593,41 @@ export class GameScene extends Phaser.Scene {
     g.clear();
 
     const start = this.getMuzzle('player', this.playerAngle);
-    const velocity = this.getVelocity('player', this.playerAngle, this.playerPower);
-    let x = start.x;
-    let y = start.y;
-    let vx = velocity.vx;
-    let vy = velocity.vy;
+    const velocity = computeLaunchVelocity('player', this.playerAngle, this.playerPower);
+    const motion = this.previewMotion;
+    motion.x = start.x;
+    motion.y = start.y;
+    motion.vx = velocity.vx;
+    motion.vy = velocity.vy;
     const step = 0.065;
+    const modifiers = {
+      gravity: PROJECTILE.gravity,
+      windAcceleration: windAcceleration(this.wind, this.weapon.affectedByWind),
+    };
 
     g.fillStyle(COLORS.trajectory, 0.75);
     for (let i = 0; i < 30; i += 1) {
-      vy += PROJECTILE.gravity * step;
-      x += vx * step;
-      y += vy * step;
+      stepProjectile(motion, step, modifiers);
 
-      if (x < 0 || x > GAME.width || y > GAME.height) break;
-      if (this.terrain.isSolid(x, y)) {
-        g.fillCircle(x, y, 4);
+      if (motion.x < 0 || motion.x > GAME.width || motion.y > GAME.height) break;
+      if (this.terrain.isSolid(motion.x, motion.y)) {
+        g.fillCircle(motion.x, motion.y, 4);
         break;
       }
       if (i % 2 === 1) {
-        g.fillCircle(x, y, 3);
+        g.fillCircle(motion.x, motion.y, 3);
       }
     }
   }
 
   private getMuzzle(owner: TurnSide, angleDeg: number): { x: number; y: number } {
-    const tankX = owner === 'player' ? TANK.playerX : TANK.enemyX;
+    const tankX = owner === 'player' ? this.playerTank.x : this.enemyTank.x;
     const pivotY = this.terrain.surfaceYAt(tankX) - TANK.turretPivotY;
     const rotation = this.getBarrelRotation(owner, angleDeg);
     const length = TANK.barrelLength + 4;
     return {
       x: tankX + Math.cos(rotation) * length,
       y: pivotY + Math.sin(rotation) * length,
-    };
-  }
-
-  private getVelocity(
-    owner: TurnSide,
-    angleDeg: number,
-    power: number,
-  ): { vx: number; vy: number } {
-    const speed =
-      PROJECTILE.minSpeed +
-      (power / AIM.maxPower) * (PROJECTILE.maxSpeed - PROJECTILE.minSpeed);
-    const rotation = this.getBarrelRotation(owner, angleDeg);
-    return {
-      vx: Math.cos(rotation) * speed,
-      vy: Math.sin(rotation) * speed,
     };
   }
 
@@ -485,11 +644,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.turn.beginProjectile();
+    this.resetMoveHeld();
 
     const angle = owner === 'player' ? this.playerAngle : this.enemyAngle;
     const power = owner === 'player' ? this.playerPower : this.enemyPower;
     const muzzle = this.getMuzzle(owner, angle);
-    const velocity = this.getVelocity(owner, angle, power);
+    const velocity = computeLaunchVelocity(owner, angle, power);
 
     this.trajectoryGraphics.clear();
     this.setFireEnabled(false);
@@ -521,13 +681,16 @@ export class GameScene extends Phaser.Scene {
 
     const steps = 4;
     const h = Math.min(dt, 0.04) / steps;
+    const modifiers = {
+      gravity: PROJECTILE.gravity,
+      windAcceleration: windAcceleration(this.wind, this.weapon.affectedByWind),
+    };
 
     for (let i = 0; i < steps; i += 1) {
-      projectile.vy += PROJECTILE.gravity * h;
-      projectile.x += projectile.vx * h;
-      projectile.y += projectile.vy * h;
+      stepProjectile(projectile, h, modifiers);
 
-      const targetX = projectile.owner === 'player' ? TANK.enemyX : TANK.playerX;
+      const targetX =
+        projectile.owner === 'player' ? this.enemyTank.x : this.playerTank.x;
       const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
       const hitDistance = Phaser.Math.Distance.Between(
         projectile.x,
@@ -567,12 +730,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.turn.beginRetreat();
-    this.updateStatus('Промах!');
-    const turn = this.turn;
-    this.time.delayedCall(TURN.missRetreatMs, () => {
-      if (this.turn !== turn || turn.state !== TURN_STATE.RETREAT) return;
-      this.finishTurn();
-    });
+    this.updateStatus(this.getRetreatStatus('Промах!'));
+    this.scheduleRetreatEnd();
   }
 
   private resolveExplosion(x: number, y: number, directHit: boolean): void {
@@ -583,16 +742,15 @@ export class GameScene extends Phaser.Scene {
     projectile.dot.destroy();
     this.projectile = null;
     this.turn.beginRetreat();
-    this.updateStatus('ВЗРЫВ!');
 
     const centers = {
       player: {
-        x: TANK.playerX,
-        y: this.terrain.surfaceYAt(TANK.playerX) - TANK.hitOffsetY,
+        x: this.playerTank.x,
+        y: this.terrain.surfaceYAt(this.playerTank.x) - TANK.hitOffsetY,
       },
       enemy: {
-        x: TANK.enemyX,
-        y: this.terrain.surfaceYAt(TANK.enemyX) - TANK.hitOffsetY,
+        x: this.enemyTank.x,
+        y: this.terrain.surfaceYAt(this.enemyTank.x) - TANK.hitOffsetY,
       },
     };
 
@@ -603,9 +761,23 @@ export class GameScene extends Phaser.Scene {
     this.terrainRenderer.redraw(dirty);
     this.syncTankGround();
     this.updateHud();
+    this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
+    this.scheduleRetreatEnd();
+  }
 
+  /** Понятный статус на время RETREAT: игроку подсказка о движении, врагу — ожидание. */
+  private getRetreatStatus(prefix: string): string {
+    if (this.playerHp <= 0 || this.enemyHp <= 0) return prefix;
+    if (this.turn.activeSide === 'player') {
+      return `${prefix} ОТСТУПЛЕНИЕ — можно двигаться`;
+    }
+    return `${prefix} Ход противника…`;
+  }
+
+  /** Завершает RETREAT: при гибели танка — короткая пауза, иначе полное время отступления. */
+  private scheduleRetreatEnd(): void {
     const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
-    const delay = battleOver ? TURN.battleEndDelayMs : TURN.explosionRetreatMs;
+    const delay = battleOver ? TURN.battleEndDelayMs : TURN.retreatMs;
     const turn = this.turn;
     this.time.delayedCall(delay, () => {
       if (this.turn !== turn || turn.state !== TURN_STATE.RETREAT) return;
@@ -717,7 +889,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private findEnemyShot(): { angle: number; power: number } {
-    const playerCenterY = this.terrain.surfaceYAt(TANK.playerX) - TANK.hitOffsetY;
+    const targetX = this.playerTank.x;
+    const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
     let best = { angle: 50, power: 65, score: Number.POSITIVE_INFINITY };
 
     for (let angle = AI.minAngle; angle <= AI.maxAngle; angle += AI.angleStep) {
@@ -726,8 +899,8 @@ export class GameScene extends Phaser.Scene {
         const distance = Phaser.Math.Distance.Between(
           impact.x,
           impact.y,
-          TANK.playerX,
-          playerCenterY,
+          targetX,
+          targetY,
         );
         if (distance < best.score) {
           best = { angle, power, score: distance };
@@ -747,32 +920,38 @@ export class GameScene extends Phaser.Scene {
 
   private simulateEnemyShot(angle: number, power: number): { x: number; y: number } {
     const muzzle = this.getMuzzle('enemy', angle);
-    const velocity = this.getVelocity('enemy', angle, power);
-    let x = muzzle.x;
-    let y = muzzle.y;
-    let vx = velocity.vx;
-    let vy = velocity.vy;
+    const velocity = computeLaunchVelocity('enemy', angle, power);
+    const motion: ProjectileMotion = {
+      x: muzzle.x,
+      y: muzzle.y,
+      vx: velocity.vx,
+      vy: velocity.vy,
+    };
     const step = 0.07;
+    const modifiers = {
+      gravity: PROJECTILE.gravity,
+      windAcceleration: windAcceleration(this.wind, this.weapon.affectedByWind),
+    };
+    const targetX = this.playerTank.x;
+    const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
 
     for (let i = 0; i < 90; i += 1) {
-      vy += PROJECTILE.gravity * step;
-      x += vx * step;
-      y += vy * step;
+      stepProjectile(motion, step, modifiers);
 
-      const playerCenterY =
-        this.terrain.surfaceYAt(TANK.playerX) - TANK.hitOffsetY;
       const hitDistance = Phaser.Math.Distance.Between(
-        x,
-        y,
-        TANK.playerX,
-        playerCenterY,
+        motion.x,
+        motion.y,
+        targetX,
+        targetY,
       );
-      if (hitDistance <= TANK.hitRadius) return { x, y };
-      if (x < 0 || x > GAME.width + 40 || y > GAME.height + 200) return { x, y };
-      if (this.terrain.isSolid(x, y)) return { x, y };
+      if (hitDistance <= TANK.hitRadius) return { x: motion.x, y: motion.y };
+      if (motion.x < 0 || motion.x > GAME.width + 40 || motion.y > GAME.height + 200) {
+        return { x: motion.x, y: motion.y };
+      }
+      if (this.terrain.isSolid(motion.x, motion.y)) return { x: motion.x, y: motion.y };
     }
 
-    return { x, y };
+    return { x: motion.x, y: motion.y };
   }
 
   /** Проверяет, что отложенный таймер всё ещё относится к текущему бою/ходу. */
@@ -790,16 +969,26 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** Начало хода активной стороны: TURN_START → PLAYER_CONTROL. */
+  /** Начало хода активной стороны: TURN_START (ветер + топливо) → PLAYER_CONTROL. */
   private beginTurn(): void {
+    const activeX =
+      this.turn.activeSide === 'player' ? this.playerTank.x : this.enemyTank.x;
+    this.wind = generateWind(this.previousWind, activeX, GAME.width);
+    this.previousWind = this.wind;
+    this.updateWindHud();
+
     analytics.track('turn_start', {
       side: this.turn.activeSide,
       turn: this.turn.turnNumber,
+      wind: this.wind,
     });
     this.turn.completeTurnStart();
     this.trajectoryGraphics.clear();
+    this.resetMoveHeld();
 
     if (this.turn.activeSide === 'player') {
+      this.playerFuel = MOVEMENT.maxFuel;
+      this.updateFuelHud();
       this.updateStatus('ВАШ ХОД');
       this.setFireEnabled(true);
       this.updateAimText();
@@ -852,6 +1041,7 @@ export class GameScene extends Phaser.Scene {
 
     this.trajectoryGraphics.clear();
     this.setFireEnabled(false);
+    this.resetMoveHeld();
     this.updateStatus('Бой окончен');
 
     this.resultTitle.setText(playerWon ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ');
@@ -870,8 +1060,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private syncTankGround(): void {
-    this.playerTank.root.y = this.terrain.surfaceYAt(TANK.playerX);
-    this.enemyTank.root.y = this.terrain.surfaceYAt(TANK.enemyX);
+    this.playerTank.root.x = this.playerTank.x;
+    this.playerTank.root.y = this.terrain.surfaceYAt(this.playerTank.x);
+    this.enemyTank.root.x = this.enemyTank.x;
+    this.enemyTank.root.y = this.terrain.surfaceYAt(this.enemyTank.x);
   }
 
   private setFireEnabled(enabled: boolean): void {
@@ -923,5 +1115,81 @@ export class GameScene extends Phaser.Scene {
 
   private updateStatus(text: string): void {
     this.statusText.setText(text);
+  }
+
+  /** Перерисовывает шкалу ветра; вызывается только при смене ветра (начало хода). */
+  private updateWindHud(): void {
+    const g = this.windGraphics;
+    const centerX = GAME.width / 2;
+    const barWidth = 180;
+    const barHeight = 10;
+    const x = centerX - barWidth / 2;
+    const y = 88;
+    const maxAbs = Math.max(Math.abs(WIND.min), Math.abs(WIND.max));
+    const midY = y + barHeight / 2;
+
+    g.clear();
+    g.fillStyle(COLORS.hpBack, 0.85);
+    g.fillRoundedRect(x, y, barWidth, barHeight, 5);
+    g.fillStyle(COLORS.cream, 0.9);
+    g.fillRect(centerX - 1, y - 3, 2, barHeight + 6);
+
+    if (this.wind !== 0) {
+      const maxLength = barWidth / 2 - 20;
+      const length = Math.max(6, (Math.abs(this.wind) / maxAbs) * maxLength);
+      g.fillStyle(COLORS.fireButton, 1);
+      if (this.wind > 0) {
+        g.fillRoundedRect(centerX, y + 2, length, barHeight - 4, 3);
+        g.fillTriangle(
+          centerX + length + 10,
+          midY,
+          centerX + length,
+          y - 1,
+          centerX + length,
+          y + barHeight + 1,
+        );
+      } else {
+        g.fillRoundedRect(centerX - length, y + 2, length, barHeight - 4, 3);
+        g.fillTriangle(
+          centerX - length - 10,
+          midY,
+          centerX - length,
+          y - 1,
+          centerX - length,
+          y + barHeight + 1,
+        );
+      }
+    }
+
+    const arrow = this.wind > 0 ? ' →' : this.wind < 0 ? ' ←' : '';
+    const sign = this.wind > 0 ? '+' : '';
+    this.windText.setText(`ВЕТЕР ${sign}${this.wind}${arrow}`);
+  }
+
+  /** Перерисовывает запас топлива; вызывается при изменении топлива и начале хода. */
+  private updateFuelHud(): void {
+    const g = this.fuelGraphics;
+    const x = 24;
+    const y = GAME.height - 46;
+    const barWidth = 150;
+    const barHeight = 12;
+
+    g.clear();
+    g.fillStyle(COLORS.hpBack, 0.85);
+    g.fillRoundedRect(x, y, barWidth, barHeight, 6);
+
+    const ratio = Phaser.Math.Clamp(this.playerFuel / MOVEMENT.maxFuel, 0, 1);
+    if (ratio > 0) {
+      g.fillStyle(COLORS.fireButton, 1);
+      g.fillRoundedRect(
+        x + 2,
+        y + 2,
+        Math.max(4, (barWidth - 4) * ratio),
+        barHeight - 4,
+        4,
+      );
+    }
+
+    this.fuelText.setText(`ТОПЛИВО ${Math.ceil(this.playerFuel)}`);
   }
 }

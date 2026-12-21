@@ -3,7 +3,7 @@
 Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас** и **целевая
 структура ДЗ2** — она пока не реализована и помечена как план.
 
-Статус на срез 3 подготовки к ДЗ2:
+Статус на срез 4 подготовки к ДЗ2:
 - срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
   ботов, уровней) и `src/game/core/events.ts` (реестр событий аналитики);
 - срез 2: 1D-сетка высот заменена 2D-маской рельефа — `src/game/core/terrainMask.ts`
@@ -14,15 +14,28 @@
   (`TurnStateMachine`: `TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END`,
   терминальное `BATTLE_END`) + unit-тесты `src/game/core/turnState.test.mjs`; `GameScene.ts`
   использует автомат вместо локального `BattleState`, тайминги фаз вынесены в `TURN`
-  (`constants.ts`). `RETREAT` пока только пауза-заглушка без движения, новых механик нет;
+  (`constants.ts`);
+- срез 4: добавлена чистая баллистика `src/game/core/ballistics.ts` (+ unit-тесты
+  `src/game/core/ballistics.test.mjs`): общий шаг `stepProjectile`, `computeLaunchVelocity`,
+  `windAcceleration`, `reflectVelocity` (пока только функция и тест, в бою рикошета нет) и
+  `generateWind` (целое −10…+10, анти-повтор, смещение к центру у края карты). В
+  `GameScene.ts` подключён только конфиг `bazooka` из `configs/weapons.ts` (флаг
+  `affectedByWind`); ветер генерируется в `beginTurn()` (`TURN_START`), влияет на реальный
+  снаряд, предпросмотр траектории и симуляцию ИИ; добавлены топливо и горизонтальное
+  движение танка игрока (`Q`/`E` и экранные кнопки `◀`/`▶`) в `PLAYER_CONTROL` и `RETREAT`,
+  `RETREAT` стал реальной фазой `TURN.retreatMs` (3000 мс) с движением игрока; добавлены HUD
+  ветра и топлива; позиции танков в бою динамические (`playerTank.x`/`enemyTank.x`).
+  Константы `WIND`, `MOVEMENT`, `TURN.retreatMs`; в `turn_start` добавлен параметр `wind`;
 - `AnalyticsService` использует типы событий из `core/events.ts`; сцена дополнительно шлёт
-  уже зарегистрированное событие `turn_start` (`{ side, turn }`), старые 6 событий сохранены;
+  уже зарегистрированное событие `turn_start` (`{ side, turn, wind }`), старые 6 событий
+  сохранены;
 - боевой цикл ДЗ1 (баллистика, урон, ИИ, ходы, рестарт) сохранён; кислота пока только
   данные/запрос/отрисовка, без урона и ring-out;
-- новые конфиги и остальные новые события (кроме типов в аналитике и `turn_start`)
-  к сцене **не подключены**.
+- остальные конфиги и новые события (кроме типов в аналитике и `turn_start`)
+  к сцене **не подключены**; рикошет, новое оружие, опасности, движение ИИ и фаза 2 —
+  следующие срезы.
 
-## 1. Как есть сейчас (ДЗ1 + срезы 1–3)
+## 1. Как есть сейчас (ДЗ1 + срезы 1–4)
 
 ### 1.1. Схема
 
@@ -31,9 +44,11 @@ flowchart TD
     Main["main.ts"] --> Platform["createPlatformAdapter()<br/>PlatformAdapter.ts<br/>MockPlatformAdapter (localStorage)"]
     Main --> Config["createGame('game')<br/>config.ts → Phaser.Game"]
     Config --> Scene["GameScene.ts<br/>Phaser.Scene"]
-    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, AI, TURN"]
+    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, WIND, MOVEMENT, AI, TURN"]
     Scene --> Mask["core/terrainMask.ts<br/>TerrainMask: 2D-маска 240×160<br/>Uint8Array ≈ 38 KB"]
     Scene --> Turn["core/turnState.ts (срез 3)<br/>TurnStateMachine:<br/>TURN_START → PLAYER_CONTROL → PROJECTILE_SIM<br/>→ RETREAT → TURN_END / BATTLE_END"]
+    Scene --> Ballistics["core/ballistics.ts (срез 4)<br/>stepProjectile, computeLaunchVelocity,<br/>windAcceleration, generateWind, reflectVelocity"]
+    Scene --> Weapons["configs/weapons.ts (срез 4)<br/>getWeaponConfig('bazooka')<br/>→ affectedByWind"]
     Scene --> Renderer["view/TerrainRenderer.ts<br/>CanvasTexture 960×640<br/>dirty-redraw"]
     Renderer --> Mask
     Scene --> Analytics["services/AnalyticsService.ts<br/>analytics.track()"]
@@ -41,7 +56,7 @@ flowchart TD
     Analytics --> Events["core/events.ts (срез 1)<br/>типы AnalyticsEvent / AnalyticsParams"]
     Analytics -. "console.debug (DEV) / ym() при ID > 0" .-> Console["Консоль / Яндекс Метрика"]
 
-    Configs["configs/ (срез 1)<br/>types.ts, weapons.ts, bots.ts, levels.ts"] -. "пока не импортируются" .-> Scene
+    Configs["configs/ (срез 1)<br/>types.ts, bots.ts, levels.ts, index.ts"] -. "пока не импортируются" .-> Scene
 ```
 
 ### 1.2. Текстовое описание
@@ -59,68 +74,104 @@ flowchart TD
 
 **Сцена (`src/game/GameScene.ts`) — вся логика боя в одном классе**
 - Состояние хода хранится в `TurnStateMachine` (`core/turnState.ts`), локального
-  `BattleState` больше нет. Поля сцены: рельеф, `Graphics`-слои, два `TankView`,
-  HP/углы/сила, точность и множитель урона ИИ, HUD, слой результата, клавиши и ссылка на
-  снаряд.
-- `create()`: `resetState()` (создаёт `new TurnStateMachine('player')`) → фон →
-  `new TerrainMask()` + `new TerrainRenderer()` → танки → HUD → слой результата →
-  `bindInput()` → начальный HUD → `analytics.track('battle_start')` → `beginTurn()` →
-  подписка на `SHUTDOWN` (там снимаются слушатели ввода и освобождается текстура рельефа).
-- `beginTurn()` (начало хода из `TURN_START`): отправляет `analytics.track('turn_start',
-  { side, turn })`, вызывает `turn.completeTurnStart()` (`PLAYER_CONTROL`), очищает
-  траекторию. Для игрока — статус «ВАШ ХОД», включение кнопки огня, обновление текста
-  прицела. Для врага — статус «ХОД ПРОТИВНИКА», выключение огня и таймеры: через
-  `AI.turnDelayMs` (с проверкой, что это всё ещё тот же бой/ход/сторона) `findEnemyShot()`,
+  `BattleState` больше нет. Поля сцены: рельеф, `Graphics`-слои, два `TankView`
+  (динамические `x` и `root` на поверхности), HP/углы/сила, точность и множитель урона ИИ,
+  конфиг текущего оружия (`weapon` = `getWeaponConfig('bazooka')`), ветер (`wind`,
+  `previousWind`), топливо игрока (`playerFuel`), флаги зажатия кнопок движения,
+  переиспользуемый объект `previewMotion`, HUD (HP, ветер, топливо, кнопки движения), слой
+  результата, клавиши и ссылка на снаряд.
+- `create()`: `resetState()` (создаёт `new TurnStateMachine('player')`, находит конфиг
+  `bazooka`, сбрасывает HP/углы/ветер/топливо/флаги движения) → фон →
+  `new TerrainMask()` + `new TerrainRenderer()` → танки на стартовых
+  `TANK.playerX`/`TANK.enemyX` → HUD → слой результата → `bindInput()` →
+  `updateHud()`/`updateWindHud()`/`updateFuelHud()` → `analytics.track('battle_start')` →
+  `beginTurn()` → подписка на `SHUTDOWN` (там снимаются слушатели ввода/`pointerup`/
+  `pointerupoutside`/`BLUR` и освобождается текстура рельефа).
+- `beginTurn()` (начало хода из `TURN_START`): один раз генерирует ветер
+  `generateWind(previousWind, activeX, GAME.width)` (`activeX` — позиция активной стороны),
+  запоминает его в `previousWind` и обновляет HUD ветра; отправляет
+  `analytics.track('turn_start', { side, turn, wind })`; вызывает `turn.completeTurnStart()`
+  (`PLAYER_CONTROL`), очищает траекторию и сбрасывает флаги зажатия кнопок движения. Для
+  игрока — сбрасывает топливо до `MOVEMENT.maxFuel`, обновляет HUD топлива, статус «ВАШ ХОД»,
+  включает кнопку огня, обновляет текст прицела. Для врага — статус «ХОД ПРОТИВНИКА»,
+  выключает огонь и запускает таймеры: через `AI.turnDelayMs` (с проверкой, что это всё ещё
+  тот же бой/ход/сторона) `findEnemyShot()` (учитывает текущую позицию игрока и ветер),
   выставление угла/силы, `updateTurretAngles()`, затем через `AI.shotDelayMs` (с той же
   проверкой) `launchShot('enemy')`.
 - `update(time, delta)`: `dt = min(delta / 1000, 0.05)`.
-  - `PLAYER_CONTROL` + `activeSide === 'player'`: ввод прицела (`handleAimInput`), поворот
-    ствола, текст угла/силы, пунктирная траектория (`drawTrajectory`, коллизия через
+  - `PLAYER_CONTROL` + `activeSide === 'player'`: ввод прицела (`handleAimInput`), движение
+    (`handleMovement`), поворот ствола, текст угла/силы, пунктирная траектория
+    (`drawTrajectory` — общий `stepProjectile` + ветер, коллизия через
     `terrain.isSolid(x, y)`), `Пробел` → `launchShot('player')`;
-  - `PLAYER_CONTROL` + `activeSide === 'enemy'`: игрок не управляет (ввод/огонь отключены),
-    ИИ работает по таймерам, запущенным в `beginTurn()`;
-  - `PROJECTILE_SIM`: `updateProjectile(dt)` (4 подшага, гравитация, проверка попадания в
-    танк, выхода за экран и входа в твёрдую ячейку рельефа через `terrain.isSolid(x, y)`);
-  - `RETREAT` / `TURN_END` / `TURN_START`: ввода и симуляции нет, только запланированные
-    переходы (в `RETREAT` — пауза-заглушка без движения);
+  - `PLAYER_CONTROL` + `activeSide === 'enemy'`: игрок не управляет (ввод/огонь/движение
+    отключены), ИИ работает по таймерам, запущенным в `beginTurn()`;
+  - `PROJECTILE_SIM`: `updateProjectile(dt)` (4 подшага через `stepProjectile` с гравитацией и
+    `windAcceleration(wind, weapon.affectedByWind)`, проверка попадания в динамическую позицию
+    танка, выхода за экран и входа в твёрдую ячейку рельефа через `terrain.isSolid(x, y)`);
+  - `RETREAT`: если `activeSide === 'player'` и бой не окончен (`playerHp > 0 && enemyHp > 0`) —
+    доступно только движение (`handleMovement`), прицел/выстрел отключены, траектория
+    очищена;
+  - `TURN_START` / `TURN_END`: ввода и симуляции нет, только запланированные переходы;
   - `BATTLE_END`: `R` → `restartBattle()`.
 - Ввод:
   - мышь/палец — `pointerdown`/`pointermove` → `handlePointerAim` (только в
-    `PLAYER_CONTROL` с `activeSide === 'player'`, не по HUD; центр ствола считается от
+    `PLAYER_CONTROL` с `activeSide === 'player'`, не по нижней HUD-зоне
+    `pointer.y > GAME.height - 140`; центр ствола считается от `this.playerTank.x` и
     `terrain.surfaceYAt(x)`);
-  - клавиатура — стрелки и `WASD` меняют угол/силу, `Пробел` — выстрел, `R` — рестарт;
-  - кнопка «ОГОНЬ!» (только в ход игрока) и кнопка «ЗАНОВО» — `pointerdown`.
+  - клавиатура — стрелки и `WASD` меняют угол/силу, `Пробел` — выстрел, `R` — рестарт,
+    `Q`/`E` — движение влево/вправо (только в разрешённых фазах);
+  - кнопка «ОГОНЬ!» (только в ход игрока), кнопки движения `◀`/`▶` (pointer hold; флаг
+    сбрасывается на `pointerup`/`pointerout`/потере фокуса/рестарте) и кнопка «ЗАНОВО».
+- Движение и топливо:
+  - `canPlayerMove()` — только `PLAYER_CONTROL` или `RETREAT`, `activeSide === 'player'`,
+    `playerHp > 0 && enemyHp > 0`;
+  - `handleMovement(dt)`: горизонтальная скорость `MOVEMENT.speed`, расход
+    `MOVEMENT.fuelPerPixel` за пиксель пути (топливо `MOVEMENT.maxFuel` ≈ 150 px за ход),
+    clamp по `MOVEMENT.minX`/`MOVEMENT.maxX`, привязка `root.y` к `terrain.surfaceYAt(x)` через
+    `setPlayerTankX`; при топливе 0 или у границы движение останавливается, HUD топлива
+    обновляется только при изменении; в `PLAYER_CONTROL` прицел и траектория сразу
+    пересчитываются от новой позиции;
+  - движение ИИ в этом срезе не реализовано (враг стоит на месте, но его прицел и симуляция
+    учитывают текущую позицию игрока и ветер).
 - Выстрел и урон:
   - `launchShot(owner)` допускается только в `PLAYER_CONTROL` и только для
     `owner === turn.activeSide`; вызывает `turn.beginProjectile()` (`PROJECTILE_SIM`),
-    считает дуло (`surfaceYAt`) и скорость от угла/силы, создаёт снаряд, отправляет
-    `shot_player`/`shot_enemy`;
-  - `updateProjectile` при попадании/входе в твёрдую ячейку вызывает `resolveExplosion(x, y, ...)`:
-    `spawnExplosion()` (тряска камеры, вспышка, 10 частиц), `applyDamage()` (прямое 45 или
-    сплэш 32→8 в радиусе 72), `terrain.destroyAt(x, y, TERRAIN.craterRadius)` →
-    `terrainRenderer.redraw(dirty)`, `syncTankGround()` (по `surfaceYAt`), `updateHud()`;
+    считает дуло от динамической позиции танка и скорость через `computeLaunchVelocity`,
+    создаёт снаряд, отправляет `shot_player`/`shot_enemy` (параметры прежние);
+  - `updateProjectile` при попадании/входе в твёрдую ячейку вызывает
+    `resolveExplosion(x, y, ...)`: `spawnExplosion()` (тряска камеры, вспышка, 10 частиц),
+    `applyDamage()` (прямое 45 или сплэш 32→8 в радиусе 72; центры танков — динамические),
+    `terrain.destroyAt(x, y, TERRAIN.craterRadius)` → `terrainRenderer.redraw(dirty)`,
+    `syncTankGround()` (по динамическим x), `updateHud()`;
   - `resolveMiss()` и `resolveExplosion()` переводят автомат в `RETREAT` (`turn.beginRetreat()`),
-    ставят статус «Промах!»/«ВЗРЫВ!» и через `TURN.missRetreatMs` (500 мс) /
-    `TURN.explosionRetreatMs` (750 мс) или `TURN.battleEndDelayMs` (650 мс при гибели танка)
-    вызывают `finishTurn()`; перед вызовом таймер проверяет, что это тот же бой и
-    состояние всё ещё `RETREAT`;
-  - `applyDamage()` уменьшает HP и отправляет `hit_tank`.
+    ставят понятный статус (`Промах!`/`ВЗРЫВ!` + «ОТСТУПЛЕНИЕ — можно двигаться» для игрока или
+    «Ход противника…» для врага) и планируют завершение через `scheduleRetreatEnd()`:
+    при `battleOver` (`playerHp <= 0 || enemyHp <= 0`) — `TURN.battleEndDelayMs` (650 мс),
+    иначе `TURN.retreatMs` (3000 мс); перед вызовом `finishTurn()` таймер проверяет, что это
+    тот же бой и состояние всё ещё `RETREAT`;
+  - `applyDamage()` уменьшает HP и отправляет `hit_tank` (баланс не менялся).
 - Ход (`finishTurn()`): из `RETREAT` вызывает `turn.finishRetreat()` (`TURN_END`), затем
   `turn.finishTurn(battleOver)`:
   - при `playerHp <= 0 || enemyHp <= 0` → `BATTLE_END` → `endBattle(playerWon)`;
   - иначе автомат меняет `activeSide` (`player ↔ enemy`), увеличивает `turnNumber` и
     переходит в `TURN_START` → снова `beginTurn()`.
-  - `RETREAT` пока является только паузой-заглушкой: движения/отступления с управлением нет.
 - Конец боя и рестарт:
   - `endBattle(playerWon)` вызывается только в `BATTLE_END`, идемпотентен (повторно не
-    показывает результат и не шлёт событие), показывает слой результата и отправляет
-    `battle_end`;
+    показывает результат и не шлёт событие), сбрасывает флаги движения, показывает слой
+    результата и отправляет `battle_end`;
   - `restartBattle()` отправляет `battle_restart` и вызывает `this.scene.restart()`
-    (`create()` заново создаёт объекты, сбрасывает состояние и пересоздаёт текстуру рельефа).
+    (`create()` заново создаёт объекты, сбрасывает состояние/ветер/топливо и пересоздаёт
+    текстуру рельефа; слушатели снимаются в `onShutdown`).
+- HUD (обновляется по изменениям, не каждый кадр): HP-бары (как раньше); ветер — подпись
+  «ВЕТЕР ±N →/←» и двусторонняя шкала по центру под HP-барами (перерисовка только в
+  `beginTurn()`/`create()`); топливо — подпись «ТОПЛИВО N» и полоса внизу слева (обновление
+  при изменении топлива/начале хода); кнопки движения `◀`/`▶` слева от «ОГОНЬ!»; нижняя
+  подсказка по управлению. В простое `update()` HUD ветра/топлива не перерисовывает.
 - Ограничения текущего кода: рельеф уже 2D-маска (грунт/камень/кислота), но кислота пока не
-  наносит урон (ring-out не реализован); нет ветра, движения, топлива, retreat-движения,
-  оружия из конфигов, ботов-профилей, Sudden Death; тайминги фаз хода — в `TURN`
-  (`constants.ts`), а сами переходы — в `TurnStateMachine`.
+  наносит урон (ring-out не реализован); рикошет (`reflectVelocity`) в бою не используется;
+  нет переключения оружия/новых орудий, ботов-профилей, движения ИИ, отбрасывания, fall
+  damage, Sudden Death, таймера хода; тайминги фаз хода — в `TURN` (`constants.ts`), а сами
+  переходы — в `TurnStateMachine`.
 
 **Рельеф (`src/game/core/terrainMask.ts` + `src/game/view/TerrainRenderer.ts`)**
 
@@ -171,13 +222,40 @@ flowchart TD
   `beginProjectile()`, `resolveMiss()`/`resolveExplosion()` → `beginRetreat()`,
   `finishTurn()` → `finishRetreat()` и `finishTurn(battleOver)`;
 - unit-тесты `turnState.test.mjs` запускаются встроенным `node --test` вместе с тестами
-  рельефа (`npm run test`).
+  рельефа и баллистики (`npm run test`).
+
+**Баллистика (`src/game/core/ballistics.ts` + `ballistics.test.mjs`, срез 4)**
+
+Чистая логика без Phaser/DOM (импортирует `constants.ts` и `import type` из `turnState.ts`):
+- `ProjectileMotion { x, y, vx, vy }` — изменяемое состояние снаряда;
+  `stepProjectile(motion, dt, { gravity, windAcceleration })` мутирует его без создания
+  объектов. Порядок шага: ветер по X (`vx += a * dt` при `a !== 0`), гравитация по Y
+  (`vy += g * dt`), затем координаты (`x += vx * dt`, `y += vy * dt`). При
+  `windAcceleration === 0` шаг совпадает с прежним циклом ДЗ1;
+- `windAcceleration(wind, affectedByWind)` → `0` при `affectedByWind === false`, иначе
+  `wind * WIND.accelPerUnit` (4);
+- `computeLaunchVelocity(side, angleDeg, power)` — прежняя формула скорости/угла
+  (`minSpeed + power / AIM.maxPower * (maxSpeed - minSpeed)`, зеркальный угол врага);
+- `reflectVelocity(vx, vy, restitution)` — отражение от горизонтальной поверхности: `vy`
+  меняет знак и умножается на `restitution`, `vx` тоже затухает на `restitution` (трение);
+  в бою рикошет пока не включён (только функция + тест);
+- `generateWind(previousWind, activeX, width, random = Math.random)` — целое в
+  `[WIND.min, WIND.max]` (−10…+10), не равное `previousWind`; у левого/правого края карты
+  (в пределах `WIND.edgeMargin = 140`) выпавший ветер «наружу» с шансом
+  `WIND.edgeCenterBiasChance = 0.65` заменяется ветром в сторону центра; детерминирована
+  при переданном `random`, без циклов и лишних вызовов `random()`;
+- unit-тесты `ballistics.test.mjs` (`node --test`): ветер, запуск, шаг/парабола/отклонение
+  ветром (±10 → ~40–80 px за типичный полёт), рикошет, генерация ветра (диапазон,
+  анти-повтор, край карты, детерминированность). `npm run test` запускает три набора:
+  `terrainMask.test.mjs`, `turnState.test.mjs`, `ballistics.test.mjs`.
 
 **Константы (`src/game/constants.ts`)**
 - `GAME`, `COLORS` (включая цвета грунта, камня и кислоты), `TERRAIN` (2D-сетка, форма карты,
   `rockTopY`/`acidTopY`, `craterRadius`), `TERRAIN_RENDER` (ключ текстуры, depth, толщины
-  кромок/ватерлинии), `TANK`, `AIM`, `PROJECTILE`, `AI`, `TURN` (тайминги фаз хода:
-  `missRetreatMs`, `explosionRetreatMs`, `battleEndDelayMs`).
+  кромок/ватерлинии), `TANK` (стартовые `playerX`/`enemyX`, `maxHp` и т.д.), `AIM`,
+  `PROJECTILE`, `WIND` (`min: -10`, `max: 10`, `accelPerUnit: 4`, `edgeMargin: 140`,
+  `edgeCenterBiasChance: 0.65`), `MOVEMENT` (`maxFuel: 150`, `speed: 110`, `fuelPerPixel: 1`,
+  `minX: 36`, `maxX: 924`), `AI`, `TURN` (`retreatMs: 3000`, `battleEndDelayMs: 650`).
 
 **Аналитика (`src/game/services/AnalyticsService.ts`)**
 - `analytics.track(event, params)` — в DEV пишет `console.debug`, при `METRICA_COUNTER_ID > 0`
@@ -185,15 +263,17 @@ flowchart TD
 - типы `AnalyticsEvent`/`AnalyticsParams` теперь берутся из `src/game/core/events.ts`;
 - события ДЗ1: `battle_start`, `shot_player`, `shot_enemy`, `hit_tank`, `battle_end`,
   `battle_restart`; в срезе 3 добавлен вызов уже зарегистрированного `turn_start`
-  (`{ side, turn }`) в начале каждого хода.
+  (`{ side, turn }`) в начале каждого хода; в срезе 4 в `turn_start` добавлен параметр
+  `wind` (старые `side`/`turn` сохранены). Новых имён событий нет.
 
 **Платформа (`src/game/platform/PlatformAdapter.ts`)**
 - интерфейс `PlatformAdapter` (`name`, `init`, `load`, `save`) и `MockPlatformAdapter` на
   `localStorage`; создаётся в `main.ts`, для будущего VK-адаптера.
 
-**Каркас среза 1 (пока не подключён к бою)**
+**Каркас среза 1 (к бою подключён только `getWeaponConfig('bazooka')` для `affectedByWind`)**
 - `src/game/configs/types.ts` — union-типы и `WeaponConfig`, `LevelConfig`, `BotProfile`;
-- `src/game/configs/weapons.ts`, `bots.ts`, `levels.ts`, `index.ts` — seed-данные;
+- `src/game/configs/weapons.ts`, `bots.ts`, `levels.ts`, `index.ts` — seed-данные (кроме
+  `getWeaponConfig('bazooka')`, в сцену пока не импортируются);
 - `src/game/core/events.ts` — `ANALYTICS_EVENTS`, `AnalyticsEvent`, `AnalyticsParams`.
 
 ## 2. Целевая структура (план ДЗ2, ещё не реализовано)
@@ -205,14 +285,15 @@ src/game/
   constants.ts            # числа/цвета, общие для view и core
   configs/                # data-driven данные (ГДД §10.2)
     types.ts              # [срез 1] типы WeaponConfig / LevelConfig / BotProfile и др.
-    weapons.ts            # [срез 1] WeaponConfig[]
+    weapons.ts            # [срез 1] WeaponConfig[]; [срез 4] в сцене используется только getWeaponConfig('bazooka')
     bots.ts               # [срез 1] BotProfile[]
     levels.ts             # [срез 1] LevelConfig[]
     index.ts              # [срез 1] реэкспорт
   core/                   # БЕЗ Phaser, детерминированное, проверяется без браузера
     terrainMask.ts        # [срез 2] 2D-маска: грунт/камень/пусто, кратеры, кислота
     terrainMask.test.mjs  # [срез 2] unit-тесты маски (node --test)
-    ballistics.ts         # [план] полёт, избирательный ветер, рикошет, таймер, хитскан
+    ballistics.ts         # [срез 4] полёт, избирательный ветер, запуск, рикошет, генерация ветра
+    ballistics.test.mjs   # [срез 4] unit-тесты баллистики (node --test)
     turnState.ts          # [срез 3] TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END
     turnState.test.mjs    # [срез 3] unit-тесты автомата хода (node --test)
     damage.ts             # [план] урон, отбрасывание, fall damage, ring-out
@@ -264,11 +345,14 @@ TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END → (�
 **Статус реализации:** срез 1 — созданы `configs/*` и `core/events.ts`. Срез 2 — готовы
 `core/terrainMask.ts` (+ unit-тесты), `view/TerrainRenderer.ts` и интеграция 2D-рельефа в
 `GameScene.ts`. Срез 3 — готовы `core/turnState.ts` (+ unit-тесты) и интеграция
-`TurnStateMachine` в `GameScene.ts`: поток хода идёт через автомат, но `RETREAT` пока
-пауза-заглушка без движения, а содержимое `TURN_START` (ветер/ящики/Sudden Death) и
-`PROJECTILE_SIM` (ветер/рикошеты/отбрасывание) — прежнее. Модули `ballistics.ts`,
-`damage.ts`, `bot.ts`, остальной каталог `view/`, интеграция конфигов и новых событий ещё не
-написаны — это следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
+`TurnStateMachine` в `GameScene.ts`. Срез 4 — готовы `core/ballistics.ts` (+ unit-тесты),
+ветер в `TURN_START`/`beginTurn()` (с избирательным влиянием через `WeaponConfig` базуки),
+топливо и движение игрока в `PLAYER_CONTROL`/`RETREAT`, `RETREAT` 3 с с движением игрока,
+HUD ветра/топлива, динамические позиции танков и подключение `getWeaponConfig('bazooka')`.
+Содержимое `TURN_START` (кроме ветра), `PROJECTILE_SIM` (рикошеты/таймер/отбрасывание),
+`TURN_END` (кислота/Sudden Death), а также `damage.ts`, `bot.ts`, переключение оружия,
+новые события и остальной каталог `view/` ещё не реализованы — это следующие срезы по
+`docs/AGENT_WORKFLOW.md` §7.
 
 ## 3. Инварианты
 
@@ -286,8 +370,10 @@ TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END → (�
 - Рельеф меняется только через `TerrainMask.destroyAt`; рендер рельефа обновляет только
   dirty-область (`CanvasTexture.refresh()`), без полной перерисовки карты каждый кадр.
 - TypeScript strict, `noEmit: true`, `base: './'` в Vite — не менять; новых тяжёлых зависимостей
-  нет; `core/terrainMask.ts` и `core/turnState.ts` подключены к сцене, остальные `core`/`configs`
-  не должны попадать в стартовый бандл, пока не подключены.
+  нет; `core/terrainMask.ts`, `core/turnState.ts`, `core/ballistics.ts` и `configs/weapons.ts`
+  (только `getWeaponConfig('bazooka')`) подключены к сцене; остальные `core`/`configs`
+  (`damage.ts`, `bot.ts`, `bots.ts`, `levels.ts`, `index.ts`) не должны попадать в стартовый
+  бандл, пока не подключены.
 - Публичная ссылка GitHub Pages остаётся играбельной после каждого среза.
 
 ## 4. Бюджет производительности и загрузки
@@ -296,7 +382,7 @@ TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END → (�
 
 | Метрика | Бюджет |
 |---|---|
-| JS/CSS (gzip) | ≤ 450–500 KB (сейчас ≈ 365 KB, почти всё Phaser; ассетов нет) |
+| JS/CSS (gzip) | ≤ 450–500 KB (сейчас ≈ 367 KB, почти всё Phaser; ассетов нет) |
 | Первый запуск | < 2 с на десктопе/4G; повторно с кэшем < 0,5 с |
 | FPS | 60 на десктопе (Chrome/Edge); ≥ 45–60 на iPhone 15 Pro Max (Safari) |
 | JS-время кадра | ≤ 4–6 мс |

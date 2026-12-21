@@ -107,6 +107,28 @@ export const PROJECTILE = {
   minSplashDamage: 8,
 } as const;
 
+// Ветер (ГДД §3.1): сила от −10 (влево) до +10 (вправо).
+// Ускорение снаряда по X = wind * accelPerUnit (при 0 физика совпадает с прежней).
+export const WIND = {
+  min: -10,
+  max: 10,
+  accelPerUnit: 4,
+  // У края карты (в пределах edgeMargin) ветер «наружу» с шансом edgeCenterBiasChance
+  // заменяется ветром в сторону центра, чтобы не сдувать выстрелы в пропасть.
+  edgeMargin: 140,
+  edgeCenterBiasChance: 0.65,
+} as const;
+
+// Топливо и движение танка игрока (ГДД §5): запас на ход, скорость и поля карты.
+// maxFuel / fuelPerPixel ≈ 150 px пути за ход — меньше ширины карты (960 px).
+export const MOVEMENT = {
+  maxFuel: 150,
+  speed: 110,
+  fuelPerPixel: 1,
+  minX: 36,
+  maxX: GAME.width - 36,
+} as const;
+
 export const AI = {
   turnDelayMs: 850,
   shotDelayMs: 500,
@@ -119,9 +141,8 @@ export const AI = {
   powerStep: 5,
 } as const;
 
-// Тайминги фаз хода (мс): пауза RETREAT после промаха/взрыва и до экрана результата.
+// Тайминги фаз хода (мс): отступление после выстрела (ГДД §5) и пауза до экрана результата.
 export const TURN = {
-  missRetreatMs: 500,
-  explosionRetreatMs: 750,
+  retreatMs: 3000,
   battleEndDelayMs: 650,
 } as const;
