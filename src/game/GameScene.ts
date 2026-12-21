@@ -9,11 +9,21 @@ import {
   CRATE_FX,
   CRATE_TEXT_COLORS,
   GAME,
+  GHOST_AIM,
   KNOCKBACK,
+  MENU_UI,
   MOVEMENT,
+  OVERLAY_UI,
+  PAUSE_BUTTON_HUD,
+  PAUSE_UI,
+  POWER_GHOST_HUD,
   PROJECTILE,
+  SCREEN_SHAKE,
+  SETTINGS,
+  SETTINGS_UI,
   TANK,
   TURN,
+  TURN_TIMER_HUD,
   WEAPON_FX,
   WEAPON_HUD,
   WIND,
@@ -71,6 +81,10 @@ import type { ActiveUtility, CrateKind, UtilityId, WeaponReward } from './core/c
 import { TerrainMask } from './core/terrainMask';
 import { TURN_STATE, TurnStateMachine } from './core/turnState';
 import type { TurnSide, TurnState } from './core/turnState';
+import { SETTING_KEYS, parseSettings, serializeSettings, toggleSetting } from './core/settings';
+import type { GameSettings, SettingKey } from './core/settings';
+import { getPlatformAdapter } from './platform/PlatformAdapter';
+import { audio } from './view/AudioService';
 import {
   canUseWeapon,
   computeSplashDamage,
@@ -85,6 +99,35 @@ import type { ExplosionProfile } from './core/weapons';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
 
+// Кэш настроек на время жизни страницы: при рестарте сцены настройки применяются сразу,
+// не мигая дефолтами, а затем синхронизируются с PlatformAdapter.load().
+let cachedSettings: GameSettings | null = null;
+
+type SceneMode = 'menu' | 'playing' | 'paused' | 'settings';
+type SettingsReturnMode = 'menu' | 'paused';
+
+interface UiButton {
+  background: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+}
+
+interface OverlayLayer {
+  root: Phaser.GameObjects.Container;
+  buttons: Phaser.GameObjects.Rectangle[];
+}
+
+interface SettingRowView {
+  key: SettingKey;
+  title: string;
+  background: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+}
+
+interface LastPlayerShot {
+  angle: number;
+  power: number;
+}
+
 // Короткие подписи утилит для HUD и всплывающего текста подбора.
 const UTILITY_HUD_NAMES: Readonly<Record<UtilityId, string>> = {
   damage_x2: '×2 УРОН',
@@ -96,6 +139,12 @@ const UTILITY_PICKUP_NAMES: Readonly<Record<UtilityId, string>> = {
   damage_x2: '×2 УРОН',
   laser_sight: 'ЛАЗЕРНЫЙ ПРИЦЕЛ',
   low_gravity: 'НИЗКАЯ ГРАВИТАЦИЯ',
+};
+
+const SETTING_TITLES: Readonly<Record<SettingKey, string>> = {
+  music: 'Музыка',
+  sound: 'Звук',
+  shake: 'Тряска экрана',
 };
 
 interface Projectile {
@@ -189,12 +238,27 @@ export class GameScene extends Phaser.Scene {
   private retreatInterrupted = false;
 
   // Кампания в памяти сцены: переживает scene.restart() и не сбрасывается в resetState().
-  private campaign = { levelIndex: 0, wins: 0 };
+  // showMenu=true только при первой загрузке страницы и после «Выход» из паузы.
+  private campaign = { levelIndex: 0, wins: 0, showMenu: true };
   private level!: LevelConfig;
   private levelMechanics: ReadonlySet<MechanicFlag> = new Set();
   private botProfile!: BotProfile;
   private effectiveBotProfile!: BotProfile;
   private aiPhase: 1 | 2 = 1;
+
+  // Режимы сцены (срез 9): меню / бой / пауза / настройки.
+  private mode: SceneMode = 'menu';
+  private settingsReturnMode: SettingsReturnMode = 'menu';
+  private settings: GameSettings = { ...SETTINGS.defaults };
+  private settingsLoadToken = 0;
+
+  // «Призрак» прошлого выстрела игрока и таймер хода (срез 9).
+  private lastPlayerShot: LastPlayerShot | null = null;
+  private turnTimeLeftMs = 0;
+  private turnTimerUiAccum = 0;
+  private turnTimerFired = false;
+  // Указатель, которым нажали кнопку оверлея: тот же pointerdown не должен менять прицел.
+  private aimSuppressedPointerId: number | null = null;
 
   private turn!: TurnStateMachine;
   private projectile: Projectile | null = null;
@@ -242,6 +306,19 @@ export class GameScene extends Phaser.Scene {
   private moveLeftButton!: Phaser.GameObjects.Rectangle;
   private moveRightButton!: Phaser.GameObjects.Rectangle;
   private weaponCards: WeaponCardView[] = [];
+  private turnTimerGraphics!: Phaser.GameObjects.Graphics;
+  private turnTimerText!: Phaser.GameObjects.Text;
+  private powerGhostGraphics!: Phaser.GameObjects.Graphics;
+  private pauseButton!: Phaser.GameObjects.Rectangle;
+
+  private menuOverlay!: OverlayLayer;
+  private menuInfoText!: Phaser.GameObjects.Text;
+  private menuRestartButton!: UiButton;
+  private menuSettingsButton!: UiButton;
+  private pauseOverlay!: OverlayLayer;
+  private pauseInfoText!: Phaser.GameObjects.Text;
+  private settingsOverlay!: OverlayLayer;
+  private settingsRows: SettingRowView[] = [];
 
   private resultLayer!: Phaser.GameObjects.Container;
   private resultTitle!: Phaser.GameObjects.Text;
@@ -253,6 +330,8 @@ export class GameScene extends Phaser.Scene {
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private fireKey!: Phaser.Input.Keyboard.Key;
   private restartKey!: Phaser.Input.Keyboard.Key;
+  private pauseKey!: Phaser.Input.Keyboard.Key;
+  private enterKey!: Phaser.Input.Keyboard.Key;
   private moveLeftKey!: Phaser.Input.Keyboard.Key;
   private moveRightKey!: Phaser.Input.Keyboard.Key;
   private weaponKeys!: Phaser.Input.Keyboard.Key[];
@@ -282,6 +361,7 @@ export class GameScene extends Phaser.Scene {
     this.trajectoryGraphics = this.add.graphics().setDepth(4);
 
     this.createHud();
+    this.createOverlays();
     this.createResultLayer();
     this.updateLevelHud();
     this.bindInput();
@@ -290,23 +370,28 @@ export class GameScene extends Phaser.Scene {
     this.updateFuelHud();
     this.updateWeaponHud();
     this.updateUtilityHud();
-
-    analytics.track('level_start', {
-      level_id: this.level.id,
-      index: this.campaign.levelIndex + 1,
-      phase: this.aiPhase,
-      bot_profile: this.botProfile.id,
-    });
-    analytics.track('battle_start', {
-      level_id: this.level.id,
-      phase: this.aiPhase,
-    });
-    this.beginTurn();
+    this.updateTurnTimerHud();
+    this.startSettingsLoad();
+    this.hideAllOverlays();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
+
+    // При первой загрузке страницы показываем стартовое меню и ещё не начинаем бой.
+    if (this.campaign.showMenu) {
+      this.mode = 'menu';
+      this.setFireEnabled(false);
+      this.updateStatus('');
+      this.showMenuOverlay();
+    } else {
+      this.mode = 'playing';
+      this.startBattle();
+    }
   }
 
   update(_time: number, delta: number): void {
+    this.handleOverlayHotkeys();
+    if (this.mode !== 'playing') return;
+
     const dt = Math.min(delta / 1000, 0.05);
 
     if (this.turn.state !== TURN_STATE.BATTLE_END) {
@@ -326,6 +411,9 @@ export class GameScene extends Phaser.Scene {
       if (Phaser.Input.Keyboard.JustDown(this.fireKey)) {
         this.launchShot('player');
       }
+      if (this.isPlayerControl()) {
+        this.updateTurnTimer(delta);
+      }
     } else if (this.turn.state === TURN_STATE.PROJECTILE_SIM && this.projectile) {
       this.updateProjectile(dt);
     } else if (this.turn.state === TURN_STATE.RETREAT && this.canPlayerMove()) {
@@ -344,6 +432,21 @@ export class GameScene extends Phaser.Scene {
     ) {
       this.continueFromResult();
     }
+  }
+
+  /** Запуск боя текущего уровня из меню: аналитика + первый ход. */
+  private startBattle(): void {
+    analytics.track('level_start', {
+      level_id: this.level.id,
+      index: this.campaign.levelIndex + 1,
+      phase: this.aiPhase,
+      bot_profile: this.botProfile.id,
+    });
+    analytics.track('battle_start', {
+      level_id: this.level.id,
+      phase: this.aiPhase,
+    });
+    this.beginTurn();
   }
 
   /** Уровень из кампании, его механики, профиль бота и фаза (по числу побед). */
@@ -406,6 +509,21 @@ export class GameScene extends Phaser.Scene {
     this.botPowerFill = null;
     this.botPowerText = null;
     this.resultAction = 'retry';
+    this.lastPlayerShot = null;
+    this.turnTimeLeftMs = 0;
+    this.turnTimerUiAccum = 0;
+    this.turnTimerFired = false;
+    this.aimSuppressedPointerId = null;
+    this.mode = this.campaign.showMenu ? 'menu' : 'playing';
+    this.settingsReturnMode = 'menu';
+    // Clock и TweenManager переживают shutdown сцены: всегда снимаем паузу при создании.
+    this.resumeTimeAndTweens();
+  }
+
+  /** Снимает паузу Clock/TweenManager (обязательно перед scene.restart() из паузы). */
+  private resumeTimeAndTweens(): void {
+    this.time.paused = false;
+    this.tweens.resumeAll();
   }
 
   /** Конфиг базуки — стартовое оружие игрока и оружие ИИ; без него бой невозможен. */
@@ -681,6 +799,7 @@ export class GameScene extends Phaser.Scene {
     if (!crate.alive) return;
     crate.alive = false;
     crate.root.destroy();
+    audio.playSfx('pickup');
     const textX = crate.x;
     const textY = crate.y - CRATE.height / 2 - CRATE_FX.pickupTextOffsetY;
 
@@ -812,6 +931,8 @@ export class GameScene extends Phaser.Scene {
     this.hpGraphics = this.add.graphics().setDepth(20);
     this.windGraphics = this.add.graphics().setDepth(20);
     this.fuelGraphics = this.add.graphics().setDepth(20);
+    this.turnTimerGraphics = this.add.graphics().setDepth(20);
+    this.powerGhostGraphics = this.add.graphics().setDepth(20);
 
     const labelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: 'system-ui, sans-serif',
@@ -868,6 +989,15 @@ export class GameScene extends Phaser.Scene {
       })
       .setDepth(21);
 
+    // Таймер хода игрока: текст и полоса справа под HP-баром врага.
+    this.turnTimerText = this.add
+      .text(TURN_TIMER_HUD.textX, TURN_TIMER_HUD.textY, 'ВРЕМЯ —', {
+        ...topLabelStyle,
+        fontSize: `${TURN_TIMER_HUD.fontSize}px`,
+      })
+      .setOrigin(1, 0)
+      .setDepth(21);
+
     this.angleText = this.add
       .text(24, GAME.height - 124, '', {
         ...labelStyle,
@@ -895,7 +1025,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         GAME.width / 2,
         GAME.height - 15,
-        '1/2/3 — оружие · Q/E — движение · ПРОБЕЛ — выстрел',
+        '1/2/3 — оружие · Q/E — движение · ПРОБЕЛ — выстрел · ESC — пауза',
         {
           fontFamily: 'system-ui, sans-serif',
           fontSize: '13px',
@@ -961,6 +1091,33 @@ export class GameScene extends Phaser.Scene {
     });
     this.moveRightButton.on('pointerout', () => {
       this.moveRightHeld = false;
+    });
+
+    // Кнопка паузы: справа под таймером хода; клик работает только в бою.
+    this.pauseButton = this.add
+      .rectangle(
+        PAUSE_BUTTON_HUD.centerX,
+        PAUSE_BUTTON_HUD.centerY,
+        PAUSE_BUTTON_HUD.width,
+        PAUSE_BUTTON_HUD.height,
+        COLORS.panelLight,
+      )
+      .setStrokeStyle(PAUSE_BUTTON_HUD.strokeWidth, COLORS.ink)
+      .setDepth(22)
+      .setInteractive({ useHandCursor: true });
+    this.add
+      .text(PAUSE_BUTTON_HUD.centerX, PAUSE_BUTTON_HUD.centerY, 'ПАУЗА', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: `${PAUSE_BUTTON_HUD.fontSize}px`,
+        fontStyle: 'bold',
+        color: '#fff4dc',
+      })
+      .setOrigin(0.5)
+      .setDepth(23);
+    this.pauseButton.on('pointerdown', () => {
+      if (this.mode === 'playing' && this.turn.state !== TURN_STATE.BATTLE_END) {
+        this.openPause();
+      }
     });
 
     this.createWeaponHud();
@@ -1141,6 +1298,673 @@ export class GameScene extends Phaser.Scene {
     ]);
   }
 
+  /** Оверлеи меню, паузы и настроек: создаются один раз в create(), скрыты по умолчанию. */
+  private createOverlays(): void {
+    this.menuOverlay = this.createMenuOverlay();
+    this.pauseOverlay = this.createPauseOverlay();
+    this.settingsOverlay = this.createSettingsOverlay();
+  }
+
+  private createOverlayLayer(depth: number): OverlayLayer {
+    return {
+      root: this.add.container(0, 0).setDepth(depth).setVisible(false),
+      buttons: [],
+    };
+  }
+
+  private addOverlayPanel(
+    layer: OverlayLayer,
+    width: number,
+    height: number,
+    shadeAlpha: number,
+    panelY: number,
+  ): void {
+    const shade = this.add
+      .rectangle(0, 0, GAME.width, GAME.height, COLORS.ink, shadeAlpha)
+      .setOrigin(0, 0);
+    const panel = this.add
+      .rectangle(GAME.width / 2, panelY, width, height, COLORS.cream)
+      .setStrokeStyle(OVERLAY_UI.panelStrokeWidth, COLORS.ink);
+    layer.root.add([shade, panel]);
+  }
+
+  private addOverlayText(
+    layer: OverlayLayer,
+    x: number,
+    y: number,
+    text: string,
+    fontSize: number,
+    color: string = '#12303a',
+    bold: boolean = true,
+    alpha: number = 1,
+  ): Phaser.GameObjects.Text {
+    const label = this.add
+      .text(x, y, text, {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: `${fontSize}px`,
+        fontStyle: bold ? 'bold' : 'normal',
+        color,
+      })
+      .setOrigin(0.5)
+      .setAlpha(alpha);
+    layer.root.add(label);
+    return label;
+  }
+
+  private addOverlayButton(
+    layer: OverlayLayer,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    text: string,
+    primary: boolean,
+    onClick: () => void,
+    fontSize: number,
+  ): UiButton {
+    const background = this.add
+      .rectangle(x, y, width, height, primary ? COLORS.fireButton : COLORS.panelLight)
+      .setStrokeStyle(OVERLAY_UI.buttonStrokeWidth, COLORS.ink)
+      .setInteractive({ useHandCursor: true });
+    background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!background.input?.enabled) return;
+      // Клик по кнопке (например, «ИГРАТЬ»/«Продолжить») не должен целиться в ту же точку.
+      this.aimSuppressedPointerId = pointer?.id ?? -1;
+      onClick();
+    });
+    const label = this.add
+      .text(x, y, text, {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: `${fontSize}px`,
+        fontStyle: 'bold',
+        color: primary ? '#12303a' : '#fff4dc',
+      })
+      .setOrigin(0.5);
+    layer.root.add([background, label]);
+    layer.buttons.push(background);
+    return { background, label };
+  }
+
+  private createMenuOverlay(): OverlayLayer {
+    const cx = GAME.width / 2;
+    const layer = this.createOverlayLayer(MENU_UI.depth);
+    this.addOverlayPanel(
+      layer,
+      MENU_UI.panelWidth,
+      MENU_UI.panelHeight,
+      MENU_UI.shadeAlpha,
+      MENU_UI.panelY,
+    );
+    this.addOverlayText(layer, cx, MENU_UI.titleY, 'TOPTANKS', MENU_UI.titleFontSize);
+    this.addOverlayText(
+      layer,
+      cx,
+      MENU_UI.subtitleY,
+      'Танковая артиллерия',
+      MENU_UI.subtitleFontSize,
+      '#12303a',
+      false,
+      0.9,
+    );
+    this.menuInfoText = this.addOverlayText(
+      layer,
+      cx,
+      MENU_UI.infoY,
+      '',
+      MENU_UI.infoFontSize,
+    );
+    this.addOverlayButton(
+      layer,
+      cx,
+      MENU_UI.playY,
+      MENU_UI.buttonWidth,
+      MENU_UI.primaryButtonHeight,
+      'ИГРАТЬ',
+      true,
+      () => this.startFromMenu(),
+      MENU_UI.buttonFontSize,
+    );
+    this.menuRestartButton = this.addOverlayButton(
+      layer,
+      cx,
+      MENU_UI.restartY,
+      MENU_UI.buttonWidth,
+      MENU_UI.secondaryButtonHeight,
+      'НАЧАТЬ ЗАНОВО',
+      false,
+      () => this.restartCampaignFromMenu(),
+      MENU_UI.secondaryButtonFontSize,
+    );
+    this.menuSettingsButton = this.addOverlayButton(
+      layer,
+      cx,
+      MENU_UI.settingsY,
+      MENU_UI.buttonWidth,
+      MENU_UI.secondaryButtonHeight,
+      'НАСТРОЙКИ',
+      false,
+      () => this.openSettingsFromMenu(),
+      MENU_UI.secondaryButtonFontSize,
+    );
+    this.addOverlayText(
+      layer,
+      cx,
+      MENU_UI.hintY,
+      'Enter / Пробел — играть',
+      MENU_UI.hintFontSize,
+      '#12303a',
+      false,
+      OVERLAY_UI.hintAlpha,
+    );
+    return layer;
+  }
+
+  private createPauseOverlay(): OverlayLayer {
+    const cx = GAME.width / 2;
+    const layer = this.createOverlayLayer(PAUSE_UI.depth);
+    this.addOverlayPanel(
+      layer,
+      PAUSE_UI.panelWidth,
+      PAUSE_UI.panelHeight,
+      PAUSE_UI.shadeAlpha,
+      PAUSE_UI.panelY,
+    );
+    this.addOverlayText(layer, cx, PAUSE_UI.titleY, 'ПАУЗА', PAUSE_UI.titleFontSize);
+    this.pauseInfoText = this.addOverlayText(
+      layer,
+      cx,
+      PAUSE_UI.infoY,
+      '',
+      PAUSE_UI.infoFontSize,
+      '#12303a',
+      true,
+      OVERLAY_UI.hintAlpha,
+    );
+    this.addOverlayButton(
+      layer,
+      cx,
+      PAUSE_UI.resumeY,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
+      'ПРОДОЛЖИТЬ',
+      true,
+      () => this.resumeFromPause(),
+      PAUSE_UI.buttonFontSize,
+    );
+    this.addOverlayButton(
+      layer,
+      cx,
+      PAUSE_UI.restartY,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
+      'ЗАНОВО',
+      false,
+      () => this.restartFromPause(),
+      PAUSE_UI.buttonFontSize,
+    );
+    this.addOverlayButton(
+      layer,
+      cx,
+      PAUSE_UI.settingsY,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
+      'НАСТРОЙКИ',
+      false,
+      () => this.openSettingsFromPause(),
+      PAUSE_UI.buttonFontSize,
+    );
+    this.addOverlayButton(
+      layer,
+      cx,
+      PAUSE_UI.exitY,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
+      'ВЫХОД',
+      false,
+      () => this.exitToMenuFromPause(),
+      PAUSE_UI.buttonFontSize,
+    );
+    this.addOverlayText(
+      layer,
+      cx,
+      PAUSE_UI.hintY,
+      'Esc — продолжить',
+      PAUSE_UI.hintFontSize,
+      '#12303a',
+      false,
+      OVERLAY_UI.hintAlpha,
+    );
+    return layer;
+  }
+
+  private createSettingsOverlay(): OverlayLayer {
+    const cx = GAME.width / 2;
+    const layer = this.createOverlayLayer(SETTINGS_UI.depth);
+    this.addOverlayPanel(
+      layer,
+      SETTINGS_UI.panelWidth,
+      SETTINGS_UI.panelHeight,
+      SETTINGS_UI.shadeAlpha,
+      SETTINGS_UI.panelY,
+    );
+    this.addOverlayText(layer, cx, SETTINGS_UI.titleY, 'НАСТРОЙКИ', SETTINGS_UI.titleFontSize);
+    this.settingsRows = [];
+    SETTING_KEYS.forEach((key, index) => {
+      const y = SETTINGS_UI.rowYs[index] ?? SETTINGS_UI.rowYs[0];
+      const button = this.addOverlayButton(
+        layer,
+        cx,
+        y,
+        SETTINGS_UI.rowWidth,
+        SETTINGS_UI.rowHeight,
+        '',
+        false,
+        () => this.toggleSettingFromUi(key),
+        SETTINGS_UI.rowFontSize,
+      );
+      this.settingsRows.push({
+        key,
+        title: SETTING_TITLES[key],
+        background: button.background,
+        label: button.label,
+      });
+    });
+    this.addOverlayButton(
+      layer,
+      cx,
+      SETTINGS_UI.backY,
+      SETTINGS_UI.backWidth,
+      SETTINGS_UI.backHeight,
+      'НАЗАД',
+      false,
+      () => this.closeSettings(),
+      SETTINGS_UI.backFontSize,
+    );
+    this.addOverlayText(
+      layer,
+      cx,
+      SETTINGS_UI.hintY,
+      'Esc — назад',
+      SETTINGS_UI.hintFontSize,
+      '#12303a',
+      false,
+      OVERLAY_UI.hintAlpha,
+    );
+    return layer;
+  }
+
+  /** Показывает/скрывает слой и включает/выключает ввод его кнопок (скрытые не ловят клики). */
+  private setLayerVisible(layer: OverlayLayer, visible: boolean): void {
+    layer.root.setVisible(visible);
+    for (const button of layer.buttons) {
+      if (button.input) {
+        button.input.enabled = visible && button.visible;
+      }
+    }
+  }
+
+  private hideAllOverlays(): void {
+    this.setLayerVisible(this.menuOverlay, false);
+    this.setLayerVisible(this.pauseOverlay, false);
+    this.setLayerVisible(this.settingsOverlay, false);
+  }
+
+  private hasCampaignProgress(): boolean {
+    return this.campaign.wins > 0 || this.campaign.levelIndex > 0;
+  }
+
+  private showMenuOverlay(): void {
+    this.setLayerVisible(this.pauseOverlay, false);
+    this.setLayerVisible(this.settingsOverlay, false);
+    const hasProgress = this.hasCampaignProgress();
+    this.menuRestartButton.background.setVisible(hasProgress);
+    this.menuRestartButton.label.setVisible(hasProgress);
+    const settingsY = hasProgress ? MENU_UI.settingsWithRestartY : MENU_UI.settingsY;
+    this.menuSettingsButton.background.setY(settingsY);
+    this.menuSettingsButton.label.setY(settingsY);
+    this.updateLevelInfoTexts();
+    this.setLayerVisible(this.menuOverlay, true);
+  }
+
+  private showPauseOverlay(): void {
+    this.setLayerVisible(this.menuOverlay, false);
+    this.setLayerVisible(this.settingsOverlay, false);
+    this.updateLevelInfoTexts();
+    this.setLayerVisible(this.pauseOverlay, true);
+  }
+
+  private showSettingsOverlay(): void {
+    this.setLayerVisible(this.menuOverlay, false);
+    this.setLayerVisible(this.pauseOverlay, false);
+    this.updateSettingsHud();
+    this.setLayerVisible(this.settingsOverlay, true);
+  }
+
+  /** Подпись уровня/фазы для меню и паузы (и HUD уровня). */
+  private getLevelPhaseLabel(): string {
+    const levelNumber = this.campaign.levelIndex + 1;
+    const phase = getAiPhase(this.campaign.wins);
+    return `УРОВЕНЬ ${levelNumber}/${LEVELS.length} · ${this.level.name.toUpperCase()} · ФАЗА ${phase}`;
+  }
+
+  private updateLevelInfoTexts(): void {
+    if (!this.level) return;
+    const info = this.getLevelPhaseLabel();
+    const color = getAiPhase(this.campaign.wins) === 2 ? '#b23a1f' : '#12303a';
+    if (this.menuInfoText) {
+      this.menuInfoText.setText(info);
+      this.menuInfoText.setColor(color);
+    }
+    if (this.pauseInfoText) {
+      this.pauseInfoText.setText(info);
+      this.pauseInfoText.setColor(color);
+    }
+  }
+
+  private updateSettingsHud(): void {
+    for (const row of this.settingsRows) {
+      const enabled = this.settings[row.key];
+      row.label.setText(`${row.title}: ${enabled ? 'ВКЛ' : 'ВЫКЛ'}`);
+      row.background.setFillStyle(enabled ? COLORS.fireButton : COLORS.panelLight);
+      row.background.setStrokeStyle(OVERLAY_UI.buttonStrokeWidth, COLORS.ink);
+      row.label.setColor(enabled ? '#12303a' : '#fff4dc');
+    }
+  }
+
+  /** Звук UI-клика: заодно будит AudioContext по пользовательскому жесту. */
+  private playUiClick(): void {
+    audio.unlock();
+    audio.playSfx('click');
+  }
+
+  /** Загружает настройки: сразу из кэша/дефолтов, затем асинхронно из PlatformAdapter. */
+  private startSettingsLoad(): void {
+    this.settings = cachedSettings ? { ...cachedSettings } : { ...SETTINGS.defaults };
+    this.applySettings();
+    this.updateSettingsHud();
+
+    const token = ++this.settingsLoadToken;
+    void getPlatformAdapter()
+      .load(SETTINGS.storageKey)
+      .then((raw) => {
+        if (token !== this.settingsLoadToken || !this.scene.isActive()) return;
+        const loaded = parseSettings(raw);
+        cachedSettings = { ...loaded };
+        this.settings = loaded;
+        this.applySettings();
+        this.updateSettingsHud();
+      })
+      .catch(() => undefined);
+  }
+
+  private saveSettings(): void {
+    cachedSettings = { ...this.settings };
+    void getPlatformAdapter()
+      .save(SETTINGS.storageKey, serializeSettings(this.settings))
+      .catch(() => undefined);
+  }
+
+  /** Применяет настройки сразу: музыка/звук в AudioService, тряска — в spawnExplosion. */
+  private applySettings(): void {
+    audio.setMusicEnabled(this.settings.music);
+    audio.setSoundEnabled(this.settings.sound);
+    if (!this.settings.shake && this.cameras?.main) {
+      this.cameras.main.shakeEffect.reset();
+    }
+  }
+
+  private toggleSettingFromUi(key: SettingKey): void {
+    if (this.mode !== 'settings') return;
+    this.settings = toggleSetting(this.settings, key);
+    this.saveSettings();
+    this.applySettings();
+    this.updateSettingsHud();
+    this.playUiClick();
+  }
+
+  private openPause(): void {
+    if (this.mode !== 'playing') return;
+    if (this.turn.state === TURN_STATE.BATTLE_END) return;
+    this.mode = 'paused';
+    this.time.paused = true;
+    this.tweens.pauseAll();
+    this.resetMoveHeld();
+    this.clearGhostAim();
+    this.playUiClick();
+    this.showPauseOverlay();
+  }
+
+  private resumeFromPause(): void {
+    if (this.mode !== 'paused') return;
+    this.mode = 'playing';
+    this.setLayerVisible(this.pauseOverlay, false);
+    this.resumeTimeAndTweens();
+    this.updateTurnTimerHud();
+    this.playUiClick();
+  }
+
+  private restartFromPause(): void {
+    if (this.mode !== 'paused') return;
+    this.playUiClick();
+    this.resumeTimeAndTweens();
+    analytics.track('battle_restart');
+    this.campaign.showMenu = false;
+    this.scene.restart();
+  }
+
+  private exitToMenuFromPause(): void {
+    if (this.mode !== 'paused') return;
+    this.playUiClick();
+    this.resumeTimeAndTweens();
+    this.campaign.showMenu = true;
+    this.scene.restart();
+  }
+
+  private openSettingsFromMenu(): void {
+    if (this.mode !== 'menu') return;
+    this.playUiClick();
+    this.settingsReturnMode = 'menu';
+    this.mode = 'settings';
+    this.showSettingsOverlay();
+  }
+
+  private openSettingsFromPause(): void {
+    if (this.mode !== 'paused') return;
+    this.playUiClick();
+    this.settingsReturnMode = 'paused';
+    this.mode = 'settings';
+    this.showSettingsOverlay();
+  }
+
+  private closeSettings(): void {
+    if (this.mode !== 'settings') return;
+    this.playUiClick();
+    this.setLayerVisible(this.settingsOverlay, false);
+    if (this.settingsReturnMode === 'paused') {
+      this.mode = 'paused';
+      this.showPauseOverlay();
+    } else {
+      this.mode = 'menu';
+      this.showMenuOverlay();
+    }
+  }
+
+  private startFromMenu(): void {
+    if (this.mode !== 'menu') return;
+    this.playUiClick();
+    this.campaign.showMenu = false;
+    this.mode = 'playing';
+    this.setLayerVisible(this.menuOverlay, false);
+    this.startBattle();
+  }
+
+  private restartCampaignFromMenu(): void {
+    if (this.mode !== 'menu' || !this.hasCampaignProgress()) return;
+    this.playUiClick();
+    this.campaign.levelIndex = 0;
+    this.campaign.wins = 0;
+    this.campaign.showMenu = false;
+    this.scene.restart();
+  }
+
+  /** Горячие клавиши оверлеев: Esc (пауза/назад/продолжить), Enter/Пробел в меню. */
+  private handleOverlayHotkeys(): void {
+    const escPressed = Phaser.Input.Keyboard.JustDown(this.pauseKey);
+    if (this.mode === 'playing') {
+      Phaser.Input.Keyboard.JustDown(this.enterKey);
+      if (escPressed && this.turn.state !== TURN_STATE.BATTLE_END) {
+        this.openPause();
+      }
+      return;
+    }
+    const enterPressed = Phaser.Input.Keyboard.JustDown(this.enterKey);
+    const firePressed = Phaser.Input.Keyboard.JustDown(this.fireKey);
+    if (this.mode === 'menu') {
+      if (enterPressed || firePressed) this.startFromMenu();
+    } else if (this.mode === 'paused') {
+      if (escPressed) this.resumeFromPause();
+    } else if (this.mode === 'settings') {
+      if (escPressed) this.closeSettings();
+    }
+  }
+
+  private updateTurnTimer(deltaMs: number): void {
+    if (!this.isPlayerControl() || this.turnTimerFired) return;
+    this.turnTimeLeftMs = Math.max(0, this.turnTimeLeftMs - deltaMs);
+    this.turnTimerUiAccum += deltaMs;
+    if (this.turnTimeLeftMs <= 0) {
+      this.turnTimerFired = true;
+      this.ensurePlayerWeaponAvailable();
+      this.updateTurnTimerHud();
+      this.launchShot('player');
+      return;
+    }
+    if (this.turnTimerUiAccum >= TURN_TIMER_HUD.refreshMs) {
+      this.turnTimerUiAccum = 0;
+      this.updateTurnTimerHud();
+    }
+  }
+
+  /** Текст и полоса таймера хода игрока (обновляется не чаще refreshMs, не каждый кадр). */
+  private updateTurnTimerHud(): void {
+    if (!this.turnTimerText || !this.turnTimerGraphics) return;
+    const g = this.turnTimerGraphics;
+    g.clear();
+
+    if (!this.isPlayerControl()) {
+      this.turnTimerText.setText('ВРЕМЯ —');
+      this.turnTimerText.setColor('#12303a');
+      return;
+    }
+
+    const totalMs = TURN.turnTimeSec * 1000;
+    const leftMs = Math.max(0, this.turnTimeLeftMs);
+    const seconds = Math.ceil(leftMs / 1000);
+    const warning = leftMs <= TURN.timerWarnSec * 1000;
+    this.turnTimerText.setText(`ВРЕМЯ ${seconds}`);
+    this.turnTimerText.setColor(warning ? '#b23a1f' : '#12303a');
+
+    g.fillStyle(COLORS.hpBack, 0.85);
+    g.fillRoundedRect(
+      TURN_TIMER_HUD.barX,
+      TURN_TIMER_HUD.barY,
+      TURN_TIMER_HUD.barWidth,
+      TURN_TIMER_HUD.barHeight,
+      TURN_TIMER_HUD.barHeight / 2,
+    );
+    const ratio = totalMs > 0 ? Phaser.Math.Clamp(leftMs / totalMs, 0, 1) : 0;
+    if (ratio > 0) {
+      g.fillStyle(warning ? COLORS.timerWarn : COLORS.fireButton, 1);
+      g.fillRoundedRect(
+        TURN_TIMER_HUD.barX + 2,
+        TURN_TIMER_HUD.barY + 2,
+        Math.max(4, (TURN_TIMER_HUD.barWidth - 4) * ratio),
+        TURN_TIMER_HUD.barHeight - 4,
+        (TURN_TIMER_HUD.barHeight - 4) / 2,
+      );
+    }
+  }
+
+  /** Очищает «призрак» прошлого выстрела и шкалу силы (выстрел, пауза, смена хода). */
+  private clearGhostAim(): void {
+    if (this.trajectoryGraphics) this.trajectoryGraphics.clear();
+    if (this.powerGhostGraphics) this.powerGhostGraphics.clear();
+  }
+
+  /** Полупрозрачная пунктирная линия прошлого угла от пивота башни игрока. */
+  private drawGhostAim(g: Phaser.GameObjects.Graphics): void {
+    const last = this.lastPlayerShot;
+    if (!last) return;
+
+    const pivotX = this.playerTank.root.x;
+    const pivotY = this.playerTank.root.y - TANK.turretPivotY;
+    const radians = Phaser.Math.DegToRad(last.angle);
+    const dirX = Math.cos(radians);
+    const dirY = -Math.sin(radians);
+    g.lineStyle(GHOST_AIM.lineWidth, COLORS.ghostAim, GHOST_AIM.alpha);
+    for (let dist = 0; dist < GHOST_AIM.length; dist += GHOST_AIM.dashLength + GHOST_AIM.gapLength) {
+      const start = dist;
+      const end = Math.min(GHOST_AIM.length, dist + GHOST_AIM.dashLength);
+      g.lineBetween(
+        pivotX + dirX * start,
+        pivotY + dirY * start,
+        pivotX + dirX * end,
+        pivotY + dirY * end,
+      );
+    }
+  }
+
+  /** Шкала силы рядом с «СИЛА»: заполнение текущей силы + риска прошлого выстрела. */
+  private drawPowerScaleHud(): void {
+    const g = this.powerGhostGraphics;
+    if (!g) return;
+    g.clear();
+    if (!this.isPlayerControl()) return;
+
+    const range = AIM.maxPower - AIM.minPower;
+    const ratio =
+      range > 0
+        ? Phaser.Math.Clamp((this.playerPower - AIM.minPower) / range, 0, 1)
+        : 0;
+    const innerWidth = POWER_GHOST_HUD.barWidth - POWER_GHOST_HUD.fillInset * 2;
+
+    g.fillStyle(COLORS.hpBack, 0.85);
+    g.fillRoundedRect(
+      POWER_GHOST_HUD.barX,
+      POWER_GHOST_HUD.barY,
+      POWER_GHOST_HUD.barWidth,
+      POWER_GHOST_HUD.barHeight,
+      POWER_GHOST_HUD.barHeight / 2,
+    );
+    if (ratio > 0) {
+      g.fillStyle(COLORS.fireButton, 1);
+      g.fillRoundedRect(
+        POWER_GHOST_HUD.barX + POWER_GHOST_HUD.fillInset,
+        POWER_GHOST_HUD.barY + POWER_GHOST_HUD.fillInset,
+        Math.max(4, innerWidth * ratio),
+        POWER_GHOST_HUD.barHeight - POWER_GHOST_HUD.fillInset * 2,
+        (POWER_GHOST_HUD.barHeight - POWER_GHOST_HUD.fillInset * 2) / 2,
+      );
+    }
+
+    const last = this.lastPlayerShot;
+    if (last) {
+      const prevRatio =
+        range > 0
+          ? Phaser.Math.Clamp((last.power - AIM.minPower) / range, 0, 1)
+          : 0;
+      const tickX =
+        POWER_GHOST_HUD.barX + POWER_GHOST_HUD.fillInset + innerWidth * prevRatio;
+      g.fillStyle(COLORS.ghostAimTick, 1);
+      g.fillRect(
+        tickX - POWER_GHOST_HUD.tickWidth / 2,
+        POWER_GHOST_HUD.barY - POWER_GHOST_HUD.tickOverhang,
+        POWER_GHOST_HUD.tickWidth,
+        POWER_GHOST_HUD.barHeight + POWER_GHOST_HUD.tickOverhang * 2,
+      );
+    }
+  }
+
   private bindInput(): void {
     if (!this.input.keyboard) {
       throw new Error('Keyboard input is unavailable.');
@@ -1155,6 +1979,8 @@ export class GameScene extends Phaser.Scene {
     }) as Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
     this.fireKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
     this.restartKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+    this.pauseKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
+    this.enterKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
     this.moveLeftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
     this.moveRightKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.weaponKeys = [
@@ -1167,25 +1993,45 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointermove', this.handlePointerAim, this);
     this.input.on('pointerup', this.handlePointerUp, this);
     this.input.on('pointerupoutside', this.handlePointerUp, this);
+    this.input.once('pointerdown', this.handleFirstGesture, this);
+    this.input.keyboard.once('keydown', this.handleFirstGesture, this);
     this.game.events.on(Phaser.Core.Events.BLUR, this.handleBlur, this);
   }
 
   private onShutdown(): void {
+    this.settingsLoadToken += 1;
     this.input.off('pointerdown', this.handlePointerAim, this);
     this.input.off('pointermove', this.handlePointerAim, this);
     this.input.off('pointerup', this.handlePointerUp, this);
     this.input.off('pointerupoutside', this.handlePointerUp, this);
+    this.input.off('pointerdown', this.handleFirstGesture, this);
+    this.input.off('keydown', this.handleFirstGesture, this);
     this.game.events.off(Phaser.Core.Events.BLUR, this.handleBlur, this);
     this.cancelBotTurn();
     this.resetMoveHeld();
+    this.aimSuppressedPointerId = null;
+    // Clock/TweenManager переживают shutdown: снимаем паузу и чистим отложенные события.
+    this.time.paused = false;
+    this.tweens.resumeAll();
+    this.time.removeAllEvents();
+    this.tweens.killAll();
+    this.clearGhostAim();
+    this.settingsRows = [];
     this.terrainRenderer.destroy();
   }
 
+  /** Первый пользовательский жест: будим Web Audio (ленивое создание AudioContext). */
+  private handleFirstGesture(): void {
+    audio.unlock();
+  }
+
   private handlePointerUp(): void {
+    this.aimSuppressedPointerId = null;
     this.resetMoveHeld();
   }
 
   private handleBlur(): void {
+    this.aimSuppressedPointerId = null;
     this.resetMoveHeld();
   }
 
@@ -1194,9 +2040,10 @@ export class GameScene extends Phaser.Scene {
     this.moveRightHeld = false;
   }
 
-  /** Игрок управляет прицелом и огнём только в свой ход. */
+  /** Игрок управляет прицелом и огнём только в свой ход и только в активном бою. */
   private isPlayerControl(): boolean {
     return (
+      this.mode === 'playing' &&
       this.turn.state === TURN_STATE.PLAYER_CONTROL &&
       this.turn.activeSide === 'player'
     );
@@ -1204,6 +2051,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Движение разрешено в ход игрока и в его отступлении, пока бой не окончен и танк на земле. */
   private canPlayerMove(): boolean {
+    if (this.mode !== 'playing') return false;
     if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
     if (this.playerTank.airborne) return false;
     if (this.turn.activeSide !== 'player') return false;
@@ -1246,7 +2094,14 @@ export class GameScene extends Phaser.Scene {
 
   private handlePointerAim(pointer: Phaser.Input.Pointer): void {
     if (!this.isPlayerControl() || !pointer.isDown) return;
+    if (this.aimSuppressedPointerId === pointer.id) return;
     if (pointer.y > GAME.height - 140) return;
+    if (
+      Math.abs(pointer.x - PAUSE_BUTTON_HUD.centerX) <= PAUSE_BUTTON_HUD.width / 2 &&
+      Math.abs(pointer.y - PAUSE_BUTTON_HUD.centerY) <= PAUSE_BUTTON_HUD.height / 2
+    ) {
+      return;
+    }
 
     const pivotX = this.playerTank.root.x;
     const pivotY = this.playerTank.root.y - TANK.turretPivotY;
@@ -1301,11 +2156,13 @@ export class GameScene extends Phaser.Scene {
   private updateAimText(): void {
     this.angleText.setText(`УГОЛ ${Math.round(this.playerAngle)}°`);
     this.powerText.setText(`СИЛА ${Math.round(this.playerPower)}`);
+    this.drawPowerScaleHud();
   }
 
   private drawTrajectory(): void {
     const g = this.trajectoryGraphics;
     g.clear();
+    this.drawGhostAim(g);
 
     const weapon = this.playerWeapon;
     if (weapon.category === 'hitscan') {
@@ -1435,6 +2292,7 @@ export class GameScene extends Phaser.Scene {
 
   private launchShot(owner: TurnSide): void {
     if (
+      this.mode !== 'playing' ||
       this.turn.state !== TURN_STATE.PLAYER_CONTROL ||
       owner !== this.turn.activeSide
     ) {
@@ -1456,8 +2314,18 @@ export class GameScene extends Phaser.Scene {
     const muzzle = this.getMuzzle(owner, angle);
     const velocity = computeLaunchVelocity(owner, angle, power);
 
+    // «Призрак» прошлого выстрела: запоминаем угол/силу для следующих ходов игрока.
+    if (owner === 'player') {
+      this.lastPlayerShot = { angle, power };
+      this.turnTimerFired = true;
+    }
+
     this.turn.beginProjectile();
     this.resetMoveHeld();
+    audio.playSfx('shot');
+    if (owner === 'player') {
+      this.updateTurnTimerHud();
+    }
 
     if (owner === 'player') {
       // Один заряд за атаку (дробовик с 2 лучами тратит 1 заряд).
@@ -1471,7 +2339,7 @@ export class GameScene extends Phaser.Scene {
       this.botFiredThisTurn = true;
     }
 
-    this.trajectoryGraphics.clear();
+    this.clearGhostAim();
     this.setFireEnabled(false);
     this.updateStatus(owner === 'player' ? 'Снаряд в полёте…' : 'Ход противника…');
 
@@ -2059,7 +2927,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnExplosion(x: number, y: number): void {
-    this.cameras.main.shake(110, 0.004);
+    if (this.settings.shake) {
+      this.cameras.main.shake(SCREEN_SHAKE.durationMs, SCREEN_SHAKE.intensity);
+    }
+    audio.playSfx('explosion');
 
     const flash = this.add
       .circle(x, y, 14, COLORS.explosion, 0.95)
@@ -2092,6 +2963,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnDamageText(x: number, y: number, damage: number): void {
+    audio.playSfx('hit');
     const text = this.add
       .text(x, y, `-${damage}`, {
         fontFamily: 'system-ui, sans-serif',
@@ -2531,7 +3403,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.spawnCrateIfDue();
     this.turn.completeTurnStart();
-    this.trajectoryGraphics.clear();
+    this.clearGhostAim();
     this.resetMoveHeld();
     this.updateUtilityHud();
 
@@ -2543,9 +3415,19 @@ export class GameScene extends Phaser.Scene {
       this.updateStatus('ВАШ ХОД');
       this.setFireEnabled(true);
       this.updateAimText();
+      // Таймер хода игрока: 30 с, тикает только в PLAYER_CONTROL и не во время паузы.
+      this.turnTimeLeftMs = TURN.turnTimeSec * 1000;
+      this.turnTimerUiAccum = 0;
+      this.turnTimerFired = false;
+      this.updateTurnTimerHud();
+      audio.playSfx('turn');
       return;
     }
 
+    this.turnTimeLeftMs = 0;
+    this.turnTimerUiAccum = 0;
+    this.turnTimerFired = false;
+    this.updateTurnTimerHud();
     this.setFireEnabled(false);
     this.startBotTurn();
   }
@@ -2588,7 +3470,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.cancelBotTurn();
-    this.trajectoryGraphics.clear();
+    this.clearGhostAim();
+    this.updateTurnTimerHud();
     this.setFireEnabled(false);
     this.resetMoveHeld();
     this.updateStatus('Бой окончен');
@@ -2641,12 +3524,14 @@ export class GameScene extends Phaser.Scene {
   private continueFromResult(): void {
     if (this.turn.state !== TURN_STATE.BATTLE_END) return;
     analytics.track('battle_restart');
+    this.campaign.showMenu = false;
     if (this.resultAction === 'next') {
       this.campaign.levelIndex = Math.min(LEVELS.length - 1, this.campaign.levelIndex + 1);
     } else if (this.resultAction === 'reset') {
       this.campaign.levelIndex = 0;
       this.campaign.wins = 0;
     }
+    this.resumeTimeAndTweens();
     this.scene.restart();
   }
 
@@ -2852,11 +3737,8 @@ export class GameScene extends Phaser.Scene {
   /** Строка HUD «УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N» (в фазе 2 выделяется цветом). */
   private updateLevelHud(): void {
     if (!this.levelText || !this.level) return;
-    const levelNumber = this.campaign.levelIndex + 1;
     const phase = getAiPhase(this.campaign.wins);
-    this.levelText.setText(
-      `УРОВЕНЬ ${levelNumber}/${LEVELS.length} · ${this.level.name.toUpperCase()} · ФАЗА ${phase}`,
-    );
+    this.levelText.setText(this.getLevelPhaseLabel());
     this.levelText.setColor(phase === 2 ? '#b23a1f' : '#12303a');
   }
 

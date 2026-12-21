@@ -1,8 +1,8 @@
 import './style.css';
 import { createGame } from './game/config';
-import { createPlatformAdapter } from './game/platform/PlatformAdapter';
+import { getPlatformAdapter } from './game/platform/PlatformAdapter';
 
-const platform = createPlatformAdapter();
+const platform = getPlatformAdapter();
 void platform.init();
 
 createGame('game');

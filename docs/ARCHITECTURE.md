@@ -1,9 +1,9 @@
 # Архитектура TopTanks
 
 Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас** и **целевая
-структура ДЗ2** — часть её уже реализована срезами 1–8, остальное помечено как план.
+структура ДЗ2** — она реализована срезами 1–9; ниже отмечено, что осталось на ДЗ3/ДЗ4.
 
-Статус на срез 8 подготовки к ДЗ2:
+Статус на срез 9 (финальная сборка ДЗ2):
 - срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
   ботов, уровней) и `src/game/core/events.ts` (реестр событий аналитики);
 - срез 2: 1D-сетка высот заменена 2D-маской рельефа — `src/game/core/terrainMask.ts`
@@ -83,6 +83,82 @@
   строка HUD `УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N`, экран результата с переходами
   (`ДАЛЬШЕ`/`ПОВТОРИТЬ`/`ЗАНОВО`), события `level_start`, `level_win`, `level_fail`,
   `bot_aim_corrected` и `level_id`/`phase` в `battle_start`/`battle_end`/`turn_start`;
+- срез 9 (готовность ДЗ2, стабильность и UX):
+  - `src/game/core/settings.ts` (+ `settings.test.mjs`, 8-й набор тестов) — чистая логика
+    настроек `GameSettings { music, sound, shake }`: `parseSettings` (null/пусто/битый JSON/
+    массив/не объект → дефолты `SETTINGS.defaults`; каждое поле только строго `boolean`,
+    частично валидный объект сохраняет валидные поля, лишние поля игнорируются),
+    `serializeSettings` (JSON ровно с 3 булевыми полями), `toggleSetting`/`setSetting` (новый
+    объект без мутации входа), `normalizeSettings`, `SETTING_KEYS`; ключ
+    `SETTINGS.storageKey = 'toptanks.settings.v1'` и дефолты — в `constants.ts`;
+  - `src/game/platform/PlatformAdapter.ts` — общий singleton `getPlatformAdapter()`
+    (`createPlatformAdapter()` делегирует ему); `main.ts` и `GameScene.ts` используют один
+    экземпляр; настройки сохраняются через `save(SETTINGS.storageKey, serializeSettings(...))`
+    при каждом переключении и загружаются через `load(SETTINGS.storageKey)` при `create()`
+    (сначала модульный кэш/дефолты, затем асинхронный `parseSettings` с проверкой токена и
+    `scene.isActive()`, чтобы не применять ответ к мёртвой/перезапущенной сцене);
+  - `src/game/view/AudioService.ts` — процедурный Web Audio singleton без ассетов и без Phaser:
+    ленивое создание `AudioContext` по первому жесту (`unlock()` из `pointerdown`/`keydown` и
+    кнопок UI), один `AudioContext` и один `setInterval` музыки на время жизни страницы;
+    `setMusicEnabled` (выкл. очищает интервал, вкл. возобновляет), `setSoundEnabled`,
+    `playSfx('shot'|'explosion'|'hit'|'pickup'|'click'|'turn')`; все вызовы в try/catch
+    (нет Web Audio — тихий no-op); вызовы SFX из `GameScene` (`launchShot`, `spawnExplosion`,
+    `spawnDamageText`, `pickupCrate`, кнопки UI, начало хода игрока);
+  - режимы сцены `mode: 'menu' | 'playing' | 'paused' | 'settings'` и `settingsReturnMode:
+    'menu' | 'paused'`; в `campaign` добавлен `showMenu` (в памяти сцены, переживает
+    `scene.restart()`, при загрузке страницы `true`): при старте показывается стартовое меню
+    (`TOPTANKS`, уровень/фаза, «ИГРАТЬ», «НАЧАТЬ ЗАНОВО» при прогрессе, «НАСТРОЙКИ»);
+    `level_start`/`battle_start`/`beginTurn()` вызываются только после «ИГРАТЬ»/Enter/Пробела;
+    после победы/поражения и переходов `showMenu = false` — следующий бой стартует сразу, как
+    раньше;
+  - пауза (`Esc` в `playing` кроме `BATTLE_END` или кнопка «ПАУЗА» в HUD): `mode = 'paused'`,
+    `time.paused = true`, `tweens.pauseAll()`, `update` ничего не обновляет, ввод игрока
+    игнорируется, `botTurn` сохраняется; оверлей «ПАУЗА» с кнопками «Продолжить» (Esc),
+    «Заново» (`battle_restart` + `scene.restart()` без сброса кампании), «Настройки»,
+    «Выход» (`showMenu = true`, прогресс сохраняется, новый бой не начинается); перед любым
+    `scene.restart()` из паузы и в `create()`/`onShutdown()` снимаются `time.paused` и
+    `tweens.resumeAll()` (Clock/TweenManager переживают shutdown сцены);
+  - настройки в одном оверлее (из меню и паузы, `settingsReturnMode`): «Музыка», «Звук»,
+    «Тряска экрана» с подписями ВКЛ/ВЫКЛ и подсветкой; переключение сразу применяет
+    `audio.setMusicEnabled/setSoundEnabled`, гейт `settings.shake` в `spawnExplosion`
+    (при выключении — `cameras.main.shakeEffect.reset()`), сохраняет настройки; «Назад»/Esc
+    возвращают в меню/паузу; скрытые оверлеи отключают ввод своих кнопок;
+  - HUD таймера хода игрока (`TURN.turnTimeSec = 30`, `TURN.timerWarnSec = 5`,
+    `TURN_TIMER_HUD`): «ВРЕМЯ N» и полоса справа под HP-баром врага, обновление раз в 150 мс
+    (не каждый кадр), предупреждение ≤ 5 с цветом `COLORS.timerWarn`/`#b23a1f`; тикает только
+    в `PLAYER_CONTROL` игрока в `playing`, замирает в паузе, сбрасывается на каждом ходу/при
+    рестарте; при 0 — автовыстрел `launchShot('player')` текущим прицелом (с
+    `ensurePlayerWeaponAvailable()` и защитой от повтора); вне хода игрока — «ВРЕМЯ —»;
+  - «призрак» прошлого выстрела (ГДД §10.3): `lastPlayerShot { angle, power }` (сброс в
+    `resetState()`, запись в `launchShot('player')` до выстрела — для баллистики, хитскана и
+    автовыстрела); в `PLAYER_CONTROL` игрока в `trajectoryGraphics` рисуется полупрозрачная
+    пунктирная линия прошлого угла от пивота башни (`GHOST_AIM`: длина 140 px, alpha 0.35,
+    `COLORS.ghostAim`), а в `powerGhostGraphics` рядом с «СИЛА» — шкала силы с заполнением
+    текущей силы и вертикальной риской прошлой (`POWER_GHOST_HUD`); очищается при выстреле,
+    смене хода, паузе, меню, рестарте и конце боя;
+  - кнопка «ПАУЗА» в HUD (`PAUSE_BUTTON_HUD`, справа под таймером), клик только в `playing`
+    и не в `BATTLE_END`; `handlePointerAim` игнорирует клик по ней и подавляет прицел для
+    указателя, которым нажата кнопка оверлея (`aimSuppressedPointerId`), чтобы клик
+    «ИГРАТЬ»/«Продолжить» не менял угол/силу;
+  - гигиена рестарта: `onShutdown` снимает слушатели `input`/`game.events`/`once`-жест,
+    инвалидирует токен загрузки настроек, отменяет ИИ, сбрасывает `time.paused`/`tweens`,
+    `time.removeAllEvents()`/`tweens.killAll()`, чистит графику «призрака», освобождает
+    текстуру рельефа; `resetState()` сбрасывает режим/паузу/таймер/призрак; 10 рестартов
+    подряд — без ошибок консоли и роста слушателей/интервалов/AudioContext (см.
+    `docs/PERFORMANCE_NOTES.md`);
+  - новые константы (`SETTINGS`, `TURN.turnTimeSec/timerWarnSec`, `TURN_TIMER_HUD`,
+    `PAUSE_BUTTON_HUD`, `GHOST_AIM`, `POWER_GHOST_HUD`, `SCREEN_SHAKE`, `OVERLAY_UI`,
+    `MENU_UI`, `PAUSE_UI`, `SETTINGS_UI`, цвета `ghostAim`/`ghostAimTick`/`timerWarn`), новый
+    чистый модуль `core/settings.ts` (+ тесты) и `view/AudioService.ts`; новые имена событий
+    аналитики не добавлялись, `battle_restart` отправляется из паузы «Заново» и с экрана
+    результата;
+  - готовность ДЗ2: 4 уровня + фаза 2, 3 оружия, ветер/бочки/ящики/отбрасывание, 2D-маска с
+    кислотой, ИИ с ошибкой/пристрелкой, пауза/настройки (3 параметра)/музыка/звук, стабильный
+    рестарт, `ARCHITECTURE.md`/`README.md`/`CHANGELOG.md`/`PERFORMANCE_NOTES.md`, 8 наборов
+    unit-тестов (103 теста). На ДЗ3 — UX-срез этапов 1–2 и `PLAYTEST_NOTES.md`; на ДЗ4 —
+    Sudden Death/подъём кислоты и предупреждение, мины, огонь/напалм от бочек, боссы/1v2/1v3,
+    разные геометрии карт по `mapType`, 9 уровней + босс, сохранение кампании между
+    перезагрузками страницы, VK Bridge/Метрика/мета-экраны;
 - `AnalyticsService` использует типы событий из `core/events.ts`; сцена шлёт `turn_start`,
   `weapon_selected`, `shot_fired`, `projectile_hit`, `barrel_exploded`, `unit_knocked`,
   `fall_damage`, `ring_out`, `crate_spawned`, `crate_picked`, `crate_destroyed`,
@@ -90,19 +166,24 @@
 - боевой цикл ДЗ1 (баллистика, урон, ходы, рестарт) сохранён; кислота внизу карты —
   мгновенный ring-out при падении в неё (подъём кислоты/Sudden Death — следующие срезы);
 - остальные конфиги (`index.ts` — реэкспорт), мины, огонь от бочек, Sudden Death, боссы/1v2/
-  1v3, разные геометрии карт по `mapType`, сохранение кампании между перезагрузками страницы,
-  пауза/настройки/звук — следующие срезы.
+  1v3, разные геометрии карт по `mapType`, сохранение кампании между перезагрузками страницы
+  не входят в ДЗ2 — это ДЗ3/ДЗ4; пауза/настройки/звук/таймер/«призрак» реализованы в срезе 9.
 
-## 1. Как есть сейчас (ДЗ1 + срезы 1–8)
+## 1. Как есть сейчас (ДЗ1 + срезы 1–9, готовность ДЗ2)
 
 ### 1.1. Схема
 
 ```mermaid
 flowchart TD
-    Main["main.ts"] --> Platform["createPlatformAdapter()<br/>PlatformAdapter.ts<br/>MockPlatformAdapter (localStorage)"]
+    Main["main.ts"] --> Platform["getPlatformAdapter()<br/>PlatformAdapter.ts<br/>singleton MockPlatformAdapter (localStorage)"]
     Main --> Config["createGame('game')<br/>config.ts → Phaser.Game"]
-    Config --> Scene["GameScene.ts<br/>Phaser.Scene"]
-    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, WEAPON_FX, WEAPON_HUD, WIND, MOVEMENT, AI, AI_PHASE, AI_ERROR, AI_BEHAVIOR, BOT_FX, TURN, KNOCKBACK, FALL_DAMAGE, BARREL, CRATE, CRATE_FX"]
+    Config --> Scene["GameScene.ts<br/>Phaser.Scene<br/>mode: menu | playing | paused | settings"]
+    Scene --> Constants["constants.ts<br/>все числа/цвета: SETTINGS, TURN, HUD, GHOST_AIM, POWER_GHOST_HUD, MENU_UI, PAUSE_UI, SETTINGS_UI и др."]
+    Scene --> SettingsCore["core/settings.ts (срез 9)<br/>parseSettings, serializeSettings,<br/>toggleSetting, setSetting"]
+    Scene --> Audio["view/AudioService.ts (срез 9)<br/>singleton Web Audio: музыка + SFX<br/>без ассетов"]
+    Scene --> Overlays["Оверлеи UI (срез 9)<br/>меню / пауза / настройки<br/>depth 50/60/70"]
+    Scene --> Platform
+    Platform --> Storage["localStorage<br/>toptanks.settings.v1"]
     Scene --> Mask["core/terrainMask.ts<br/>TerrainMask: 2D-маска 240×160<br/>Uint8Array ≈ 38 KB"]
     Scene --> Turn["core/turnState.ts (срез 3)<br/>TurnStateMachine:<br/>TURN_START → PLAYER_CONTROL → PROJECTILE_SIM<br/>→ RETREAT → TURN_END / BATTLE_END"]
     Scene --> Ballistics["core/ballistics.ts (срез 4)<br/>stepProjectile, computeLaunchVelocity,<br/>windAcceleration, generateWind, reflectVelocity"]
@@ -133,8 +214,9 @@ flowchart TD
 
 **Точка входа (`src/main.ts`)**
 - подключает `style.css`;
-- создаёт платформенный адаптер `createPlatformAdapter()` и вызывает `void platform.init()`
-  (сейчас это `MockPlatformAdapter` на `localStorage`, сцена его не использует);
+- создаёт платформенный синглтон `getPlatformAdapter()` и вызывает `void platform.init()`
+  (`MockPlatformAdapter` на `localStorage`; тот же экземпляр использует `GameScene` для
+  загрузки/сохранения настроек);
 - вызывает `createGame('game')` из `src/game/config.ts`.
 
 **Конфигурация Phaser (`src/game/config.ts`)**
@@ -169,7 +251,10 @@ flowchart TD
 - `create()`: `loadLevelState()` (валидирует `campaign.levelIndex`, берёт `LEVELS[index]`,
   `new Set(level.enabledMechanics)`, профиль `getBotProfile(level.botProfiles[0]) ??
   BOT_PROFILES[0]`, `aiPhase = getAiPhase(campaign.wins)`, `effectiveBotProfile =
-  getPhaseProfile(profile, aiPhase)`) → `resetState()` (создаёт `new TurnStateMachine('player')`,
+  getPhaseProfile(profile, aiPhase)`, а также `campaign.showMenu` — `true` при первой загрузке
+  страницы и после «Выход» из паузы) → `resetState()` (сбрасывает режим `menu/playing`,
+  `settingsReturnMode`, таймер хода, `lastPlayerShot = null`, `aimSuppressedPointerId`, снимает
+  паузу `time.paused = false`/`tweens.resumeAll()`; создаёт `new TurnStateMachine('player')`,
   находит конфиг `bazooka` для `playerWeapon`/`enemyWeapon`, создаёт `playerAmmo` и
   `enemyAmmo = createWeaponAmmo(WEAPONS)`, выставляет `enemyDamageMultiplier =
   getPhaseDamageMultiplier(aiPhase)`, сбрасывает HP/углы/ветер/топливо/флаги движения/
@@ -180,28 +265,46 @@ flowchart TD
   `barrels` (3 бочки из `BARREL.positions` на `terrain.surfaceYAt(x) - BARREL.height / 2`,
   процедурный `Graphics` в `Container` depth 2) → танки на стартовых
   `TANK.playerX`/`TANK.enemyX` (`root` на поверхности, `airborne: false`) → HUD (включая
-  карточки оружия) → слой результата → `updateLevelHud()` → `bindInput()` →
-  `updateHud()`/`updateWindHud()`/`updateFuelHud()`/`updateWeaponHud()`/`updateUtilityHud()` →
-  `analytics.track('level_start', { level_id, index, phase, bot_profile })` и
-  `analytics.track('battle_start', { level_id, phase })` → `beginTurn()` (спавнит первый
-  ящик хода 1, если есть флаг `crates`) → подписка на `SHUTDOWN` (там снимаются
-  слушатели ввода/`pointerup`/`pointerupoutside`/`BLUR`, отменяется цепочка ИИ
-  `cancelBotTurn()` и освобождается текстура рельефа).
+  карточки оружия, таймер, шкалу ветра/топлива, кнопку «ПАУЗА») → `createOverlays()` (меню,
+  пауза, настройки; скрыты, ввод скрытых кнопок выключен) → `createResultLayer()` →
+  `updateLevelHud()` → `bindInput()` (клавиши, `Esc`, `Enter`, `pointerdown`/`pointermove`/
+  `pointerup`, `once`-жест для `audio.unlock()`) → `updateHud()`/`updateWindHud()`/
+  `updateFuelHud()`/`updateWeaponHud()`/`updateUtilityHud()`/`updateTurnTimerHud()` →
+  `startSettingsLoad()` (сразу кэш/дефолты + `applySettings()`, затем асинхронный
+  `PlatformAdapter.load` с проверкой токена и `scene.isActive()`) → `hideAllOverlays()` →
+  подписка на `SHUTDOWN` (`onShutdown`). Далее: если `campaign.showMenu` — `mode = 'menu'`,
+  `setFireEnabled(false)`, статус пуст, `showMenuOverlay()` (бой не начат, аналитика
+  `level_start`/`battle_start` не отправляется); иначе `mode = 'playing'` и `startBattle()`
+  (`analytics.track('level_start', ...)`, `analytics.track('battle_start', ...)`,
+  `beginTurn()`).
+- `startSettingsLoad()`/`saveSettings()`/`applySettings()`: настройки (`core/settings.ts`)
+  хранятся в модульном кэше `cachedSettings` и в `PlatformAdapter` под
+  `SETTINGS.storageKey = 'toptanks.settings.v1'`; переключение в оверлее:
+  `toggleSetting` → `saveSettings` (`serializeSettings`) → `applySettings`
+  (`audio.setMusicEnabled/setSoundEnabled`, сброс `shakeEffect` при выключенной тряске) →
+  `updateSettingsHud()`; `spawnExplosion` вызывает `cameras.main.shake(SCREEN_SHAKE...)` только
+  при `settings.shake`.
 - `beginTurn()` (начало хода из `TURN_START`): если на уровне включён флаг `wind` — один раз
   генерирует ветер `generateWind(previousWind, activeX, GAME.width)` (`activeX` — позиция
   активной стороны) и запоминает его в `previousWind`; без флага `wind` ветер всегда 0
   (`generateWind` не вызывается), HUD показывает `ВЕТЕР 0`; обновляет HUD ветра; отправляет
   `analytics.track('turn_start', { side, turn, wind, level_id, phase })`; вызывает
   `spawnCrateIfDue()` (только при флаге `crates` и если `shouldSpawnCrate(turnNumber,
-  activeCount)`), затем `turn.completeTurnStart()` (`PLAYER_CONTROL`), очищает траекторию,
-  сбрасывает флаги зажатия кнопок движения и обновляет HUD утилит (`updateUtilityHud()`). Для
-  игрока — сбрасывает топливо до `MOVEMENT.maxFuel`, обновляет HUD топлива, проверяет
-  доступность выбранного оружия (`ensurePlayerWeaponAvailable()` — при нуле зарядов/блокировке
-  возвращает базуку) и обновляет HUD оружия (в т.ч. разблокировку по `turnDelay`), статус
-  «ВАШ ХОД», включает кнопку огня, обновляет текст прицела. Для врага — выключает огонь и
-  запускает `startBotTurn()` (единая цепочка ИИ в `update`, без таймеров сцены; см. раздел
-  про ИИ).
-- `update(time, delta)`: `dt = min(delta / 1000, 0.05)`.
+  activeCount)`), затем `turn.completeTurnStart()` (`PLAYER_CONTROL`), очищает «призрак» и
+  шкалу силы (`clearGhostAim()`), сбрасывает флаги зажатия кнопок движения и обновляет HUD
+  утилит (`updateUtilityHud()`). Для игрока — сбрасывает топливо до `MOVEMENT.maxFuel`,
+  обновляет HUD топлива, проверяет доступность выбранного оружия
+  (`ensurePlayerWeaponAvailable()` — при нуле зарядов/блокировке возвращает базуку) и
+  обновляет HUD оружия (в т.ч. разблокировку по `turnDelay`), статус «ВАШ ХОД», включает
+  кнопку огня, обновляет текст прицела и шкалу силы, сбрасывает таймер хода
+  (`turnTimeLeftMs = TURN.turnTimeSec * 1000`, `turnTimerFired = false`),
+  `updateTurnTimerHud()`, звук начала хода `audio.playSfx('turn')`. Для врага — выключает
+  огонь, сбрасывает таймер (`ВРЕМЯ —`) и запускает `startBotTurn()` (единая цепочка ИИ в
+  `update`, без таймеров сцены; см. раздел про ИИ).
+- `update(time, delta)`: `handleOverlayHotkeys()` (`Esc` — пауза/продолжить/назад, `Enter`/
+  `Пробел` в меню — «ИГРАТЬ»; в `playing` `Enter`/`Пробел` не перехватываются); если
+  `mode !== 'playing'` — ранний выход (в паузе/меню/настройках не идут ни снаряды, ни ИИ, ни
+  таймер, ни ящики, ни падение). Далее `dt = min(delta / 1000, 0.05)`.
   - в любом состоянии, кроме `BATTLE_END`, сначала `updateAirborneTanks(dt)` (гравитация
     `KNOCKBACK.gravity`, `x += vx*dt`, `y += vy*dt`, поиск пика `fallPeakY`, ring-out при
     `isRingOut(y, acidTopY)`, приземление на `terrain.surfaceYAt(x)` в пределах карты X или
@@ -212,11 +315,26 @@ flowchart TD
     или бой окончен, и все танки уже на земле — досрочный `finishTurn()`);
   - `PLAYER_CONTROL` + `activeSide === 'player'`: ввод оружия (`handleWeaponInput` — `1`/`2`/`3`),
     ввод прицела (`handleAimInput`), движение (`handleMovement`), поворот ствола, текст
-    угла/силы, предпросмотр траектории выбранного оружия (`drawTrajectory` — для базуки/гранаты
-    общий `stepProjectile` + ветер по `playerWeapon.affectedByWind` и эффективная гравитация
-    игрока `getEffectiveGravity`; для хитскана `drawHitscanPreview` — прямые лучи разброса без
-    гравитации/ветра до рельефа/края; при активной `laser_sight` дополнительно
-    `drawLaserSight(g)`), `Пробел` → `launchShot('player')`;
+    угла/силы и шкала силы с риской прошлого выстрела (`updateAimText` →
+    `drawPowerScaleHud`), предпросмотр траектории выбранного оружия (`drawTrajectory` — для
+    базуки/гранаты общий `stepProjectile` + ветер по `playerWeapon.affectedByWind` и
+    эффективная гравитация игрока `getEffectiveGravity`; для хитскана `drawHitscanPreview` —
+    прямые лучи разброса без гравитации/ветра до рельефа/края; при активной `laser_sight`
+    дополнительно `drawLaserSight(g)`; перед предпросмотром `drawGhostAim(g)` рисует пунктир
+    прошлого угла из `lastPlayerShot`), `Пробел` → `launchShot('player')`,
+    `updateTurnTimer(delta)` (уменьшает `turnTimeLeftMs`, обновляет HUD не чаще
+    `TURN_TIMER_HUD.refreshMs = 150` мс, при 0 — `ensurePlayerWeaponAvailable()` +
+    `launchShot('player')` ровно один раз за ход);
+  - уровни сцены и оверлеи: `paused` — `time.paused = true`, `tweens.pauseAll()`, `update`
+    выходит до игровой логики, `Esc`/«Продолжить» снимают паузу, «Заново» —
+    `battle_restart` + `scene.restart()` (`campaign.showMenu = false`), «Настройки» —
+    `mode = 'settings'` (`settingsReturnMode = 'paused'`, время остаётся на паузе, «Назад»/Esc
+    возвращают в паузу), «Выход» — `showMenu = true` + `scene.restart()`; `menu` —
+    «ИГРАТЬ» (`campaign.showMenu = false`, `mode = 'playing'`, `startBattle()`), «НАЧАТЬ
+    ЗАНОВО» (только при `wins > 0 || levelIndex > 0`: сброс кампании и сразу бой уровня 1),
+    «НАСТРОЙКИ» (`settingsReturnMode = 'menu'`); `settings` — три тумблера и «Назад»/Esc;
+    скрытые слои отключают `input.enabled` своих кнопок; клик по кнопке оверлея помечает
+    `aimSuppressedPointerId`, чтобы тот же `pointerdown` не менял прицел;
   - `PLAYER_CONTROL` + `activeSide === 'enemy'`: игрок не управляет (ввод/огонь/движение/выбор
     оружия отключены), `updateBotTurn(dt)` ведёт читаемую цепочку ИИ (размышление → оружие →
     движение → прицел → сила → выстрел);
@@ -283,11 +401,14 @@ flowchart TD
     `weapon_id`; работают все 3 категории (базука, граната с рикошетом/таймером, дробовик —
     `resolveHitscan` для `owner: 'enemy'`), бесконечный `-1` не меняется.
 - Выстрел и урон:
-  - `launchShot(owner)` допускается только в `PLAYER_CONTROL` и только для
-    `owner === turn.activeSide`; проверяется `canUseWeapon` (игрок — `playerAmmo`, враг —
+  - `launchShot(owner)` допускается только в `mode === 'playing'`, в `PLAYER_CONTROL` и только
+    для `owner === turn.activeSide`; проверяется `canUseWeapon` (игрок — `playerAmmo`, враг —
     `enemyAmmo`; при недоступном оружии ИИ страховочно берётся базука); оружие — `playerWeapon`
     или `enemyWeapon` (выбор `chooseBotWeapon`); угол/сила/дуло/скорость считаются до списания
-    заряда и авто-переключения; затем `turn.beginProjectile()` (`PROJECTILE_SIM`), для игрока
+    заряда и авто-переключения; для игрока перед `turn.beginProjectile()` сохраняется
+    `lastPlayerShot = { angle, power }` (для «призрака», включая хитскан и автовыстрел по
+    таймеру), `turnTimerFired = true`, HUD таймера гаснет; звук `audio.playSfx('shot')`;
+    затем `turn.beginProjectile()` (`PROJECTILE_SIM`), для игрока
     `consumeWeaponAmmo(weapon, playerAmmo)` один раз за атаку (не за луч),
     `ensurePlayerWeaponAvailable()` и `updateWeaponHud()`, для врага —
     `consumeWeaponAmmo(weapon, enemyAmmo)`, запоминание `botPlayerHpBeforeShot = playerHp` и
@@ -473,22 +594,33 @@ flowchart TD
   `levelText` по центру между HP-барами (x = 480, y = 40, 13 px bold, `#12303a`; в фазе 2 —
   `#b23a1f`): `УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N` (обновление в `create()`/`updateLevelHud()`);
   ветер — подпись «ВЕТЕР ±N →/←» и двусторонняя шкала по центру под HP-барами (перерисовка
-  только в `beginTurn()`/`create()`; без механики ветра — `ВЕТЕР 0`); строка утилит
+  только в `beginTurn()`/`create()`; без механики ветра — `ВЕТЕР 0`); таймер хода игрока —
+  `turnTimerText` справа (x = 936, y = 64, 15 px bold, `#12303a`/`#b23a1f` при ≤ 5 с:
+  «ВРЕМЯ N» / «ВРЕМЯ —») и полоса `turnTimerGraphics` (x = 786, y = 88, 150×8, заполнение
+  `COLORS.fireButton`/`COLORS.timerWarn`, обновление раз в `TURN_TIMER_HUD.refreshMs = 150` мс
+  в `updateTurnTimer`); кнопка «ПАУЗА» (`PAUSE_BUTTON_HUD`: центр 896×124, 80×28, depth 22/23)
+  справа под таймером; шкала силы игрока `powerGhostGraphics` рядом с «СИЛА»
+  (`POWER_GHOST_HUD`: x = 140, y = 555, 92×8, заполнение текущей силы + белая риска
+  `COLORS.ghostAimTick` на прошлой силе при наличии `lastPlayerShot`); строка утилит
   `utilityText` слева под HP-баром (x = 24, y = 66, 14 px, цвет `#12303a`):
   `УТИЛИТЫ: ×2 УРОН · ЛАЗЕР · НИЗКАЯ ГРАВ.` или пусто — только утилиты игрока (обновление в
   `create()`, `beginTurn()`, при подборе утилиты, в `finishTurn()` при истечении); топливо —
   подпись «ТОПЛИВО N» и полоса внизу слева (обновление при изменении топлива/начале хода);
   кнопки движения `◀`/`▶` слева от «ОГОНЬ!»; карточки оружия справа от «ОГОНЬ!» (обновление
   только при выборе/выстреле/начале хода/подборе оружейного ящика/`create()`); нижняя
-  подсказка по управлению. В простое `update()` HUD не перерисовывается.
-- Ограничения текущего кода: кислота внизу карты убивает при падении (ring-out), но урона от
-  нахождения/подъёма кислоты и Sudden Death пока нет; мины, огонь от бочек, боссы/1v2/1v3 не
-  реализованы; все 4 уровня кампании используют текущий рельеф (`mapType` хранится в
-  конфиге, но геометрия карт по архетипам не строится); состояние кампании — только в памяти
-  сцены (не сохраняется между перезагрузками страницы); таймера хода, паузы, настроек и звука
-  нет; утилиты «двойное время хода»/«ускорение движения» и супер-прыжки (прыжка ещё нет;
-  `low_gravity` влияет на гравитацию снарядов и предпросмотра/планирования) не реализованы;
-  тайминги фаз хода — в `TURN` (`constants.ts`), а сами переходы — в `TurnStateMachine`.
+  подсказка по управлению (включая `ESC — пауза`). В простое `update()` HUD не
+  перерисовывается (кроме уже существовавших предпросмотра траектории/прицела в
+  `PLAYER_CONTROL`).
+- Ограничения текущего кода (после среза 9): кислота внизу карты убивает при падении
+  (ring-out), но урона от нахождения/подъёма кислоты и Sudden Death пока нет; мины, огонь от
+  бочек, боссы/1v2/1v3 не реализованы; все 4 уровня кампании используют текущий рельеф
+  (`mapType` хранится в конфиге, но геометрия карт по архетипам не строится); состояние
+  кампании (`levelIndex`, `wins`, `showMenu`) — только в памяти сцены (настройки сохраняются в
+  `localStorage`, кампания между перезагрузками страницы — нет); сохранённые настройки
+  применяются и к музыке, и к тряске, и к звуку; утилиты «двойное время хода»/«ускорение
+  движения» и супер-прыжки (прыжка ещё нет; `low_gravity` влияет на гравитацию снарядов и
+  предпросмотра/планирования) не реализованы; тайминги фаз хода — в `TURN`
+  (`constants.ts`), а сами переходы — в `TurnStateMachine`.
 
 **Урон и физика (`src/game/core/damage.ts` + `damage.test.mjs`, срез 6)**
 
@@ -826,7 +958,10 @@ type`; не мутирует рельеф, бочки, ящики и профи�
   профиль взрыва `blastRadius: 64`, `damage: 25`, `splashMaxDamage: 20`, `splashMinDamage: 5`,
   `craterRadius: 30`, `knockbackForce: 200`), `CRATE_FX` (только view: depth 2, геометрия
   купола/строп, толщина/альфа лазера, тайминг всплывающего текста подбора) и
-  `CRATE_TEXT_COLORS` (CSS-цвета текста аптечки/оружия/утилиты).
+  `CRATE_TEXT_COLORS` (CSS-цвета текста аптечки/оружия/утилиты); срез 9 — `SETTINGS`,
+  `TURN.turnTimeSec: 30`, `TURN.timerWarnSec: 5`, `TURN_TIMER_HUD`, `PAUSE_BUTTON_HUD`,
+  `GHOST_AIM`, `POWER_GHOST_HUD`, `SCREEN_SHAKE`, `OVERLAY_UI`, `MENU_UI`, `PAUSE_UI`,
+  `SETTINGS_UI` и цвета `ghostAim`, `ghostAimTick`, `timerWarn`.
 
 **Аналитика (`src/game/services/AnalyticsService.ts`)**
 - `analytics.track(event, params)` — в DEV пишет `console.debug`, при `METRICA_COUNTER_ID > 0`
@@ -858,10 +993,47 @@ type`; не мутирует рельеф, бочки, ящики и профи�
     прежних; `battle_restart` отправляется из `continueFromResult()` при перезапуске с экрана
     результата.
   Новых имён событий нет — используются уже зарегистрированные в `core/events.ts`.
+  Срез 9: `level_start`/`battle_start`/первый `turn_start` отправляются только после
+  «ИГРАТЬ» в стартовом меню (или сразу при `showMenu = false`); `battle_restart` — из паузы
+  «Заново» и с экрана результата; «Выход» из паузы новых событий не шлёт.
+
+**Настройки (`src/game/core/settings.ts` + `settings.test.mjs`, срез 9)**
+
+Чистая логика без Phaser/DOM/таймеров (импортирует `constants.ts` с `.ts` для Node 24):
+- `GameSettings { music: boolean; sound: boolean; shake: boolean }`, `SettingKey`,
+  `SETTING_KEYS = ['music', 'sound', 'shake']`;
+- `parseSettings(raw: string | null)` — null/пустая строка/пробелы/битый JSON/не объект/
+  массив → новый объект дефолтов `SETTINGS.defaults`; поле принимается только при
+  `typeof value === 'boolean'`, иначе дефолт этого поля (частично валидный JSON сохраняет
+  валидные поля); лишние поля игнорируются; всегда новый объект ровно с 3 полями;
+- `serializeSettings(settings)` — JSON ровно с 3 булевыми полями; `normalizeSettings(value)`
+  — приведение произвольного значения; `toggleSetting(settings, key)` и
+  `setSetting(settings, key, value)` — новый объект без мутации входа;
+- `settings.test.mjs` (`node --test`, 14 тестов): дефолты, null/пусто/битый JSON/массив/
+  числа/строки/частичный объект/лишние поля, `serialize → parse` round-trip всех 8
+  комбинаций, `toggleSetting` всех ключей без мутации, `setSetting`, `normalizeSettings`,
+  непустой `SETTINGS.storageKey`; `npm run test` запускает 8 наборов (103 теста).
+
+**Звук (`src/game/view/AudioService.ts`, срез 9)**
+- модульный singleton без Phaser и ассетов: один `AudioContext` (лениво по первому жесту
+  через `audio.unlock()`) и один `window.setInterval` музыки на время жизни страницы; все
+  вызовы в try/catch, при отсутствии Web Audio — тихий no-op;
+- музыка — тихий процедурный цикл нот-осцилляторов (`triangle`, 460 мс, gain 0.035) по
+  `MUSIC.notesHz`; `setMusicEnabled(false)` очищает интервал (`clearInterval`),
+  `setMusicEnabled(true)` запускает его снова после `unlock`; `setSoundEnabled` управляет
+  SFX; `playSfx(name)`: `shot`, `explosion`, `hit`, `pickup`, `click`, `turn` — короткие
+  осцилляторы с огибающей из `SFX`; `stopAll`/`destroy` — опциональная очистка (сценой не
+  вызывается, чтобы 10 рестартов не пересоздавали контекст/интервал);
+- вызовы из `GameScene`: `shot` в `launchShot`, `explosion` в `spawnExplosion`, `hit` в
+  `spawnDamageText` (урон/падение), `pickup` в `pickupCrate`, `turn` в начале хода игрока,
+  `click` в UI-кнопках/оверлеях; `unlock` — `once('pointerdown')`/`once('keydown')` на сцене
+  и `playUiClick()`.
 
 **Платформа (`src/game/platform/PlatformAdapter.ts`)**
-- интерфейс `PlatformAdapter` (`name`, `init`, `load`, `save`) и `MockPlatformAdapter` на
-  `localStorage`; создаётся в `main.ts`, для будущего VK-адаптера.
+- интерфейс `PlatformAdapter` (`name`, `init`, `load`, `save`), `MockPlatformAdapter` на
+  `localStorage` и общий singleton `getPlatformAdapter()` (`createPlatformAdapter()`
+  делегирует ему); один экземпляр используется в `main.ts` и `GameScene.ts` для загрузки/
+  сохранения настроек (`toptanks.settings.v1`); для будущего VK-адаптера.
 
 **Конфиги (`src/game/configs/`, срезы 1, 5, 8)**
 - `src/game/configs/types.ts` — union-типы и `WeaponConfig` (с полями `splashMaxDamage`,
@@ -877,7 +1049,7 @@ type`; не мутирует рельеф, бочки, ящики и профи�
 - `src/game/configs/index.ts` — реэкспорт типов/конфигов (сцена импортирует напрямую);
 - `src/game/core/events.ts` — `ANALYTICS_EVENTS`, `AnalyticsEvent`, `AnalyticsParams`.
 
-## 2. Целевая структура (план ДЗ2; часть реализована срезами 1–8)
+## 2. Целевая структура (план ДЗ2 реализован срезами 1–9; дальше — ДЗ3/ДЗ4)
 
 ### 2.1. Структура файлов
 
@@ -905,14 +1077,18 @@ src/game/
     crates.test.mjs       # [срез 7] unit-тесты ящиков/утилит (node --test)
     bot.ts                # [срез 8] фаза 2, ошибка/пристрелка, выбор оружия, план выстрела/движения
     bot.test.mjs          # [срез 8] unit-тесты ИИ (node --test)
+    settings.ts           # [срез 9] чистая логика настроек: parse/serialize/toggle/set/normalize
+    settings.test.mjs     # [срез 9] unit-тесты настроек (node --test)
     events.ts             # [срез 1] имена событий аналитики
-  view/                   # Phaser: рендер, ввод, HUD, эффекты
+  view/                   # Phaser: рендер, ввод, HUD, эффекты, звук
     TerrainRenderer.ts    # [срез 2] отрисовка 2D-рельефа в CanvasTexture (dirty-redraw)
+    AudioService.ts       # [срез 9] процедурный Web Audio singleton: музыка + SFX без ассетов
   services/
     AnalyticsService.ts   # [есть] приём событий из core/events
   platform/
-    PlatformAdapter.ts    # [есть] mock/localStorage, позже VK
-  GameScene.ts            # [есть] обвязка view + core; HUD/эффекты ещё в сцене
+    PlatformAdapter.ts    # [есть + срез 9] singleton mock/localStorage, позже VK
+  GameScene.ts            # [есть + срезы 3–9] обвязка view + core; режимы меню/бой/пауза/настройки,
+                          # HUD, оверлеи, таймер хода, «призрак», ИИ, результат
 ```
 
 ### 2.2. Поток данных (цель)
@@ -929,9 +1105,13 @@ flowchart LR
     Core --> Damage["damage"]
     Core --> Crates["crates"]
     Core --> Bot["bot"]
+    Core --> Settings["settings"]
     Core --> Events["core/events.ts"]
     Events --> Analytics["AnalyticsService<br/>track()"]
-    Scene --> Platform["PlatformAdapter<br/>хранение прогресса"]
+    Scene --> Audio["view/AudioService.ts<br/>Web Audio singleton"]
+    Scene --> Overlays["Оверлеи меню/пауза/настройки"]
+    Scene --> Platform["PlatformAdapter<br/>singleton: настройки в localStorage"]
+    Settings --> Scene
 ```
 
 ### 2.3. Конечный автомат хода (ГДД §10.1)
@@ -977,12 +1157,19 @@ ring-out в кислоте и досрочное завершение `RETREAT` 
 и фаза 2 (точность ×0.65, урон ×1.3), ошибка/пристрелка/`bot_aim_corrected`, читаемая цепочка
 ИИ (пауза → бейдж оружия → движение → плавный поворот ствола → шкала силы → выстрел),
 движение/выбор оружия/боезапас/подбор ящиков/утилиты ИИ, HUD уровня/фазы, экран результата
-(`ДАЛЬШЕ`/`ПОВТОРИТЬ`/`ЗАНОВО`) и события `level_start`/`level_win`/`level_fail`.
-Оставшееся содержимое `TURN_START`/`TURN_END` (подъём кислоты и Sudden Death), мины,
-огонь/напалм от бочек, боссы/1v2/1v3, разные геометрии карт по `mapType`, сохранение
-кампании между перезагрузками страницы, таймер хода, пауза/настройки/звук, утилиты «двойное
-время хода»/«ускорение движения», прыжок/джетпак и остальной каталог `view/` ещё не
-реализованы — это следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
+(`ДАЛЬШЕ`/`ПОВТОРИТЬ`/`ЗАНОВО`) и события `level_start`/`level_win`/`level_fail`. Срез 9 —
+готовы `core/settings.ts` (+ unit-тесты, 8-й набор), `view/AudioService.ts` (процедурные
+музыка/звук без ассетов, singleton), singleton `getPlatformAdapter()`, стартовое меню,
+пауза («Продолжить / Заново / Настройки / Выход»), экран настроек (музыка/звук/тряска) с
+сохранением в `localStorage`, таймер хода 30 с с автовыстрелом, «призрак» прошлого выстрела
+(линия угла + риска силы), кнопка «ПАУЗА», подавление прицела при клике по кнопкам
+оверлеев, гигиена рестарта (`time.paused`/`tweens`/`removeAllEvents`/`killAll`/токен
+загрузки настроек), `docs/PERFORMANCE_NOTES.md`; 10 рестартов подряд без ошибок/утечек.
+Оставшееся на ДЗ3/ДЗ4: содержимое `TURN_START`/`TURN_END` (подъём кислоты и Sudden Death с
+предупреждением), мины, огонь/напалм от бочек, боссы/1v2/1v3, разные геометрии карт по
+`mapType`, сохранение кампании между перезагрузками страницы, утилиты «двойное время
+хода»/«ускорение движения», прыжок/джетпак, остальной каталог оружия, 9 уровней + босс,
+VK Bridge/Метрика/мета-экраны — по `docs/AGENT_WORKFLOW.md` §7 и `docs/PROJECT_PLAN.md` §3.
 
 ## 3. Инварианты
 

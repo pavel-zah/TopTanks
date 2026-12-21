@@ -32,6 +32,16 @@ class MockPlatformAdapter implements PlatformAdapter {
   }
 }
 
+let sharedAdapter: PlatformAdapter | null = null;
+
+/** Общий singleton адаптера: один и тот же экземпляр в main.ts и GameScene. */
+export function getPlatformAdapter(): PlatformAdapter {
+  if (!sharedAdapter) {
+    sharedAdapter = new MockPlatformAdapter();
+  }
+  return sharedAdapter;
+}
+
 export function createPlatformAdapter(): PlatformAdapter {
-  return new MockPlatformAdapter();
+  return getPlatformAdapter();
 }

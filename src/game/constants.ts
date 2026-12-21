@@ -62,6 +62,10 @@ export const COLORS = {
   hpEnemy: 0xe2573e,
   hpBack: 0x0a2027,
   trajectory: 0xfff4dc,
+  // Срез 9: «призрак» прошлого выстрела и предупреждение таймера хода.
+  ghostAim: 0x1f9d8b,
+  ghostAimTick: 0xfff4dc,
+  timerWarn: 0xe2573e,
   white: 0xffffff,
 } as const;
 
@@ -220,10 +224,143 @@ export const AI_ERROR = {
   positionResetDistance: 6,
 } as const;
 
-// Тайминги фаз хода (мс): отступление после выстрела (ГДД §5) и пауза до экрана результата.
+// Тайминги фаз хода (мс): отступление после выстрела (ГДД §5) и пауза до экрана результата;
+// таймер хода игрока 30 с (ГДД §5: 25–30 с) и подсветка последних секунд.
 export const TURN = {
   retreatMs: 3000,
   battleEndDelayMs: 650,
+  turnTimeSec: 30,
+  timerWarnSec: 5,
+} as const;
+
+// Настройки игры (срез 9): ключ хранения в PlatformAdapter и значения по умолчанию.
+export const SETTINGS = {
+  storageKey: 'toptanks.settings.v1',
+  defaults: { music: true, sound: true, shake: true },
+} as const;
+
+// HUD таймера хода игрока: текст и полоса справа под HP-баром врага.
+export const TURN_TIMER_HUD = {
+  textX: GAME.width - 24,
+  textY: 64,
+  fontSize: 15,
+  barX: GAME.width - 24 - 150,
+  barY: 88,
+  barWidth: 150,
+  barHeight: 8,
+  refreshMs: 150,
+} as const;
+
+// Кнопка паузы в HUD: справа под таймером хода, не перекрывает ветер/утилиты/карточки.
+export const PAUSE_BUTTON_HUD = {
+  centerX: GAME.width - 64,
+  centerY: 124,
+  width: 80,
+  height: 28,
+  fontSize: 12,
+  strokeWidth: 2,
+} as const;
+
+// «Призрак» прошлого выстрела (ГДД §10.3): полупрозрачная линия прошлого угла.
+export const GHOST_AIM = {
+  length: 140,
+  alpha: 0.35,
+  lineWidth: 2,
+  dashLength: 14,
+  gapLength: 8,
+} as const;
+
+// Компактная шкала силы с отметкой прошлого выстрела рядом с подписью «СИЛА».
+export const POWER_GHOST_HUD = {
+  barX: 140,
+  barY: 555,
+  barWidth: 92,
+  barHeight: 8,
+  fillInset: 2,
+  tickWidth: 3,
+  tickOverhang: 4,
+} as const;
+
+// Тряска камеры при взрывах (отключается настройкой «Тряска экрана»).
+export const SCREEN_SHAKE = {
+  durationMs: 110,
+  intensity: 0.004,
+} as const;
+
+// Общие параметры оверлеев (меню, пауза, настройки): толщина рамок и прозрачность подсказок.
+export const OVERLAY_UI = {
+  panelStrokeWidth: 4,
+  buttonStrokeWidth: 3,
+  hintAlpha: 0.85,
+} as const;
+
+// Стартовое меню (срез 9): панель по центру 960×640.
+export const MENU_UI = {
+  depth: 50,
+  shadeAlpha: 0.78,
+  panelWidth: 540,
+  panelHeight: 470,
+  panelY: GAME.height / 2,
+  titleY: 142,
+  titleFontSize: 56,
+  subtitleY: 196,
+  subtitleFontSize: 20,
+  infoY: 238,
+  infoFontSize: 15,
+  buttonWidth: 320,
+  primaryButtonHeight: 52,
+  secondaryButtonHeight: 44,
+  buttonFontSize: 21,
+  secondaryButtonFontSize: 18,
+  playY: 302,
+  restartY: 364,
+  settingsY: 364,
+  settingsWithRestartY: 426,
+  hintY: 512,
+  hintFontSize: 14,
+} as const;
+
+// Экран паузы (срез 9): «Продолжить / Заново / Настройки / Выход».
+export const PAUSE_UI = {
+  depth: 60,
+  shadeAlpha: 0.68,
+  panelWidth: 480,
+  panelHeight: 460,
+  panelY: GAME.height / 2,
+  titleY: 152,
+  titleFontSize: 44,
+  infoY: 198,
+  infoFontSize: 15,
+  buttonWidth: 300,
+  buttonHeight: 46,
+  buttonFontSize: 19,
+  resumeY: 250,
+  restartY: 304,
+  settingsY: 358,
+  exitY: 412,
+  hintY: 486,
+  hintFontSize: 14,
+} as const;
+
+// Экран настроек (срез 9): три переключателя в одном месте и кнопка «Назад».
+export const SETTINGS_UI = {
+  depth: 70,
+  shadeAlpha: 0.82,
+  panelWidth: 480,
+  panelHeight: 470,
+  panelY: GAME.height / 2,
+  titleY: 148,
+  titleFontSize: 40,
+  rowWidth: 350,
+  rowHeight: 48,
+  rowFontSize: 19,
+  rowYs: [232, 294, 356],
+  backY: 432,
+  backWidth: 220,
+  backHeight: 46,
+  backFontSize: 19,
+  hintY: 496,
+  hintFontSize: 14,
 } as const;
 
 // Физика взрывов (ГДД §3.2): гравитация и импульс отбрасывания танков.

@@ -2,6 +2,156 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Подготовка к ДЗ №2 — срез 9: пауза, настройки, финальный HUD и стабильность
+
+**Что сделано:**
+
+- `src/game/core/settings.ts` + `src/game/core/settings.test.mjs` — чистая логика настроек
+  без Phaser/DOM/таймеров (импорт `constants.ts` с `.ts` для Node 24):
+  - `GameSettings { music, sound, shake }`, `SettingKey`, `SETTING_KEYS = ['music','sound','shake']`;
+  - `parseSettings(raw: string | null)`: null/пустая строка/пробелы/битый JSON/не объект/массив
+    → новый объект дефолтов `SETTINGS.defaults`; каждое поле принимается только при
+    `typeof === 'boolean'`, иначе дефолт этого поля (частично валидный JSON сохраняет валидные
+    поля); лишние поля игнорируются; всегда новый объект ровно с тремя полями;
+  - `serializeSettings(settings)` — JSON ровно с 3 булевыми полями; `normalizeSettings(value)`;
+    `toggleSetting(settings, key)` и `setSetting(settings, key, value)` — новый объект без
+    мутации входа;
+  - `settings.test.mjs` — 14 unit-тестов на встроенном `node --test`; в `package.json` script
+    `test` добавлен восьмой набор; всего 103 теста (89 старых зелёные).
+- `src/game/view/AudioService.ts` — процедурный звук на Web Audio без ассетов и без Phaser:
+  модульный singleton (один `AudioContext` и один `setInterval` музыки на время жизни
+  страницы), ленивое создание контекста по первому жесту (`audio.unlock()` из
+  `pointerdown`/`keydown` и кнопок UI), все вызовы в try/catch (нет Web Audio — no-op).
+  `setMusicEnabled` (выкл. очищает интервал, вкл. возобновляет), `setSoundEnabled`,
+  `playSfx('shot' | 'explosion' | 'hit' | 'pickup' | 'click' | 'turn')`, `stopAll`/`destroy`.
+  Музыка — тихий цикл коротких нот-осцилляторов, SFX — короткие тоны с огибающей. Вызовы в
+  `GameScene`: выстрел (`launchShot`), взрыв (`spawnExplosion`), попадание/урон
+  (`spawnDamageText`), подбор (`pickupCrate`), клик UI (`playUiClick`), начало хода игрока.
+- `src/game/constants.ts` — добавлены (существующие значения не менялись):
+  `SETTINGS` (`storageKey: 'toptanks.settings.v1'`, `defaults: { music: true, sound: true,
+  shake: true }`), `TURN.turnTimeSec: 30`, `TURN.timerWarnSec: 5`, `TURN_TIMER_HUD` (текст
+  936×64, полоса 786×88 150×8, `refreshMs: 150`), `PAUSE_BUTTON_HUD` (80×28 в 896×124),
+  `GHOST_AIM` (длина 140, alpha 0.35, толщина 2, пунктир 14/8), `POWER_GHOST_HUD` (полоса
+  140×555 92×8, риска 3×16), `SCREEN_SHAKE` (110 мс, 0.004), `OVERLAY_UI`, `MENU_UI`,
+  `PAUSE_UI`, `SETTINGS_UI`, цвета `ghostAim`, `ghostAimTick`, `timerWarn`.
+- `src/game/platform/PlatformAdapter.ts` — общий singleton `getPlatformAdapter()`
+  (`createPlatformAdapter()` делегирует); `main.ts` и `GameScene.ts` используют один экземпляр
+  для загрузки/сохранения настроек (`load`/`save` под `SETTINGS.storageKey`); при `create()`
+  настройки сразу берутся из модульного кэша/дефолтов (без мигания) и асинхронно
+  синхронизируются с `PlatformAdapter.load` + `parseSettings` с проверкой токена и
+  `scene.isActive()`, чтобы поздний ответ не применялся к мёртвой/перезапущенной сцене.
+- `src/game/GameScene.ts`:
+  - режимы `mode: 'menu' | 'playing' | 'paused' | 'settings'`, `settingsReturnMode:
+    'menu' | 'paused'`, в `campaign` добавлен `showMenu` (в памяти сцены, переживает
+    `scene.restart()`, при загрузке страницы `true`); в меню/паузе/настройках `update()`
+    выходит до игровой логики, `isPlayerControl()`/`canPlayerMove()`/`launchShot()` требуют
+    `mode === 'playing'`;
+  - стартовое меню (overlay depth 50): `TOPTANKS`, подзаголовок, строка уровня/фазы, кнопки
+    «ИГРАТЬ» (также `Enter`/`Пробел`), «НАЧАТЬ ЗАНОВО» (только при `wins > 0 || levelIndex > 0`:
+    сброс кампании + `scene.restart()` сразу в бой уровня 1), «НАСТРОЙКИ»; `level_start`,
+    `battle_start` и `beginTurn()` вынесены в `startBattle()` и вызываются только после
+    «ИГРАТЬ»; после победы/поражения/`R`/кнопок результата `showMenu = false` (следующий бой
+    стартует сразу);
+  - пауза (`Esc` в `playing` кроме `BATTLE_END` или кнопка «ПАУЗА» в HUD): `time.paused = true`,
+    `tweens.pauseAll()`, очистка «призрака»/зажатых кнопок, `botTurn` не сбрасывается;
+    оверлей «ПАУЗА» (depth 60): «Продолжить» (`Esc`), «Заново» (`battle_restart` +
+    `campaign.showMenu = false` + `scene.restart()` без сброса кампании), «Настройки»
+    (`mode = 'settings'`, `settingsReturnMode = 'paused'`, время остаётся на паузе), «Выход»
+    (`campaign.showMenu = true` + `scene.restart()` в меню с сохранением прогресса, без
+    `battle_restart`); перед каждым `scene.restart()` из паузы и в `create()`/`onShutdown()`
+    снимаются `time.paused = false` и `tweens.resumeAll()` (Clock/TweenManager переживают
+    shutdown сцены);
+  - настройки (overlay depth 70, из меню и паузы): три кликабельные строки «Музыка: ВКЛ/ВЫКЛ»,
+    «Звук: ВКЛ/ВЫКЛ», «Тряска экрана: ВКЛ/ВЫКЛ» с подсветкой, «Назад»/Esc возвращают в
+    меню/паузу; переключение `toggleSetting` → `saveSettings` (`serializeSettings`) →
+    `applySettings` (`audio.setMusicEnabled/setSoundEnabled`, при выключении тряски
+    `cameras.main.shakeEffect.reset()`) → `updateSettingsHud()`; `spawnExplosion` вызывает
+    `cameras.main.shake(TURN/SCREEN_SHAKE)` только при `settings.shake`; скрытые оверлеи
+    отключают `input.enabled` своих кнопок; клик по кнопке оверлея помечает
+    `aimSuppressedPointerId`, чтобы тот же `pointerdown` не менял прицел (клик «ИГРАТЬ»/
+    «Продолжить» больше не сбивает угол/силу);
+  - таймер хода игрока: `beginTurn()` для игрока сбрасывает `turnTimeLeftMs = 30000`,
+    `turnTimerFired = false`, `updateTurnTimerHud()`; в `update()` в `PLAYER_CONTROL` игрока
+    `updateTurnTimer(delta)` уменьшает остаток, обновляет HUD не чаще 150 мс (текст «ВРЕМЯ N»,
+    полоса, предупреждение ≤ 5 с цветом `#b23a1f`/`COLORS.timerWarn`); при 0 —
+    `ensurePlayerWeaponAvailable()` + `launchShot('player')` (один раз за ход); вне хода
+    игрока — «ВРЕМЯ —», полоса скрыта; в паузе таймер не тикает;
+  - «призрак» прошлого выстрела: `lastPlayerShot { angle, power }` (сброс в `resetState()`,
+    запись в `launchShot('player')` после валидации до `beginProjectile()` — для баллистики,
+    хитскана и автовыстрела); в `PLAYER_CONTROL` игрока в `trajectoryGraphics` рисуется
+    пунктирная полупрозрачная линия прошлого угла от пивота башни, в `powerGhostGraphics`
+    рядом с «СИЛА» — шкала силы с заполнением текущей силы и вертикальной риской прошлой;
+    очищается при выстреле, смене хода, паузе, меню, рестарте и в `endBattle`;
+  - HUD: таймер справа под HP-баром врага, кнопка «ПАУЗА» под таймером (клик только в
+    `playing` и не в `BATTLE_END`, `handlePointerAim` игнорирует клик по ней), обновлена
+    нижняя подсказка (`ESC — пауза`); `updateHud`/`updateWindHud`/`updateFuelHud` без
+    изменений;
+  - очистка/рестарт: `onShutdown` снимает слушатели `pointerdown`/`pointermove`/`pointerup`/
+    `pointerupoutside`/`once`-жест/`BLUR`, инвалидирует токен загрузки настроек, отменяет
+    `cancelBotTurn()`, сбрасывает `time.paused`/`tweens.resumeAll()`, вызывает
+    `time.removeAllEvents()`/`tweens.killAll()`, чистит графику «призрака» и освобождает
+    текстуру рельефа; `resetState()` сбрасывает режим/паузу/таймер/призрак/подавление прицела;
+  - совместимость: кампания 4 уровня, фаза 2, ИИ, оружие/ветер/топливо/RETREAT/бочки/ящики/
+    утилиты/физика/рельеф/HUD/результат и все прежние события и их параметры сохранены;
+    новых имён событий нет (`battle_restart` используется в паузе «Заново» и на результате);
+    `configs/*`, `core/*` (кроме нового `settings.ts`) и их тесты не менялись.
+- Обновлены `docs/ARCHITECTURE.md` (финальная схема «как есть» среза 9), `README.md`;
+  создан `docs/PERFORMANCE_NOTES.md`. `docs/PROJECT_PLAN.md`, `docs/DECISIONS.md` и ГДД не
+  переписывались.
+
+**Проверки:** `npm run test` — 8 наборов, 103 теста (14 новых в `settings.test.mjs`, 89
+старых зелёные); `npm run typecheck` — без ошибок; `npm run build` — успешно. Бандл
+`dist/assets/index-*.js` среза 9: 1440.97 → 1459.87 kB raw (gzip 379.52 → 384.67 kB,
++5.15 kB gzip, новых ассетов нет). Smoke в headless Chrome 159 (CDP,
+dev-сервер, временный хук `window.__TOPTANKS_GAME` удалён, 57/57 проверок): старт → меню
+(`TOPTANKS`, «ИГРАТЬ»/«НАСТРОЙКИ», `showMenu=true`, `TURN_START`, нет `level_start`/
+`battle_start`/`turn_start`, «ОГОНЬ!» выключен); настройки из меню: 3 тумблера
+переключаются, подписи/подсветка меняются, сохраняются в `toptanks.settings.v1`
+(`{"music":false,"sound":false,"shake":false}`), выкл. музыки очищает интервал, после
+перезагрузки страницы настройки загружаются из localStorage и отображаются, снова меню без
+боя; вкл. музыки создаёт один новый `AudioContext` и один интервал (в dev +1 служебный
+интервал Vite, +1 `AudioContext` Phaser); `Enter` в меню → бой уровня 1 (`level_start`,
+`battle_start`, `turn_start`, `PLAYER_CONTROL`, «ВАШ ХОД», таймер «ВРЕМЯ 30», тикает
+30→29 за ~1.2 с, `refreshMs=150`); `Esc`/кнопка «ПАУЗА» → `mode=paused`, `time.paused=true`,
+`tweens.paused=true`, остаток таймера/угол/позиция/состояние хода не меняются за 1.1 с,
+ввод `Q`/`ArrowLeft`/`Пробел` игнорируется; кнопка «ПАУЗА» не меняет прицел; пауза →
+«Настройки» (время на паузе) → «Назад» → «Продолжить» (таймер продолжает с того же места,
+прицел не меняется); тряска выкл. → `spawnExplosion` не запускает `camera.shake`, вкл. →
+запускает; прицел клавишами, выстрел `Пробел`: `lastPlayerShot` записан, призрак/шкала
+очищены, таймер «ВРЕМЯ —», `shot_player`/`shot_fired`; на 3-м ходу игрока таймер снова
+«ВРЕМЯ 30», призрак (линия + риска силы) отрисован, пауза очищает графику и сохраняет
+`lastPlayerShot`, после продолжения призрак возвращается; ускоренный остаток таймера 500 мс →
+автовыстрел (ровно 1 `shot_player`, `PROJECTILE_SIM`/`RETREAT`, «ВРЕМЯ —», `lastPlayerShot`
+обновлён), на 5-м ходу призрак снова есть; пауза → «Заново»: `battle_restart`+
+`level_start`+`battle_start`+`turn_start`, уровень 1 с начала, HP 100/100, таймер 30,
+призрак сброшен, `time.paused=false`/`tweens.paused=false`, `AudioContext`/интервал не
+размножились; победа (симуляция) → «УРОВЕНЬ ПРОЙДЕН!»/`ДАЛЬШЕ (R)`, `Esc` на результате не
+открывает паузу, `R` → уровень 2 сразу без меню (`showMenu=false`, `wins=1`); прогресс
+(level 3, wins 3, фаза 2) → пауза → «Выход» → меню с прогрессом (`УРОВЕНЬ 3/4 · ВЕТРЕНЫЕ
+ПЛАТО · ФАЗА 2`, цвет `#b23a1f`, «НАЧАТЬ ЗАНОВО» видна, настройки ниже), `battle_restart`/
+`battle_start` не отправляются, `time.paused=false`; «ИГРАТЬ» из меню запускает `level_3`
+заново, прицел 50°/50; «Выход» → меню → «НАЧАТЬ ЗАНОВО» → сброс на `level_1`/фазу 1 сразу в
+бой; 10 рестартов через паузу → «Заново»: без ошибок/залипшей паузы, слушатели
+`input.pointerdown` (2) и `game.events.blur` (4) не растут, активных интервалов 2 (Vite +
+AudioService), `AudioContext` 2 (Phaser + AudioService), текстура/дети/твины/таймеры
+сброшены; скрытые оверлеи неактивны; консоль без ошибок/исключений. Production-замеры на
+preview-сборке (headless Chrome, CDP, без хука): загрузка локально DOMContentLoaded 138 мс /
+load 151 мс / FCP 192 мс / готовность canvas ~258 мс; FPS меню 60.0 (мин 59.5), боя 60.0
+(мин 59.5), JS-время шага ~1.4–1.5 мс задача / ~1.1–1.3 мс скрипт на кадр; память (после
+`HeapProfiler.collectGarbage`) меню 16.4 MB → бой 15.5 MB → после 10 рестартов 16.0 MB;
+`planBotShot` на реальной `TerrainMask` с 3 бочками и 2 ящиками: первый вызов 2.07 мс,
+медиана 0.036 мс, p95 0.685 мс, максимум 0.775 мс (бюджет ≤ 5 мс); размер 2D-маски
+240×160×1 = 38 400 байт. Dev-сервер, preview-сервер и headless Chrome остановлены.
+
+**Что не менялось / не входит:** баланс/seed-значения оружия/бочек/ящиков/ИИ, HP 100,
+физика/рельеф/автомат хода, `configs/*`, `core/ballistics.ts`, `core/turnState.ts`,
+`core/terrainMask.ts`, `core/weapons.ts`, `core/damage.ts`, `core/crates.ts`,
+`core/bot.ts`, `core/events.ts`, `AnalyticsService`, `TerrainRenderer`; срезом 9 не менялись
+также `config.ts`, `index.html`, `style.css`. Не добавлялись: Sudden Death/подъём кислоты/предупреждение, мины,
+огонь от бочек, боссы/1v2/1v3, разные геометрии карт, сохранение кампании между
+перезагрузками страницы, VK Bridge/Метрика/платежи, мета-экраны, реальные аудиофайлы/ассеты,
+новые зависимости и новые имена событий.
+
 ## Подготовка к ДЗ №2 — срез 8: ИИ, фаза 2 и 4 уровня
 
 **Что сделано:**
