@@ -118,3 +118,10 @@ export const AI = {
   angleStep: 3,
   powerStep: 5,
 } as const;
+
+// Тайминги фаз хода (мс): пауза RETREAT после промаха/взрыва и до экрана результата.
+export const TURN = {
+  missRetreatMs: 500,
+  explosionRetreatMs: 750,
+  battleEndDelayMs: 650,
+} as const;

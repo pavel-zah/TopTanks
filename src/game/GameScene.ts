@@ -1,18 +1,17 @@
 import Phaser from 'phaser';
-import { AI, AIM, COLORS, GAME, PROJECTILE, TANK, TERRAIN } from './constants';
+import { AI, AIM, COLORS, GAME, PROJECTILE, TANK, TERRAIN, TURN } from './constants';
 import { TerrainMask } from './core/terrainMask';
+import { TURN_STATE, TurnStateMachine } from './core/turnState';
+import type { TurnSide, TurnState } from './core/turnState';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
-
-type ShotOwner = 'player' | 'enemy';
-type BattleState = 'aiming' | 'flying' | 'enemyTurn' | 'resolving' | 'gameOver';
 
 interface Projectile {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  owner: ShotOwner;
+  owner: TurnSide;
   dot: Phaser.GameObjects.Arc;
 }
 
@@ -33,8 +32,7 @@ export class GameScene extends Phaser.Scene {
   private playerTank!: TankView;
   private enemyTank!: TankView;
 
-  private state: BattleState = 'aiming';
-  private lastShooter: ShotOwner = 'player';
+  private turn!: TurnStateMachine;
   private projectile: Projectile | null = null;
 
   private playerHp: number = TANK.maxHp;
@@ -84,9 +82,9 @@ export class GameScene extends Phaser.Scene {
     this.createResultLayer();
     this.bindInput();
     this.updateHud();
-    this.updateStatus('ВАШ ХОД');
 
     analytics.track('battle_start');
+    this.beginTurn();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
   }
@@ -94,7 +92,7 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
 
-    if (this.state === 'aiming') {
+    if (this.isPlayerControl()) {
       this.handleAimInput(dt);
       this.updatePlayerTurret();
       this.updateAimText();
@@ -103,18 +101,20 @@ export class GameScene extends Phaser.Scene {
       if (Phaser.Input.Keyboard.JustDown(this.fireKey)) {
         this.launchShot('player');
       }
-    } else if (this.state === 'flying' && this.projectile) {
+    } else if (this.turn.state === TURN_STATE.PROJECTILE_SIM && this.projectile) {
       this.updateProjectile(dt);
     }
 
-    if (this.state === 'gameOver' && Phaser.Input.Keyboard.JustDown(this.restartKey)) {
+    if (
+      this.turn.state === TURN_STATE.BATTLE_END &&
+      Phaser.Input.Keyboard.JustDown(this.restartKey)
+    ) {
       this.restartBattle();
     }
   }
 
   private resetState(): void {
-    this.state = 'aiming';
-    this.lastShooter = 'player';
+    this.turn = new TurnStateMachine('player');
     this.projectile = null;
     this.playerHp = TANK.maxHp;
     this.enemyHp = TANK.maxHp;
@@ -280,7 +280,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(23);
 
     this.fireButton.on('pointerdown', () => {
-      if (this.state === 'aiming') this.launchShot('player');
+      if (this.isPlayerControl()) this.launchShot('player');
     });
   }
 
@@ -354,8 +354,16 @@ export class GameScene extends Phaser.Scene {
     this.terrainRenderer.destroy();
   }
 
+  /** Игрок управляет прицелом и огнём только в свой ход. */
+  private isPlayerControl(): boolean {
+    return (
+      this.turn.state === TURN_STATE.PLAYER_CONTROL &&
+      this.turn.activeSide === 'player'
+    );
+  }
+
   private handlePointerAim(pointer: Phaser.Input.Pointer): void {
-    if (this.state !== 'aiming' || !pointer.isDown) return;
+    if (!this.isPlayerControl() || !pointer.isDown) return;
     if (pointer.y > GAME.height - 140) return;
 
     const pivotX = TANK.playerX;
@@ -378,6 +386,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleAimInput(dt: number): void {
+    if (!this.isPlayerControl()) return;
+
     const left = this.cursors.left.isDown || this.keys.left.isDown;
     const right = this.cursors.right.isDown || this.keys.right.isDown;
     const up = this.cursors.up.isDown || this.keys.up.isDown;
@@ -436,7 +446,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private getMuzzle(owner: ShotOwner, angleDeg: number): { x: number; y: number } {
+  private getMuzzle(owner: TurnSide, angleDeg: number): { x: number; y: number } {
     const tankX = owner === 'player' ? TANK.playerX : TANK.enemyX;
     const pivotY = this.terrain.surfaceYAt(tankX) - TANK.turretPivotY;
     const rotation = this.getBarrelRotation(owner, angleDeg);
@@ -448,7 +458,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private getVelocity(
-    owner: ShotOwner,
+    owner: TurnSide,
     angleDeg: number,
     power: number,
   ): { vx: number; vy: number } {
@@ -462,21 +472,25 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  private getBarrelRotation(owner: ShotOwner, angleDeg: number): number {
+  private getBarrelRotation(owner: TurnSide, angleDeg: number): number {
     const radians = Phaser.Math.DegToRad(angleDeg);
     return owner === 'player' ? -radians : Math.PI + radians;
   }
 
-  private launchShot(owner: ShotOwner): void {
-    if (this.state === 'gameOver') return;
+  private launchShot(owner: TurnSide): void {
+    if (
+      this.turn.state !== TURN_STATE.PLAYER_CONTROL ||
+      owner !== this.turn.activeSide
+    ) {
+      return;
+    }
+    this.turn.beginProjectile();
 
     const angle = owner === 'player' ? this.playerAngle : this.enemyAngle;
     const power = owner === 'player' ? this.playerPower : this.enemyPower;
     const muzzle = this.getMuzzle(owner, angle);
     const velocity = this.getVelocity(owner, angle, power);
 
-    this.lastShooter = owner;
-    this.state = 'flying';
     this.trajectoryGraphics.clear();
     this.setFireEnabled(false);
     this.updateStatus(owner === 'player' ? 'Снаряд в полёте…' : 'Ход противника…');
@@ -552,9 +566,13 @@ export class GameScene extends Phaser.Scene {
       this.projectile = null;
     }
 
-    this.state = 'resolving';
+    this.turn.beginRetreat();
     this.updateStatus('Промах!');
-    this.time.delayedCall(500, () => this.finishTurn());
+    const turn = this.turn;
+    this.time.delayedCall(TURN.missRetreatMs, () => {
+      if (this.turn !== turn || turn.state !== TURN_STATE.RETREAT) return;
+      this.finishTurn();
+    });
   }
 
   private resolveExplosion(x: number, y: number, directHit: boolean): void {
@@ -564,7 +582,7 @@ export class GameScene extends Phaser.Scene {
     const owner = projectile.owner;
     projectile.dot.destroy();
     this.projectile = null;
-    this.state = 'resolving';
+    this.turn.beginRetreat();
     this.updateStatus('ВЗРЫВ!');
 
     const centers = {
@@ -586,23 +604,24 @@ export class GameScene extends Phaser.Scene {
     this.syncTankGround();
     this.updateHud();
 
-    if (this.playerHp <= 0 || this.enemyHp <= 0) {
-      const playerWon = this.enemyHp <= 0;
-      this.time.delayedCall(650, () => this.endBattle(playerWon));
-    } else {
-      this.time.delayedCall(750, () => this.finishTurn());
-    }
+    const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
+    const delay = battleOver ? TURN.battleEndDelayMs : TURN.explosionRetreatMs;
+    const turn = this.turn;
+    this.time.delayedCall(delay, () => {
+      if (this.turn !== turn || turn.state !== TURN_STATE.RETREAT) return;
+      this.finishTurn();
+    });
   }
 
   private applyDamage(
     x: number,
     y: number,
-    owner: ShotOwner,
+    owner: TurnSide,
     directHit: boolean,
-    centers: Record<ShotOwner, { x: number; y: number }>,
+    centers: Record<TurnSide, { x: number; y: number }>,
   ): void {
-    const targets: ShotOwner[] = ['player', 'enemy'];
-    const directTarget: ShotOwner = owner === 'player' ? 'enemy' : 'player';
+    const targets: TurnSide[] = ['player', 'enemy'];
+    const directTarget: TurnSide = owner === 'player' ? 'enemy' : 'player';
 
     for (const target of targets) {
       const hp = target === 'player' ? this.playerHp : this.enemyHp;
@@ -756,37 +775,81 @@ export class GameScene extends Phaser.Scene {
     return { x, y };
   }
 
-  private finishTurn(): void {
-    if (this.state === 'gameOver') return;
+  /** Проверяет, что отложенный таймер всё ещё относится к текущему бою/ходу. */
+  private isSameTurn(
+    turn: TurnStateMachine,
+    state: TurnState,
+    side: TurnSide,
+    turnNumber: number,
+  ): boolean {
+    return (
+      this.turn === turn &&
+      turn.state === state &&
+      turn.activeSide === side &&
+      turn.turnNumber === turnNumber
+    );
+  }
 
-    if (this.lastShooter === 'player') {
-      this.state = 'enemyTurn';
-      this.trajectoryGraphics.clear();
-      this.updateStatus('ХОД ПРОТИВНИКА');
-      this.setFireEnabled(false);
+  /** Начало хода активной стороны: TURN_START → PLAYER_CONTROL. */
+  private beginTurn(): void {
+    analytics.track('turn_start', {
+      side: this.turn.activeSide,
+      turn: this.turn.turnNumber,
+    });
+    this.turn.completeTurnStart();
+    this.trajectoryGraphics.clear();
 
-      this.time.delayedCall(AI.turnDelayMs, () => {
-        if (this.state !== 'enemyTurn') return;
-        const shot = this.findEnemyShot();
-        this.enemyAngle = shot.angle;
-        this.enemyPower = shot.power;
-        this.updateTurretAngles();
-
-        this.time.delayedCall(AI.shotDelayMs, () => {
-          if (this.state !== 'enemyTurn') return;
-          this.launchShot('enemy');
-        });
-      });
-    } else {
-      this.state = 'aiming';
+    if (this.turn.activeSide === 'player') {
       this.updateStatus('ВАШ ХОД');
       this.setFireEnabled(true);
       this.updateAimText();
+      return;
     }
+
+    this.updateStatus('ХОД ПРОТИВНИКА');
+    this.setFireEnabled(false);
+
+    const turn = this.turn;
+    const side = turn.activeSide;
+    const turnNumber = turn.turnNumber;
+    this.time.delayedCall(AI.turnDelayMs, () => {
+      if (!this.isSameTurn(turn, TURN_STATE.PLAYER_CONTROL, side, turnNumber)) {
+        return;
+      }
+      const shot = this.findEnemyShot();
+      this.enemyAngle = shot.angle;
+      this.enemyPower = shot.power;
+      this.updateTurretAngles();
+
+      this.time.delayedCall(AI.shotDelayMs, () => {
+        if (!this.isSameTurn(turn, TURN_STATE.PLAYER_CONTROL, side, turnNumber)) {
+          return;
+        }
+        this.launchShot('enemy');
+      });
+    });
+  }
+
+  /** Завершение паузы RETREAT: TURN_END → BATTLE_END или следующий TURN_START. */
+  private finishTurn(): void {
+    this.turn.finishRetreat();
+    const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
+    const playerWon = this.enemyHp <= 0;
+    this.turn.finishTurn(battleOver);
+
+    if (this.turn.state === TURN_STATE.BATTLE_END) {
+      this.endBattle(playerWon);
+      return;
+    }
+
+    this.beginTurn();
   }
 
   private endBattle(playerWon: boolean): void {
-    this.state = 'gameOver';
+    if (this.turn.state !== TURN_STATE.BATTLE_END || this.resultLayer.visible) {
+      return;
+    }
+
     this.trajectoryGraphics.clear();
     this.setFireEnabled(false);
     this.updateStatus('Бой окончен');

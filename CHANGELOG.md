@@ -2,6 +2,37 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Подготовка к ДЗ №2 — срез 3: конечный автомат хода
+
+**Что сделано:**
+
+- `src/game/core/turnState.ts` — чистый детерминированный `TurnStateMachine` без
+  Phaser/DOM/таймеров/случайности: состояния `TURN_START → PLAYER_CONTROL → PROJECTILE_SIM →
+  RETREAT → TURN_END` и терминальное `BATTLE_END` (объект `TURN_STATE` `as const`, не enum),
+  таблица переходов `TURN_TRANSITIONS` и `canTransition`. Методы `completeTurnStart`,
+  `beginProjectile`, `beginRetreat`, `finishRetreat`, `finishTurn(battleOver)`,
+  `reset(firstSide)`; невалидный переход бросает `Error` и не меняет состояние.
+- `src/game/core/turnState.test.mjs` — unit-тесты на встроенном `node --test`: начальное
+  состояние, полные циклы игрока и врага, `BATTLE_END`, невалидные переходы, `reset`,
+  детерминированность. `npm run test` запускает оба набора (рельеф + автомат хода).
+- `src/game/GameScene.ts` — локальный `BattleState`, поле `state` и `lastShooter` заменены на
+  `TurnStateMachine`: `update()` и ввод ветвятся по `turn.state`/`activeSide`; ИИ целится и
+  стреляет по таймерам с проверкой состояния/стороны/номера хода; `launchShot` →
+  `beginProjectile`, `resolveMiss`/`resolveExplosion` → `beginRetreat` + пауза → `finishTurn`
+  → `TURN_END` → `BATTLE_END` или следующий ход. `RETREAT` — пока только пауза без движения.
+  Добавлен вызов уже зарегистрированного события `turn_start` (`{ side, turn }`).
+- `src/game/constants.ts` — добавлены тайминги фаз `TURN` (`missRetreatMs: 500`,
+  `explosionRetreatMs: 750`, `battleEndDelayMs: 650`), хардкод задержек убран из сцены.
+- Обновлены `docs/ARCHITECTURE.md` и `README.md`.
+
+**Что не менялось:** баллистика и 4 подшага, урон 45/32→8, радиус кратера 64, HP 100, ИИ
+(`findEnemyShot`/`simulateEnemyShot`, шум, задержки), стартовые позиции/высоты, HUD, экран
+результата, рестарт, старые 6 событий аналитики; новые механики (ветер, топливо, движение,
+отступление с движением, новое оружие, бочки/мины/ящики, ring-out и урон кислоты, fall
+damage, Sudden Death, фаза 2) не добавлялись. `configs/*`, `core/events.ts`,
+`AnalyticsService`, `PlatformAdapter`, `config.ts`, `main.ts` не менялись; новых
+зависимостей нет.
+
 ## Подготовка к ДЗ №2 — срез 2: 2D-маска рельефа
 
 **Что сделано:**
