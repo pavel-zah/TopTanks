@@ -67,9 +67,11 @@ src/
     platform/PlatformAdapter.ts   # адаптер платформы (пока mock/localStorage)
     services/AnalyticsService.ts  # единая точка событий аналитики
 docs/
-  TANK_STARS_REFERENCE.md         # разбор референса
+  PROJECT_PLAN.md                 # план реализации по ГДД Worms (механики, архитектура, этапы)
+  TANK_STARS_REFERENCE.md         # разбор референса мета-оболочки
   DECISIONS.md                    # принятые решения по игре и ДЗ
   PRE_DEV_QUESTIONS.md            # вопросы до старта
+Геймдизайн-документ_ Механики Worms для артиллерийской игры.md  # ТЗ на игровое ядро
 ```
 
 ## Материалы курса
