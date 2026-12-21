@@ -2,6 +2,167 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Подготовка к ДЗ №2 — срез 7: ящики и утилиты
+
+**Что сделано:**
+
+- `src/game/core/crates.ts` — чистая детерминированная логика без Phaser/DOM/таймеров
+  (обычные объекты/интерфейсы/строковые union-типы, импорт `constants.ts` с `.ts` для Node 24):
+  - типы `CrateKind = 'medkit' | 'weapon' | 'utility'`, `UtilityId = 'damage_x2' | 'laser_sight' |
+    'low_gravity'`, `WeaponReward { weaponId, ammo }`, `ActiveUtility { id, expiresAfterTurn }`,
+    `CrateTarget { x, y, radius, alive, landed }`, `FallingCrate { x, y, landed }`;
+    `CRATE_KINDS = ['medkit', 'weapon', 'utility']`;
+  - `shouldSpawnCrate(turnNumber, activeCount)` — ходы `firstSpawnTurn + k * spawnIntervalTurns`
+    (1, 3, 5, …), если активных меньше `CRATE.maxActive` (2); ходы ≤ 0/NaN и `activeCount >=
+    maxActive` → `false`;
+  - `pickCrateKind(random)` — взвешенный выбор по `CRATE.kindWeights` в порядке `CRATE_KINDS`
+    (0 → medkit, 0.999 → utility, границы 1/3 и 2/3 при весах 1/1/1, clamp random);
+    `pickCrateSpawnX(random)` — X в `CRATE.spawnMinX..spawnMaxX` (120…840);
+    `pickUtility(random)` — `UtilityId` из `CRATE.utilityIds`; `pickWeaponReward(rewards,
+    random)` — детерминированный выбор с возвратом копии `{ weaponId, ammo }`, пустой список
+    бросает понятную `Error`;
+  - `stepFallingCrate(crate, dt, wind, surfaceY)` — мутирует переданный объект: только для
+    `!landed` и `dt > 0`, `x += wind * CRATE.windDriftPerWind * dt` с clamp по
+    `CRATE.minX..maxX` (70…890), `y += CRATE.fallSpeed * dt`; при `y + CRATE.height / 2 >=
+    surfaceY` — `y = surfaceY - CRATE.height / 2`, `landed = true`; после приземления и при
+    dt ≤ 0/NaN ничего не меняет;
+  - `isCratePicked(crate, tankCenterX, tankCenterY)` — `alive && landed && расстояние <=
+    CRATE.pickupRadius` (36); `findCrateAt(crates, x, y)` — первый живой ящик в круге радиуса;
+    `findCratesInBlast` и `collectCrateChain(crates, x, y, blastRadius, crateBlastRadius)` —
+    BFS-цепочка без повторов/циклов (Set), мёртвые пропускаются, вход не мутируется;
+  - `applyMedkit(hp, maxHp, heal)` — `min(maxHp, max(0, hp) + max(0, heal))` (не выше maxHp, не
+    ниже 0, отрицательный/NaN heal не лечит); `getUtilityExpiry(turnNumber, activeSide, owner)`
+    — `activeSide === owner ? turnNumber + 2 : turnNumber + 1`;
+  - `addUtility(utilities, id, expiresAfterTurn)` — новый массив без мутации входа, продление
+    до максимума без дублей; `isUtilityActive`, `expireUtilities(utilities, turnNumber)` (новый
+    массив без записей с `expiresAfterTurn <= turnNumber`); `getUtilityDamageMultiplier`
+    (`CRATE.utilities.damageX2Multiplier` при активной `damage_x2`, иначе 1);
+    `getEffectiveGravity` (`baseGravity * CRATE.utilities.lowGravityScale` при активной
+    `low_gravity`, иначе `baseGravity`).
+- `src/game/core/crates.test.mjs` — 18 unit-тестов на встроенном `node --test` (без
+  зависимостей, ~0.13 с): расписание 1/3/5 и лимит maxActive/границы; выбор типа по весам
+  (0 → первый, 0.999 → последний, границы 1/3 и 2/3, clamp random, детерминированность);
+  `pickCrateSpawnX`; `pickUtility`; `pickWeaponReward` (копия, пустой список → ошибка);
+  падение под ветром +10/−10/0 и мутация объекта; clamp краёв; приземление точно на
+  `surfaceY - height/2` и `landed = true`, неизменность после приземления; dt 0/отрицательный/
+  NaN; подбор только `landed && alive` и граница `pickupRadius`; аптечка (лечение, потолок,
+  heal ≤ 0/NaN, hp ≤ 0); expiry в свой ход/ход противника; добавление/продление/активность/
+  истечение; множитель урона и гравитация; `findCrateAt`, `findCratesInBlast`,
+  `collectCrateChain` (радиус, живые/мёртвые, цикл, линейная цепочка, вход не мутируется);
+  согласованность конфига `CRATE`. В `package.json` script `test` добавлен шестой набор; всего
+  72 теста (54 старых зелёные).
+- `src/game/constants.ts` — добавлены цвета ящиков/парашюта/символов/лазера в `COLORS`
+  (`crateBody`, `crateDark`, `crateBand`, `crateCanopy`, `crateCanopyLight`, `crateRope`,
+  `crateMedkit`, `crateWeapon`, `crateUtility`, `crateSymbol`, `laserSight`); `CRATE` (`radius:
+  16`, `width/height: 28`, `spawnY: -30`, `fallSpeed: 70`, `windDriftPerWind: 4.5`, `minX: 70`,
+  `maxX: 890`, `spawnMinX: 120`, `spawnMaxX: 840`, `pickupRadius: 36`, `firstSpawnTurn: 1`,
+  `spawnIntervalTurns: 2`, `maxActive: 2`, `kindWeights: { medkit: 1, weapon: 1, utility: 1 }`,
+  `medkitHeal: 25`, `weaponRewards: [{ weaponId: 'shotgun', ammo: 2 }]`, `utilityIds:
+  ['damage_x2', 'laser_sight', 'low_gravity']`, `utilities: { damageX2Multiplier: 2,
+  lowGravityScale: 0.5 }`, профиль взрыва `blastRadius: 64`, `damage: 25`, `splashMaxDamage: 20`,
+  `splashMinDamage: 5`, `craterRadius: 30`, `knockbackForce: 200`); `CRATE_FX` (только view:
+  depth 2, купол/стропы, толщина/альфа лазера, тайминг всплывающего текста подбора) и
+  `CRATE_TEXT_COLORS`. Прежние константы и seed-значения оружия/бочек/физики не менялись.
+- `src/game/GameScene.ts`:
+  - состояние: `crates: CrateView[]` (`kind`, `utilityId`, `weaponReward`, `x`, `y`, `radius`,
+    `alive`, `landed`, `root`, `canopy`) и `playerUtilities: ActiveUtility[]`; сброс в
+    `resetState()` (рестарт полностью очищает ящики/утилиты, HUD утилит пуст);
+  - спавн/парашют: в `beginTurn()` (`TURN_START`, после ветра и `turn_start`) вызывается
+    `spawnCrateIfDue()` — при `shouldSpawnCrate(turnNumber, activeCount)` выбираются тип,
+    награда/утилита и X, процедурный ящик (`createCrateView`: корпус, полосы, цветной круг с
+    символом типа, купол со стропами; depth 2) стартует в `(x, CRATE.spawnY)` с `landed:
+    false`; событие `crate_spawned` `{ kind, turn, x, wind }`; в `BATTLE_END` не спавнится;
+  - падение/подбор: `updateCrates(dt)` каждый кадр кроме `BATTLE_END` — для падающего ящика
+    `stepFallingCrate(crate, dt, wind, terrain.surfaceYAt(crate.x))` + синхронизация `root`,
+    при приземлении `canopy.setVisible(false)`; затем для живого приземлённого ящика проверка
+    подбора танком игрока (`playerHp > 0`, не `airborne`, `isCratePicked(crate,
+    playerCenter.x, playerCenter.y)` — работает в `PLAYER_CONTROL` и `RETREAT`, включая кадр
+    приземления); `syncCrates()` в `applyCrater` после `syncBarrels` садит приземлённые живые
+    ящики на новую поверхность (падающие не трогает);
+  - `pickupCrate`: `alive = false`, `root.destroy()`, всплывающий текст `spawnPickupText`
+    (tween + `destroy` по завершении); `medkit` — `applyMedkit(playerHp, TANK.maxHp,
+    CRATE.medkitHeal)`, `updateHud()`, текст `+N`, `crate_picked` `{ kind: 'medkit', side:
+    'player', heal: фактически вылечено }`; `weapon` — добавление `weaponReward.ammo` в
+    `playerAmmo[weaponId]` (при 0 оружие снова доступно; `-1` не меняется),
+    `ensurePlayerWeaponAvailable()` (не переключает, если выбранное оружие доступно),
+    `updateWeaponHud()`, текст `ДРОБОВИК +2`, `crate_picked` `{ kind: 'weapon', side: 'player',
+    weapon_id, ammo }`; `utility` — `getUtilityExpiry(turnNumber, activeSide, 'player')`,
+    `addUtility`, `updateUtilityHud()`, текст с названием, `crate_picked` `{ kind: 'utility',
+    side: 'player', utility_id, expiresAfterTurn }`;
+  - расстрел и цепочки: прямое попадание снаряда в живой ящик (`findCrateAt` после проверки
+    танка и бочек, до границ/таймера/рельефа) — `resolveCrateProjectileHit`: остановка
+    снаряда, `beginRetreat()`, `destroyCrate`, `projectile_hit` с `direct: false`, HUD/статус
+    отступления/`scheduleRetreatEnd()`; `traceHitscanRay` возвращает `HitscanHit.crate` (живой
+    ящик проверяется после танка и бочки, до рельефа), `resolveHitscan` уничтожает ящик со
+    взрывом и `projectile_hit` `direct: false`; `destroyCrate(crate, owner)` помечает
+    `alive = false`, убирает визуал, вызывает `resolveBlast(CRATE, crate.x, crate.y, owner,
+    false, 'crate')` (урон/сплэш, `unit_knocked` с `source: 'crate'`, кратер 30 с
+    `syncCrates`), отправляет `crate_destroyed` `{ kind, x, y, owner }` и
+    `triggerHazardChains(crate.x, crate.y, CRATE.blastRadius, owner)`; `triggerBarrelChain` и
+    `triggerCrateChain` используют чистые `collectBarrelChain`/`collectCrateChain`, взрыв бочки
+    задевает бочки и ящики в `BARREL.blastRadius`, взрыв ящика — бочки и ящики в
+    `CRATE.blastRadius`; `resolveExplosion`/`resolveHitscan` после взрыва оружия вызывают обе
+    цепочки; `alive = false` до взрыва и цепочек исключает повторы событий и зацикливание
+    (каждая бочка/ящик взрываются ровно один раз);
+  - утилиты игрока: `damage_x2` — в `applyDamage` базовый direct/splash-урон для `owner ===
+    'player'` умножается на `getUtilityDamageMultiplier(playerUtilities, turnNumber)` с
+    `Math.round` (урон врага через `enemyDamageMultiplier` сохранён; урон от падения не
+    умножается; взрывы бочек/ящиков с `owner: 'player'` тоже ×2); `low_gravity` — в
+    `updateProjectile` гравитация снарядов игрока `getEffectiveGravity(PROJECTILE.gravity,
+    playerUtilities, turnNumber)`, для врага — `PROJECTILE.gravity`, в `drawTrajectory`
+    предпросмотр игрока использует ту же эффективную гравитацию (`simulateEnemyShot` не
+    менялся; супер-прыжки не реализованы — прыжка ещё нет); `laser_sight` — при активной
+    утилите и `isPlayerControl()` в `trajectoryGraphics` рисуется `drawLaserSight`: для
+    дробовика точные лучи разброса (`getSpreadAngles` + `traceHitscanRay` на каждый луч), для
+    остальных оружий — одна прямая вдоль ствола до первой преграды (танк/бочка/ящик/рельеф)
+    или до края экрана; цвет `COLORS.laserSight`, толщина/альфа из `CRATE_FX`; очищается
+    `launchShot`/`beginTurn`/`endBattle`, в `RETREAT`/`BATTLE_END` не остаётся;
+  - истечение и HUD: `finishTurn()` запоминает номер завершающегося хода, вызывает
+    `expireUtilities(playerUtilities, endedTurnNumber)` и `updateUtilityHud()`; утилита из
+    своего хода (включая RETREAT после выстрела) действует на текущий и следующий ход игрока,
+    из хода противника — до конца ближайшего своего; `utilityText` (x=24, y=66, 14px,
+    `#12303a`) показывает `УТИЛИТЫ: ×2 УРОН · ЛАЗЕР · НИЗКАЯ ГРАВ.` или пустую строку,
+    обновляется в `create()`, `beginTurn()`, при подборе и истечении;
+  - только зарегистрированные события `crate_spawned`, `crate_picked`, `crate_destroyed`;
+    новых имён нет.
+- Обновлены `docs/ARCHITECTURE.md` и `README.md`.
+
+**Проверки:** `npm run test` — 6 наборов, 72 теста (18 новых в `crates.test.mjs`, все
+проходят, ~0.2 с); `npm run typecheck` — без ошибок; `npm run build` — успешно; бандл
+`dist/assets/index-*.js`: 1410.01 → 1419.97 kB (gzip 370.34 → 373.19 kB, +2.85 kB). Smoke в
+headless Chrome (CDP, dev-сервер, временный отладочный хук удалён): на старте 1-го хода
+спавнится ящик с куполом (`crate_spawned`), сносится ветром в сторону знака ветра, падает
+~70 px/с, приземляется точно на `surfaceY - 14` с скрытием купола; подбор аптечки наездом
+(`E`, топливо расходуется) — HP 60→85 (`heal: 25`), при HP 90 — 100 (`heal: 10`); оружейный
+ящик — дробовик 0→2, карточка HUD `2`, выбор остался на базуке, `crate_picked` `weapon_id:
+'shotgun'`; `damage_x2`: срок `expiresAfterTurn: 3` на ходу 1, HUD «УТИЛИТЫ: ×2 УРОН»,
+прямое попадание базуки 45→90 (HP врага 100→10, `hit_tank` `damage: 90`); `low_gravity` +
+`laser_sight`: предпросмотр совпал с гравитацией 260 (не 520), фактическая гравитация снаряда
+по Δvy/Δt ≈ 256, HUD «УТИЛИТЫ: НИЗКАЯ ГРАВ. · ЛАЗЕР», лазер базуки — линия от дула к цели,
+дробовика — 2 точных луча разброса; выстрел дробовика по ящику на x=520 — `crate_destroyed` +
+`projectile_hit` (`direct: false`), кратер (surfaceY 480→496), заряд 2→1, лазер исчез в
+RETREAT (`commandBuffer` 0); прямое попадание базуки в ящик у врага (x=760) — сплэш 8
+(HP 100→92), `unit_knocked` (`source: 'crate'`, `force: 200`), кратер 30 (surfaceY 424→440),
+`crate_destroyed`/`projectile_hit`; цепочка ящик A(250) → ящик B(300) → бочки 330/390 → ящик
+C(430, после кратеров y 462→490) — по 1 событию на цель (3 `crate_destroyed`, 2
+`barrel_exploded`), третья бочка цела; естественный ход ходами: `damage_x2` и подобранный в
+RETREAT `laser_sight` активны на ходу 3 игрока, после его завершения на ходу 4
+`playerUtilities` пуст и HUD очищен (дробовик 2→1→0 с авто-возвратом базуки); 4 рестарта
+подряд — сбрасываются ящики (новый 1 падающий с куполом), утилиты, HUD, HP 100/100, бочки,
+боезапас/выбор оружия, `battle_end` не дублируется; ошибок консоли нет (кроме ожидаемого
+404 `favicon.ico`). Dev-сервер и Chrome остановлены.
+
+**Что не менялось / не входит:** баланс/seed-значения оружия, HP 100, ИИ (враг по-прежнему
+только базука, не двигается и не подбирает ящики), бочки, физика отбрасывания/падения/
+ring-out, рельеф/рендер, автомат хода, старые события и их параметры; `core/ballistics.ts`,
+`core/turnState.ts`, `core/terrainMask.ts`, `core/weapons.ts`, `core/damage.ts` (и его тесты),
+`core/events.ts`, `AnalyticsService`, `PlatformAdapter`, `config.ts`, `main.ts`, `style.css`,
+`index.html`, `configs/*` не менялись. Не добавлялись: подбор/использование ящиков ИИ и выбор
+оружия ИИ, мины, Sudden Death/подъём кислоты, таймер хода, утилиты «двойное время
+хода»/«ускорение движения», прыжок/джетпак (и супер-прыжки `low_gravity`), пауза/настройки/
+звук, мета-прогрессия, новые оружия; новых зависимостей, ассетов и имён событий нет. Ящик при
+расстреле наносит только сплэш-урон (directHit = false), как и бочка.
+
 ## Подготовка к ДЗ №2 — срез 6: бочки, отбрасывание, урон от падения и ring-out
 
 **Что сделано:**

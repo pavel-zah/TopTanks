@@ -4,6 +4,9 @@ import {
   AIM,
   BARREL,
   COLORS,
+  CRATE,
+  CRATE_FX,
+  CRATE_TEXT_COLORS,
   GAME,
   KNOCKBACK,
   MOVEMENT,
@@ -30,6 +33,25 @@ import {
   computeKnockbackVelocity,
   isRingOut,
 } from './core/damage';
+import {
+  addUtility,
+  applyMedkit,
+  collectCrateChain,
+  expireUtilities,
+  findCrateAt,
+  getEffectiveGravity,
+  getUtilityDamageMultiplier,
+  getUtilityExpiry,
+  isCratePicked,
+  isUtilityActive,
+  pickCrateKind,
+  pickCrateSpawnX,
+  pickUtility,
+  pickWeaponReward,
+  shouldSpawnCrate,
+  stepFallingCrate,
+} from './core/crates';
+import type { ActiveUtility, CrateKind, UtilityId, WeaponReward } from './core/crates';
 import { TerrainMask } from './core/terrainMask';
 import { TURN_STATE, TurnStateMachine } from './core/turnState';
 import type { TurnSide, TurnState } from './core/turnState';
@@ -46,6 +68,19 @@ import {
 import type { ExplosionProfile } from './core/weapons';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
+
+// Короткие подписи утилит для HUD и всплывающего текста подбора.
+const UTILITY_HUD_NAMES: Readonly<Record<UtilityId, string>> = {
+  damage_x2: '×2 УРОН',
+  laser_sight: 'ЛАЗЕР',
+  low_gravity: 'НИЗКАЯ ГРАВ.',
+};
+
+const UTILITY_PICKUP_NAMES: Readonly<Record<UtilityId, string>> = {
+  damage_x2: '×2 УРОН',
+  laser_sight: 'ЛАЗЕРНЫЙ ПРИЦЕЛ',
+  low_gravity: 'НИЗКАЯ ГРАВИТАЦИЯ',
+};
 
 interface Projectile {
   x: number;
@@ -84,11 +119,25 @@ interface BarrelView {
   root: Phaser.GameObjects.Container;
 }
 
+interface CrateView {
+  kind: CrateKind;
+  utilityId: UtilityId | null;
+  weaponReward: WeaponReward | null;
+  x: number;
+  y: number;
+  radius: number;
+  alive: boolean;
+  landed: boolean;
+  root: Phaser.GameObjects.Container;
+  canopy: Phaser.GameObjects.Graphics;
+}
+
 interface HitscanHit {
   x: number;
   y: number;
   direct: boolean;
   barrel: BarrelView | null;
+  crate: CrateView | null;
 }
 
 /**
@@ -102,6 +151,8 @@ export class GameScene extends Phaser.Scene {
   private playerTank!: TankView;
   private enemyTank!: TankView;
   private barrels: BarrelView[] = [];
+  private crates: CrateView[] = [];
+  private playerUtilities: ActiveUtility[] = [];
   private retreatInterrupted = false;
 
   private turn!: TurnStateMachine;
@@ -133,6 +184,7 @@ export class GameScene extends Phaser.Scene {
   private fireLabel!: Phaser.GameObjects.Text;
   private windGraphics!: Phaser.GameObjects.Graphics;
   private windText!: Phaser.GameObjects.Text;
+  private utilityText!: Phaser.GameObjects.Text;
   private fuelGraphics!: Phaser.GameObjects.Graphics;
   private fuelText!: Phaser.GameObjects.Text;
   private moveLeftButton!: Phaser.GameObjects.Rectangle;
@@ -177,6 +229,7 @@ export class GameScene extends Phaser.Scene {
     this.updateWindHud();
     this.updateFuelHud();
     this.updateWeaponHud();
+    this.updateUtilityHud();
 
     analytics.track('battle_start');
     this.beginTurn();
@@ -189,6 +242,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.turn.state !== TURN_STATE.BATTLE_END) {
       this.updateAirborneTanks(dt);
+      this.updateCrates(dt);
       this.checkRetreatInterrupt();
     }
 
@@ -239,6 +293,8 @@ export class GameScene extends Phaser.Scene {
     this.moveLeftHeld = false;
     this.moveRightHeld = false;
     this.barrels = [];
+    this.crates = [];
+    this.playerUtilities = [];
     this.retreatInterrupted = false;
   }
 
@@ -373,6 +429,252 @@ export class GameScene extends Phaser.Scene {
     return root;
   }
 
+  /** Спавн ящика в TURN_START по расписанию (ходы 1, 3, 5, ...) и лимиту активных. */
+  private spawnCrateIfDue(): void {
+    if (this.turn.state !== TURN_STATE.TURN_START) return;
+    const activeCount = this.crates.filter((crate) => crate.alive).length;
+    if (!shouldSpawnCrate(this.turn.turnNumber, activeCount)) return;
+
+    const kind = pickCrateKind();
+    const utilityId = kind === 'utility' ? pickUtility() : null;
+    const weaponReward = kind === 'weapon' ? pickWeaponReward(CRATE.weaponRewards) : null;
+    const x = pickCrateSpawnX();
+    const crate = this.createCrateView(kind, utilityId, weaponReward, x, CRATE.spawnY);
+    this.crates.push(crate);
+    analytics.track('crate_spawned', {
+      kind,
+      turn: this.turn.turnNumber,
+      x: Math.round(x),
+      wind: this.wind,
+    });
+  }
+
+  /** Процедурный вид ящика: корпус, полоса и символ типа, купол парашюта со стропами. */
+  private createCrateView(
+    kind: CrateKind,
+    utilityId: UtilityId | null,
+    weaponReward: WeaponReward | null,
+    x: number,
+    y: number,
+  ): CrateView {
+    const root = this.add.container(x, y).setDepth(CRATE_FX.depth);
+    const g = this.add.graphics();
+    const halfWidth = CRATE.width / 2;
+    const halfHeight = CRATE.height / 2;
+
+    g.fillStyle(COLORS.ink, 1);
+    g.fillRoundedRect(-halfWidth - 2, -halfHeight - 2, CRATE.width + 4, CRATE.height + 4, 5);
+    g.fillStyle(COLORS.crateBody, 1);
+    g.fillRoundedRect(-halfWidth, -halfHeight, CRATE.width, CRATE.height, 4);
+    g.fillStyle(COLORS.crateDark, 1);
+    g.fillRect(-halfWidth, -halfHeight + 3, CRATE.width, 4);
+    g.fillRect(-halfWidth, halfHeight - 7, CRATE.width, 4);
+    g.fillStyle(COLORS.crateBand, 0.9);
+    g.fillRect(-halfWidth, -1, CRATE.width, 2);
+
+    const accent =
+      kind === 'medkit'
+        ? COLORS.crateMedkit
+        : kind === 'weapon'
+          ? COLORS.crateWeapon
+          : COLORS.crateUtility;
+    g.fillStyle(accent, 1);
+    g.fillCircle(0, 0, 8);
+    g.fillStyle(COLORS.crateSymbol, 1);
+    if (kind === 'medkit') {
+      g.fillRect(-5, -1.5, 10, 3);
+      g.fillRect(-1.5, -5, 3, 10);
+    } else if (kind === 'weapon') {
+      g.fillRect(-2.5, -5, 5, 7);
+      g.fillTriangle(-2.5, 2, 2.5, 2, 0, 6);
+    } else {
+      g.fillTriangle(0, -5, 4, 0, 0, 5);
+      g.fillTriangle(0, -5, -4, 0, 0, 5);
+    }
+    root.add(g);
+
+    const canopy = this.add.graphics();
+    const canopyHalf = CRATE_FX.canopyWidth / 2;
+    const canopyBottom = CRATE_FX.canopyY + CRATE_FX.canopyHeight / 2;
+    canopy.lineStyle(CRATE_FX.ropeWidth, COLORS.crateRope, 1);
+    canopy.lineBetween(
+      -halfWidth + 3,
+      -halfHeight,
+      -canopyHalf + CRATE_FX.ropeInset,
+      canopyBottom,
+    );
+    canopy.lineBetween(
+      halfWidth - 3,
+      -halfHeight,
+      canopyHalf - CRATE_FX.ropeInset,
+      canopyBottom,
+    );
+    canopy.fillStyle(COLORS.ink, 0.9);
+    canopy.fillEllipse(0, CRATE_FX.canopyY, CRATE_FX.canopyWidth + 3, CRATE_FX.canopyHeight + 3);
+    canopy.fillStyle(COLORS.crateCanopy, 1);
+    canopy.fillEllipse(0, CRATE_FX.canopyY, CRATE_FX.canopyWidth, CRATE_FX.canopyHeight);
+    canopy.fillStyle(COLORS.crateCanopyLight, 1);
+    canopy.fillEllipse(
+      -canopyHalf * 0.35,
+      CRATE_FX.canopyY - CRATE_FX.canopyHeight * 0.15,
+      CRATE_FX.canopyWidth * 0.4,
+      CRATE_FX.canopyHeight * 0.4,
+    );
+    root.add(canopy);
+
+    return {
+      kind,
+      utilityId,
+      weaponReward,
+      x,
+      y,
+      radius: CRATE.radius,
+      alive: true,
+      landed: false,
+      root,
+      canopy,
+    };
+  }
+
+  /** Падение ящиков под ветром, приземление (купол скрывается) и подбор танком игрока. */
+  private updateCrates(dt: number): void {
+    for (const crate of this.crates) {
+      if (!crate.alive) continue;
+      if (!crate.landed) {
+        const surfaceY = this.terrain.surfaceYAt(crate.x);
+        stepFallingCrate(crate, dt, this.wind, surfaceY);
+        crate.root.x = crate.x;
+        crate.root.y = crate.y;
+        if (crate.landed) {
+          crate.canopy.setVisible(false);
+        }
+      }
+      if (this.canPickupCrate(crate)) {
+        this.pickupCrate(crate);
+      }
+    }
+  }
+
+  /** Подбирает только живой танк игрока (не в воздухе); ящик должен быть приземлён. */
+  private canPickupCrate(crate: CrateView): boolean {
+    if (this.playerHp <= 0 || this.playerTank.airborne) return false;
+    const center = this.getTankCenter('player');
+    return isCratePicked(crate, center.x, center.y);
+  }
+
+  private pickupCrate(crate: CrateView): void {
+    if (!crate.alive) return;
+    crate.alive = false;
+    crate.root.destroy();
+    const textX = crate.x;
+    const textY = crate.y - CRATE.height / 2 - CRATE_FX.pickupTextOffsetY;
+
+    if (crate.kind === 'medkit') {
+      const before = this.playerHp;
+      this.playerHp = applyMedkit(this.playerHp, TANK.maxHp, CRATE.medkitHeal);
+      const healed = this.playerHp - before;
+      this.updateHud();
+      this.spawnPickupText(textX, textY, `+${healed}`, CRATE_TEXT_COLORS.medkit);
+      analytics.track('crate_picked', { kind: 'medkit', side: 'player', heal: healed });
+      return;
+    }
+
+    if (crate.kind === 'weapon') {
+      this.pickupWeaponReward(crate.weaponReward, textX, textY);
+      return;
+    }
+
+    this.pickupUtilityReward(crate.utilityId, textX, textY);
+  }
+
+  /** Оружейный ящик: добавляет заряды награды, не переключая доступное выбранное оружие. */
+  private pickupWeaponReward(reward: WeaponReward | null, x: number, y: number): void {
+    if (!reward) return;
+    const current = this.playerAmmo[reward.weaponId] ?? 0;
+    if (current !== -1) {
+      this.playerAmmo[reward.weaponId] = Math.max(0, current) + reward.ammo;
+    }
+    this.ensurePlayerWeaponAvailable();
+    this.updateWeaponHud();
+    const weaponName = getWeaponConfig(reward.weaponId)?.name ?? reward.weaponId;
+    this.spawnPickupText(
+      x,
+      y,
+      `${weaponName.toUpperCase()} +${reward.ammo}`,
+      CRATE_TEXT_COLORS.weapon,
+    );
+    analytics.track('crate_picked', {
+      kind: 'weapon',
+      side: 'player',
+      weapon_id: reward.weaponId,
+      ammo: reward.ammo,
+    });
+  }
+
+  /** Ящик с утилитой: включает временный модификатор до конца следующего хода игрока. */
+  private pickupUtilityReward(utilityId: UtilityId | null, x: number, y: number): void {
+    if (!utilityId) return;
+    const expiresAfterTurn = getUtilityExpiry(
+      this.turn.turnNumber,
+      this.turn.activeSide,
+      'player',
+    );
+    this.playerUtilities = addUtility(this.playerUtilities, utilityId, expiresAfterTurn);
+    this.updateUtilityHud();
+    this.spawnPickupText(x, y, UTILITY_PICKUP_NAMES[utilityId], CRATE_TEXT_COLORS.utility);
+    analytics.track('crate_picked', {
+      kind: 'utility',
+      side: 'player',
+      utility_id: utilityId,
+      expiresAfterTurn,
+    });
+  }
+
+  /** Короткий всплывающий текст подбора; удаляется по завершении tween. */
+  private spawnPickupText(x: number, y: number, text: string, color: string): void {
+    const label = this.add
+      .text(x, y, text, {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '20px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#12303a',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(25);
+
+    this.tweens.add({
+      targets: label,
+      y: y - CRATE_FX.pickupTextRise,
+      alpha: 0,
+      duration: CRATE_FX.pickupTextDurationMs,
+      ease: 'Quad.easeOut',
+      onComplete: () => label.destroy(),
+    });
+  }
+
+  /** Строка активных утилит в HUD (пустая, если ничего не активно). */
+  private updateUtilityHud(): void {
+    const names: string[] = [];
+    for (const utility of this.playerUtilities) {
+      if (this.turn.turnNumber <= utility.expiresAfterTurn) {
+        names.push(UTILITY_HUD_NAMES[utility.id]);
+      }
+    }
+    this.utilityText.setText(names.length > 0 ? `УТИЛИТЫ: ${names.join(' · ')}` : '');
+  }
+
+  /** После кратера приземлённые живые ящики садятся на новую поверхность. */
+  private syncCrates(): void {
+    for (const crate of this.crates) {
+      if (!crate.alive || !crate.landed) continue;
+      crate.y = this.terrain.surfaceYAt(crate.x) - CRATE.height / 2;
+      crate.root.x = crate.x;
+      crate.root.y = crate.y;
+    }
+  }
+
   private createHud(): void {
     this.hpGraphics = this.add.graphics().setDepth(20);
     this.windGraphics = this.add.graphics().setDepth(20);
@@ -414,6 +716,14 @@ export class GameScene extends Phaser.Scene {
         fontSize: '15px',
       })
       .setOrigin(0.5, 0)
+      .setDepth(21);
+
+    // Активные утилиты игрока: строка слева под HP-баром, не пересекается со шкалой ветра.
+    this.utilityText = this.add
+      .text(24, 66, '', {
+        ...topLabelStyle,
+        fontSize: '14px',
+      })
       .setDepth(21);
 
     this.angleText = this.add
@@ -850,33 +1160,43 @@ export class GameScene extends Phaser.Scene {
     const weapon = this.playerWeapon;
     if (weapon.category === 'hitscan') {
       this.drawHitscanPreview(g, weapon);
-      return;
+    } else {
+      const start = this.getMuzzle('player', this.playerAngle);
+      const velocity = computeLaunchVelocity('player', this.playerAngle, this.playerPower);
+      const motion = this.previewMotion;
+      motion.x = start.x;
+      motion.y = start.y;
+      motion.vx = velocity.vx;
+      motion.vy = velocity.vy;
+      const modifiers = {
+        gravity: getEffectiveGravity(
+          PROJECTILE.gravity,
+          this.playerUtilities,
+          this.turn.turnNumber,
+        ),
+        windAcceleration: windAcceleration(this.wind, weapon.affectedByWind),
+      };
+
+      g.fillStyle(COLORS.trajectory, 0.75);
+      for (let i = 0; i < WEAPON_FX.previewSteps; i += 1) {
+        stepProjectile(motion, WEAPON_FX.previewStep, modifiers);
+
+        if (motion.x < 0 || motion.x > GAME.width || motion.y > GAME.height) break;
+        if (this.terrain.isSolid(motion.x, motion.y)) {
+          g.fillCircle(motion.x, motion.y, 4);
+          break;
+        }
+        if (i % 2 === 1) {
+          g.fillCircle(motion.x, motion.y, 3);
+        }
+      }
     }
 
-    const start = this.getMuzzle('player', this.playerAngle);
-    const velocity = computeLaunchVelocity('player', this.playerAngle, this.playerPower);
-    const motion = this.previewMotion;
-    motion.x = start.x;
-    motion.y = start.y;
-    motion.vx = velocity.vx;
-    motion.vy = velocity.vy;
-    const modifiers = {
-      gravity: PROJECTILE.gravity,
-      windAcceleration: windAcceleration(this.wind, weapon.affectedByWind),
-    };
-
-    g.fillStyle(COLORS.trajectory, 0.75);
-    for (let i = 0; i < WEAPON_FX.previewSteps; i += 1) {
-      stepProjectile(motion, WEAPON_FX.previewStep, modifiers);
-
-      if (motion.x < 0 || motion.x > GAME.width || motion.y > GAME.height) break;
-      if (this.terrain.isSolid(motion.x, motion.y)) {
-        g.fillCircle(motion.x, motion.y, 4);
-        break;
-      }
-      if (i % 2 === 1) {
-        g.fillCircle(motion.x, motion.y, 3);
-      }
+    if (
+      this.isPlayerControl() &&
+      isUtilityActive(this.playerUtilities, 'laser_sight', this.turn.turnNumber)
+    ) {
+      this.drawLaserSight(g);
     }
   }
 
@@ -918,6 +1238,36 @@ export class GameScene extends Phaser.Scene {
           g.fillCircle(x, y, 2);
         }
       }
+    }
+  }
+
+  /**
+   * Лазерный прицел (утилита laser_sight): точные лучи разброса для хитскана,
+   * для остального оружия — прямая линия вдоль ствола до первой преграды
+   * (танк, бочка, ящик, рельеф, иначе — до края экрана).
+   */
+  private drawLaserSight(g: Phaser.GameObjects.Graphics): void {
+    const weapon = this.playerWeapon;
+    const muzzle = this.getMuzzle('player', this.playerAngle);
+    const baseAngle = Phaser.Math.RadToDeg(
+      this.getBarrelRotation('player', this.playerAngle),
+    );
+    const angles =
+      weapon.category === 'hitscan'
+        ? getSpreadAngles(baseAngle, weapon.projectilesCount, WEAPON_FX.shotgunSpreadDeg)
+        : [baseAngle];
+    const targetCenter = this.getTankCenter('enemy');
+    const maxDistance = Math.hypot(GAME.width, GAME.height);
+
+    g.lineStyle(CRATE_FX.laserWidth, COLORS.laserSight, CRATE_FX.laserAlpha);
+    for (const angleDeg of angles) {
+      const radians = Phaser.Math.DegToRad(angleDeg);
+      const dirX = Math.cos(radians);
+      const dirY = Math.sin(radians);
+      const hit = this.traceHitscanRay(muzzle.x, muzzle.y, dirX, dirY, targetCenter);
+      const endX = hit ? hit.x : muzzle.x + dirX * maxDistance;
+      const endY = hit ? hit.y : muzzle.y + dirY * maxDistance;
+      g.lineBetween(muzzle.x, muzzle.y, endX, endY);
     }
   }
 
@@ -1015,8 +1365,12 @@ export class GameScene extends Phaser.Scene {
 
     const steps = 4;
     const h = Math.min(dt, 0.04) / steps;
+    const gravity =
+      projectile.owner === 'player'
+        ? getEffectiveGravity(PROJECTILE.gravity, this.playerUtilities, this.turn.turnNumber)
+        : PROJECTILE.gravity;
     const modifiers = {
-      gravity: PROJECTILE.gravity,
+      gravity,
       windAcceleration: windAcceleration(this.wind, projectile.weapon.affectedByWind),
     };
     const hasFuse = projectile.weapon.fuseTime > 0;
@@ -1047,6 +1401,12 @@ export class GameScene extends Phaser.Scene {
       const barrel = this.findBarrelAt(projectile.x, projectile.y);
       if (barrel) {
         this.resolveBarrelProjectileHit(barrel, projectile);
+        return;
+      }
+
+      const crate = findCrateAt(this.crates, projectile.x, projectile.y);
+      if (crate) {
+        this.resolveCrateProjectileHit(crate, projectile);
         return;
       }
 
@@ -1115,6 +1475,7 @@ export class GameScene extends Phaser.Scene {
       direct: directHit,
     });
     this.triggerBarrelChain(x, y, weapon.blastRadius, owner);
+    this.triggerCrateChain(x, y, weapon.blastRadius, owner);
     this.updateHud();
     this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
     this.scheduleRetreatEnd();
@@ -1129,6 +1490,25 @@ export class GameScene extends Phaser.Scene {
     this.turn.beginRetreat();
 
     this.detonateBarrelAndChain(barrel, owner);
+    analytics.track('projectile_hit', {
+      weapon_id: weapon.id,
+      owner,
+      direct: false,
+    });
+    this.updateHud();
+    this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
+    this.scheduleRetreatEnd();
+  }
+
+  /** Прямое попадание снаряда в ящик: снаряд останавливается, ящик взрывается цепочкой. */
+  private resolveCrateProjectileHit(crate: CrateView, projectile: Projectile): void {
+    const owner = projectile.owner;
+    const weapon = projectile.weapon;
+    projectile.dot.destroy();
+    this.projectile = null;
+    this.turn.beginRetreat();
+
+    this.destroyCrate(crate, owner);
     analytics.track('projectile_hit', {
       weapon_id: weapon.id,
       owner,
@@ -1173,6 +1553,15 @@ export class GameScene extends Phaser.Scene {
         });
         continue;
       }
+      if (hit.crate) {
+        this.destroyCrate(hit.crate, owner);
+        analytics.track('projectile_hit', {
+          weapon_id: weapon.id,
+          owner,
+          direct: false,
+        });
+        continue;
+      }
 
       this.resolveBlast(weapon, hit.x, hit.y, owner, hit.direct, weapon.id);
       analytics.track('projectile_hit', {
@@ -1181,6 +1570,7 @@ export class GameScene extends Phaser.Scene {
         direct: hit.direct,
       });
       this.triggerBarrelChain(hit.x, hit.y, weapon.blastRadius, owner);
+      this.triggerCrateChain(hit.x, hit.y, weapon.blastRadius, owner);
     }
 
     this.syncTankGround();
@@ -1190,7 +1580,10 @@ export class GameScene extends Phaser.Scene {
     this.scheduleRetreatEnd();
   }
 
-  /** Ведёт луч до первого попадания в танк (direct), бочку или твёрдый рельеф; край экрана — мимо. */
+  /**
+   * Ведёт луч до первого попадания в танк (direct), бочку, ящик или твёрдый рельеф;
+   * край экрана — мимо.
+   */
   private traceHitscanRay(
     startX: number,
     startY: number,
@@ -1216,14 +1609,18 @@ export class GameScene extends Phaser.Scene {
         targetCenter.y,
       );
       if (hitDistance <= TANK.hitRadius) {
-        return { x, y, direct: true, barrel: null };
+        return { x, y, direct: true, barrel: null, crate: null };
       }
       const barrel = this.findBarrelAt(x, y);
       if (barrel) {
-        return { x, y, direct: false, barrel };
+        return { x, y, direct: false, barrel, crate: null };
+      }
+      const crate = findCrateAt(this.crates, x, y);
+      if (crate) {
+        return { x, y, direct: false, barrel: null, crate };
       }
       if (this.terrain.isSolid(x, y)) {
-        return { x, y, direct: false, barrel: null };
+        return { x, y, direct: false, barrel: null, crate: null };
       }
     }
     return null;
@@ -1283,7 +1680,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Единая обработка взрыва (оружие или бочка): вспышка, урон, кратер, привязка
+   * Единая обработка взрыва (оружие, бочка или ящик): вспышка, урон, кратер, привязка
    * к рельефу и отбрасывание живых танков в радиусе.
    */
   private resolveBlast(
@@ -1304,12 +1701,13 @@ export class GameScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  /** Вырезает кратер и привязывает стоящие на земле танки и живые бочки к новой поверхности. */
+  /** Вырезает кратер и привязывает танки, бочки и приземлённые ящики к новой поверхности. */
   private applyCrater(x: number, y: number, radius: number): void {
     const dirty = this.terrain.destroyAt(x, y, radius);
     this.terrainRenderer.redraw(dirty);
     this.syncTankGround();
     this.syncBarrels();
+    this.syncCrates();
   }
 
   /** Отбрасывание живых танков в радиусе взрыва; повторный взрыв в воздухе суммирует импульс. */
@@ -1360,6 +1758,17 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Любой взрыв задевает бочки, а затем ящики; цепочки не зацикливаются благодаря alive. */
+  private triggerHazardChains(
+    x: number,
+    y: number,
+    blastRadius: number,
+    owner: TurnSide,
+  ): void {
+    this.triggerBarrelChain(x, y, blastRadius, owner);
+    this.triggerCrateChain(x, y, blastRadius, owner);
+  }
+
   /** Цепная детонация живых бочек, задетых взрывом; каждая бочка взрывается ровно один раз. */
   private triggerBarrelChain(
     x: number,
@@ -1374,10 +1783,9 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Прямое попадание в бочку: сначала она сама, затем соседи в её радиусе. */
+  /** Прямое попадание в бочку: сначала она сама, затем соседи (бочки и ящики) в её радиусе. */
   private detonateBarrelAndChain(barrel: BarrelView, owner: TurnSide): void {
     this.detonateBarrel(barrel, owner);
-    this.triggerBarrelChain(barrel.x, barrel.y, BARREL.blastRadius, owner);
   }
 
   private detonateBarrel(barrel: BarrelView, owner: TurnSide): void {
@@ -1390,6 +1798,36 @@ export class GameScene extends Phaser.Scene {
       y: Math.round(barrel.y),
       owner,
     });
+    this.triggerHazardChains(barrel.x, barrel.y, BARREL.blastRadius, owner);
+  }
+
+  /** Цепной подрыв живых ящиков, задетых взрывом; каждый ящик взрывается ровно один раз. */
+  private triggerCrateChain(
+    x: number,
+    y: number,
+    blastRadius: number,
+    owner: TurnSide,
+  ): void {
+    const chain = collectCrateChain(this.crates, x, y, blastRadius, CRATE.blastRadius);
+    for (const crate of chain) {
+      if (!crate.alive) continue;
+      this.destroyCrate(crate, owner);
+    }
+  }
+
+  /** Взрыв ящика (попадание или цепочка): профиль CRATE, затем соседние бочки и ящики. */
+  private destroyCrate(crate: CrateView, owner: TurnSide): void {
+    if (!crate.alive) return;
+    crate.alive = false;
+    crate.root.destroy();
+    this.resolveBlast(CRATE, crate.x, crate.y, owner, false, 'crate');
+    analytics.track('crate_destroyed', {
+      kind: crate.kind,
+      x: Math.round(crate.x),
+      y: Math.round(crate.y),
+      owner,
+    });
+    this.triggerHazardChains(crate.x, crate.y, CRATE.blastRadius, owner);
   }
 
   /** Понятный статус на время RETREAT: игроку подсказка о движении, врагу — ожидание. */
@@ -1439,8 +1877,14 @@ export class GameScene extends Phaser.Scene {
         damage = computeSplashDamage(profile, distance);
       }
 
-      if (owner === 'enemy' && damage > 0) {
-        damage = Math.round(damage * this.enemyDamageMultiplier);
+      if (damage > 0) {
+        if (owner === 'player') {
+          damage = Math.round(
+            damage * getUtilityDamageMultiplier(this.playerUtilities, this.turn.turnNumber),
+          );
+        } else {
+          damage = Math.round(damage * this.enemyDamageMultiplier);
+        }
       }
       if (damage <= 0) continue;
 
@@ -1602,9 +2046,11 @@ export class GameScene extends Phaser.Scene {
       turn: this.turn.turnNumber,
       wind: this.wind,
     });
+    this.spawnCrateIfDue();
     this.turn.completeTurnStart();
     this.trajectoryGraphics.clear();
     this.resetMoveHeld();
+    this.updateUtilityHud();
 
     if (this.turn.activeSide === 'player') {
       this.playerFuel = MOVEMENT.maxFuel;
@@ -1644,11 +2090,15 @@ export class GameScene extends Phaser.Scene {
   /** Завершение паузы RETREAT: TURN_END → BATTLE_END или следующий TURN_START. */
   private finishTurn(): void {
     if (!this.turn.canTransition(TURN_STATE.TURN_END)) return;
+    const endedTurnNumber = this.turn.turnNumber;
     this.retreatInterrupted = false;
     this.turn.finishRetreat();
     const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
     const playerWon = this.enemyHp <= 0;
     this.turn.finishTurn(battleOver);
+    // Утилиты истекают в конце хода с номером expiresAfterTurn (до смены хода).
+    this.playerUtilities = expireUtilities(this.playerUtilities, endedTurnNumber);
+    this.updateUtilityHud();
 
     if (this.turn.state === TURN_STATE.BATTLE_END) {
       this.endBattle(playerWon);

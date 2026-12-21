@@ -36,6 +36,18 @@ export const COLORS = {
   projectile: 0xffd166,
   grenadeProjectile: 0x9be564,
   tracer: 0xfff4dc,
+  // Ящики, парашют, символы типов, лазерный прицел и лечение (срез 7).
+  crateBody: 0xe0a84a,
+  crateDark: 0x8a5a2b,
+  crateBand: 0xfff4dc,
+  crateCanopy: 0xff7a59,
+  crateCanopyLight: 0xffb199,
+  crateRope: 0x12303a,
+  crateMedkit: 0x2fbf71,
+  crateWeapon: 0xe2573e,
+  crateUtility: 0x4aa7e8,
+  crateSymbol: 0xfff4dc,
+  laserSight: 0xff4d6d,
   explosion: 0xffb703,
   damage: 0xfff4dc,
   fireButton: 0xffb703,
@@ -211,4 +223,64 @@ export const BARREL = {
   splashMinDamage: 10,
   craterRadius: 54,
   knockbackForce: 380,
+} as const;
+
+// Парашютные ящики и утилиты (ГДД §7, срез 7):
+// геометрия/падение под ветром, расписание спавна, типы, награды и профиль взрыва ящика.
+export const CRATE = {
+  radius: 16,
+  width: 28,
+  height: 28,
+  // Центр ящика стартует выше экрана и опускается вниз.
+  spawnY: -30,
+  fallSpeed: 70,
+  // Снос ветром: при ветре ±10 — ±45 px/s.
+  windDriftPerWind: 4.5,
+  minX: 70,
+  maxX: 890,
+  spawnMinX: 120,
+  spawnMaxX: 840,
+  pickupRadius: 36,
+  // Каждый ход игрока: ходы 1, 3, 5, ...; не больше maxActive живых ящиков.
+  firstSpawnTurn: 1,
+  spawnIntervalTurns: 2,
+  maxActive: 2,
+  kindWeights: { medkit: 1, weapon: 1, utility: 1 },
+  medkitHeal: 25,
+  // Пул наград оружейного ящика (расширяемый; новых оружий в срезе 7 нет).
+  weaponRewards: [{ weaponId: 'shotgun', ammo: 2 }],
+  utilityIds: ['damage_x2', 'laser_sight', 'low_gravity'],
+  utilities: {
+    damageX2Multiplier: 2,
+    lowGravityScale: 0.5,
+  },
+  // Профиль взрыва ящика (ExplosionProfile из core/weapons.ts).
+  blastRadius: 64,
+  damage: 25,
+  splashMaxDamage: 20,
+  splashMinDamage: 5,
+  craterRadius: 30,
+  knockbackForce: 200,
+} as const;
+
+// Визуальные параметры ящиков/утилит (используются только в GameScene).
+export const CRATE_FX = {
+  depth: 2,
+  canopyY: -50,
+  canopyWidth: 54,
+  canopyHeight: 20,
+  ropeWidth: 1.5,
+  ropeInset: 5,
+  laserWidth: 2,
+  laserAlpha: 0.85,
+  pickupTextOffsetY: 12,
+  pickupTextRise: 44,
+  pickupTextDurationMs: 900,
+} as const;
+
+// Цвета всплывающего текста подбора (CSS-строки для Phaser.Text).
+export const CRATE_TEXT_COLORS = {
+  medkit: '#7dffb0',
+  weapon: '#ffd166',
+  utility: '#a8e6ff',
 } as const;
