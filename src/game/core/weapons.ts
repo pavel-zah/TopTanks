@@ -4,6 +4,19 @@
 
 import type { WeaponConfig } from '../configs/types.ts';
 
+/**
+ * Минимальный профиль взрыва для расчёта урона: подходит и WeaponConfig,
+ * и профиль бочки из constants.ts (без фиктивных полей оружия).
+ */
+export interface ExplosionProfile {
+  damage: number;
+  blastRadius: number;
+  splashMaxDamage: number;
+  splashMinDamage: number;
+  craterRadius: number;
+  knockbackForce: number;
+}
+
 /** Начальный боезапас по id оружия из WeaponConfig.ammo (-1 — бесконечный). */
 export function createWeaponAmmo(
   weapons: readonly WeaponConfig[],
@@ -55,8 +68,8 @@ export function consumeWeaponAmmo(
   return next;
 }
 
-/** Прямое попадание: базовый урон оружия. */
-export function getDirectDamage(weapon: WeaponConfig): number {
+/** Прямое попадание: базовый урон оружия или бочки. */
+export function getDirectDamage(weapon: Pick<ExplosionProfile, 'damage'>): number {
   return weapon.damage;
 }
 
@@ -65,7 +78,10 @@ export function getDirectDamage(weapon: WeaponConfig): number {
  * линейно от splashMaxDamage (центр) до splashMinDamage (граница blastRadius),
  * округление Math.round; вне радиуса — 0.
  */
-export function computeSplashDamage(weapon: WeaponConfig, distance: number): number {
+export function computeSplashDamage(
+  weapon: Pick<ExplosionProfile, 'blastRadius' | 'splashMaxDamage' | 'splashMinDamage'>,
+  distance: number,
+): number {
   if (weapon.blastRadius <= 0) return 0;
   if (distance > weapon.blastRadius) return 0;
   const ratio = Math.max(0, distance) / weapon.blastRadius;

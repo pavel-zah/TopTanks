@@ -1,9 +1,9 @@
 # Архитектура TopTanks
 
 Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас** и **целевая
-структура ДЗ2** — часть её уже реализована срезами 1–5, остальное помечено как план.
+структура ДЗ2** — часть её уже реализована срезами 1–6, остальное помечено как план.
 
-Статус на срез 5 подготовки к ДЗ2:
+Статус на срез 6 подготовки к ДЗ2:
 - срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
   ботов, уровней) и `src/game/core/events.ts` (реестр событий аналитики);
 - срез 2: 1D-сетка высот заменена 2D-маской рельефа — `src/game/core/terrainMask.ts`
@@ -40,16 +40,26 @@
   `shot_fired`, `projectile_hit` (старые события и их параметры сохранены). ИИ по-прежнему
   стреляет базукой (`enemyWeapon`). Константы `AIM.minAngleHitscan`, `WEAPON_FX`, `WEAPON_HUD`,
   цвета `grenadeProjectile`/`tracer`;
+- срез 6: добавлена чистая логика урона/физики `src/game/core/damage.ts` (+ unit-тесты
+  `src/game/core/damage.test.mjs`): `computeKnockbackVelocity`, `computeFallDamage`,
+  `isRingOut`, `findBarrelsInBlast`, `collectBarrelChain`; в `constants.ts` — `KNOCKBACK`,
+  `FALL_DAMAGE`, `BARREL` и цвета бочек; `core/weapons.ts` — `ExplosionProfile` и
+  структурные типы урона (подходит и оружие, и бочка). В `GameScene.ts`: взрывные бочки на
+  рельефе с цепной детонацией, прямое попадание снаряда/луча в бочку, отбрасывание танков
+  (`knockbackForce` оружий и бочек), гравитация/полёт/приземление танков, урон от падения,
+  ring-out в кислоте и досрочное завершение `RETREAT` при падении активного юнита; общий
+  `resolveBlast` для профиля взрыва; фактические позиции танков (`root`) в прицеле, дуле,
+  центрах попадания, ИИ и `applyDamage`; `syncTankGround` не сбрасывает `airborne`-танки;
+  события `barrel_exploded`, `unit_knocked`, `fall_damage`, `ring_out`;
 - `AnalyticsService` использует типы событий из `core/events.ts`; сцена шлёт `turn_start`,
-  `weapon_selected`, `shot_fired`, `projectile_hit` и прежние 6 событий ДЗ1;
-- боевой цикл ДЗ1 (баллистика, урон, ИИ, ходы, рестарт) сохранён; кислота пока только
-  данные/запрос/отрисовка, без урона и ring-out; `knockbackForce` из конфигов пока не
-  используется;
-- остальные конфиги (`bots.ts`, `levels.ts`, `index.ts`) и будущие модули (`damage.ts`,
-  `bot.ts`), опасности, отбрасывание/fall damage, движение и выбор оружия ИИ, фаза 2 —
-  следующие срезы.
+  `weapon_selected`, `shot_fired`, `projectile_hit`, `barrel_exploded`, `unit_knocked`,
+  `fall_damage`, `ring_out` и прежние 6 событий ДЗ1;
+- боевой цикл ДЗ1 (баллистика, урон, ИИ, ходы, рестарт) сохранён; кислота внизу карты —
+  мгновенный ring-out при падении в неё (подъём кислоты/Sudden Death — следующие срезы);
+- остальные конфиги (`bots.ts`, `levels.ts`, `index.ts`) и будущие модули (`bot.ts`), мины,
+  ящики, огонь от бочек, движение и выбор оружия ИИ, фаза 2 — следующие срезы.
 
-## 1. Как есть сейчас (ДЗ1 + срезы 1–5)
+## 1. Как есть сейчас (ДЗ1 + срезы 1–6)
 
 ### 1.1. Схема
 
@@ -58,13 +68,15 @@ flowchart TD
     Main["main.ts"] --> Platform["createPlatformAdapter()<br/>PlatformAdapter.ts<br/>MockPlatformAdapter (localStorage)"]
     Main --> Config["createGame('game')<br/>config.ts → Phaser.Game"]
     Config --> Scene["GameScene.ts<br/>Phaser.Scene"]
-    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, WEAPON_FX, WEAPON_HUD, WIND, MOVEMENT, AI, TURN"]
+    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, WEAPON_FX, WEAPON_HUD, WIND, MOVEMENT, AI, TURN, KNOCKBACK, FALL_DAMAGE, BARREL"]
     Scene --> Mask["core/terrainMask.ts<br/>TerrainMask: 2D-маска 240×160<br/>Uint8Array ≈ 38 KB"]
     Scene --> Turn["core/turnState.ts (срез 3)<br/>TurnStateMachine:<br/>TURN_START → PLAYER_CONTROL → PROJECTILE_SIM<br/>→ RETREAT → TURN_END / BATTLE_END"]
     Scene --> Ballistics["core/ballistics.ts (срез 4)<br/>stepProjectile, computeLaunchVelocity,<br/>windAcceleration, generateWind, reflectVelocity"]
-    Scene --> WeaponsCore["core/weapons.ts (срез 5)<br/>createWeaponAmmo, getOwnTurnNumber,<br/>canUseWeapon, consumeWeaponAmmo,<br/>computeSplashDamage, getSpreadAngles"]
+    Scene --> WeaponsCore["core/weapons.ts (срез 5)<br/>createWeaponAmmo, getOwnTurnNumber,<br/>canUseWeapon, consumeWeaponAmmo,<br/>computeSplashDamage, getSpreadAngles, ExplosionProfile"]
+    Scene --> Damage["core/damage.ts (срез 6)<br/>computeKnockbackVelocity, computeFallDamage,<br/>isRingOut, findBarrelsInBlast, collectBarrelChain"]
     Scene --> Weapons["configs/weapons.ts (срез 5)<br/>WEAPONS (3 оружия), getWeaponConfig"]
     WeaponsCore --> Weapons
+    Damage --> Constants
     Scene --> Renderer["view/TerrainRenderer.ts<br/>CanvasTexture 960×640<br/>dirty-redraw"]
     Renderer --> Mask
     Scene --> Analytics["services/AnalyticsService.ts<br/>analytics.track()"]
@@ -91,7 +103,9 @@ flowchart TD
 **Сцена (`src/game/GameScene.ts`) — вся логика боя в одном классе**
 - Состояние хода хранится в `TurnStateMachine` (`core/turnState.ts`), локального
   `BattleState` больше нет. Поля сцены: рельеф, `Graphics`-слои, два `TankView`
-  (динамические `x` и `root` на поверхности), HP/углы/сила, точность и множитель урона ИИ,
+  (динамические `x`, `root` на земле или в воздухе и с среза 6 — `vx`, `vy`, `airborne`,
+  `fallPeakY`), массив бочек `barrels` (`BarrelView`: `x`, `y`, `radius`, `alive`, `root`),
+  флаг `retreatInterrupted`, HP/углы/сила, точность и множитель урона ИИ,
   раздельные оружия сторон (`playerWeapon` — выбор игрока, `enemyWeapon` — всегда базука),
   боезапас игрока `playerAmmo` (`createWeaponAmmo(WEAPONS)`), ветер (`wind`, `previousWind`),
   топливо игрока (`playerFuel`), флаги зажатия кнопок движения, переиспользуемый объект
@@ -100,9 +114,11 @@ flowchart TD
   (`Projectile` хранит `weapon` и `fuseRemaining`).
 - `create()`: `resetState()` (создаёт `new TurnStateMachine('player')`, находит конфиг
   `bazooka` для `playerWeapon`/`enemyWeapon`, создаёт `playerAmmo = createWeaponAmmo(WEAPONS)`,
-  сбрасывает HP/углы/ветер/топливо/флаги движения) → фон →
-  `new TerrainMask()` + `new TerrainRenderer()` → танки на стартовых
-  `TANK.playerX`/`TANK.enemyX` → HUD (включая карточки оружия) → слой результата →
+  сбрасывает HP/углы/ветер/топливо/флаги движения/`barrels`/`retreatInterrupted`) → фон →
+  `new TerrainMask()` + `new TerrainRenderer()` → `createBarrels()` (3 бочки из
+  `BARREL.positions` на `terrain.surfaceYAt(x) - BARREL.height / 2`, процедурный `Graphics` в
+  `Container` depth 2) → танки на стартовых `TANK.playerX`/`TANK.enemyX` (`root` на
+  поверхности, `airborne: false`) → HUD (включая карточки оружия) → слой результата →
   `bindInput()` → `updateHud()`/`updateWindHud()`/`updateFuelHud()`/`updateWeaponHud()` →
   `analytics.track('battle_start')` → `beginTurn()` → подписка на `SHUTDOWN` (там снимаются
   слушатели ввода/`pointerup`/`pointerupoutside`/`BLUR` и освобождается текстура рельефа).
@@ -120,6 +136,12 @@ flowchart TD
   игрока и ветер), выставление угла/силы, `updateTurretAngles()`, затем через `AI.shotDelayMs`
   (с той же проверкой) `launchShot('enemy')`.
 - `update(time, delta)`: `dt = min(delta / 1000, 0.05)`.
+  - в любом состоянии, кроме `BATTLE_END`, сначала `updateAirborneTanks(dt)` (гравитация
+    `KNOCKBACK.gravity`, `x += vx*dt`, `y += vy*dt`, поиск пика `fallPeakY`, ring-out при
+    `isRingOut(y, acidTopY)`, приземление на `terrain.surfaceYAt(x)` в пределах карты X или
+    падение в кислоту за её пределами, `computeFallDamage`, `fall_damage`) и
+    `checkRetreatInterrupt()` (если в `RETREAT` активный танк получил урон от падения/ring-out
+    или бой окончен, и все танки уже на земле — досрочный `finishTurn()`);
   - `PLAYER_CONTROL` + `activeSide === 'player'`: ввод оружия (`handleWeaponInput` — `1`/`2`/`3`),
     ввод прицела (`handleAimInput`), движение (`handleMovement`), поворот ствола, текст
     угла/силы, предпросмотр траектории выбранного оружия (`drawTrajectory` — для базуки/гранаты
@@ -132,9 +154,9 @@ flowchart TD
     `windAcceleration(wind, projectile.weapon.affectedByWind)`, проверка попадания в динамическую
     позицию танка, выхода за экран, истечения `fuseRemaining` и входа в твёрдую ячейку рельефа
     через `terrain.isSolid(x, y)`);
-  - `RETREAT`: если `activeSide === 'player'` и бой не окончен (`playerHp > 0 && enemyHp > 0`) —
-    доступно только движение (`handleMovement`), прицел/выстрел/выбор оружия отключены,
-    траектория очищена;
+  - `RETREAT`: если `activeSide === 'player'`, бой не окончен и танк не в воздухе — доступно
+    только движение (`handleMovement`), прицел/выстрел/выбор оружия отключены, траектория
+    очищена;
   - `TURN_START` / `TURN_END`: ввода и симуляции нет, только запланированные переходы;
   - `BATTLE_END`: `R` → `restartBattle()`.
 - Ввод:
@@ -152,7 +174,7 @@ flowchart TD
     `background.input.enabled = false`) и кнопка «ЗАНОВО».
 - Движение и топливо:
   - `canPlayerMove()` — только `PLAYER_CONTROL` или `RETREAT`, `activeSide === 'player'`,
-    `playerHp > 0 && enemyHp > 0`;
+    `playerHp > 0 && enemyHp > 0` и танк не `airborne` (в воздухе движение запрещено);
   - `handleMovement(dt)`: горизонтальная скорость `MOVEMENT.speed`, расход
     `MOVEMENT.fuelPerPixel` за пиксель пути (топливо `MOVEMENT.maxFuel` ≈ 150 px за ход),
     clamp по `MOVEMENT.minX`/`MOVEMENT.maxX`, привязка `root.y` к `terrain.surfaceYAt(x)` через
@@ -194,11 +216,13 @@ flowchart TD
     первого попадания: круг танка-цели `TANK.hitRadius` (`direct: true`) → твёрдый рельеф
     (`direct: false`) → выход за экран (`null`); для каждого попадания рисуется трассер
     (`drawTracer`, `Graphics` + tween альфы с `onComplete → destroy`), `spawnExplosion`,
-    `applyDamage`, `projectile_hit` (`{ weapon_id, owner, direct }`), кратер
-    `terrain.destroyAt(hit.x, hit.y, weapon.craterRadius)` → `terrainRenderer.redraw(dirty)`;
-    после всех лучей — `syncTankGround()`, `updateHud()`, ровно один `turn.beginRetreat()`,
-    статус `ВЗРЫВ!`/`Промах!` через `getRetreatStatus` и `scheduleRetreatEnd()`; урон и кратеры
-    применяются последовательно, центры танков фиксируются на момент выстрела;
+    `resolveBlast` (взрыв, урон, отбрасывание, кратер), `projectile_hit`
+    (`{ weapon_id, owner, direct }`), `triggerBarrelChain`; при попадании луча в живую бочку
+    (`findBarrelAt` в `traceHitscanRay`) — `detonateBarrelAndChain` и `projectile_hit` с
+    `direct: false`; после всех лучей — `syncTankGround()`, `updateHud()`, ровно один
+    `turn.beginRetreat()`, статус `ВЗРЫВ!`/`Промах!` через `getRetreatStatus` и
+    `scheduleRetreatEnd()`; центр цели-танка перед каждым лучом берётся фактический
+    (`getTankCenter`);
   - иначе создаётся `Projectile` с `weapon` и `fuseRemaining = weapon.fuseTime` (цвет круга:
     `COLORS.grenadeProjectile` для `ricochet_timer`, иначе `COLORS.projectile`);
   - `updateProjectile`: при `fuseTime > 0` `fuseRemaining` уменьшается на шаг `h` в каждом
@@ -209,21 +233,51 @@ flowchart TD
     `reflectVelocity(vx, vy, WEAPON_FX.grenadeRestitution)` (0.55), таймер продолжает идти;
     иначе (базука, `bounces: false`) — взрыв при контакте как раньше;
   - `resolveExplosion(x, y, directHit)`: берёт `weapon` из снаряда, `turn.beginRetreat()`,
-    `spawnExplosion()` (тряска камеры, вспышка, 10 частиц), `applyDamage(weapon, ...)` (прямое —
-    `getDirectDamage(weapon)` = `weapon.damage`, сплэш — `computeSplashDamage(weapon, distance)`
-    линейно от `splashMaxDamage` к `splashMinDamage` в пределах `weapon.blastRadius`, вне
-    радиуса 0, `Math.round`; для базуки 45 / 32→8 в радиусе 72), `projectile_hit`
-    (`{ weapon_id, owner, direct }`), `terrain.destroyAt(x, y, weapon.craterRadius)` (для базуки
-    64) → `terrainRenderer.redraw(dirty)`, `syncTankGround()`, `updateHud()`;
+    вызывает общий `resolveBlast(weapon, x, y, owner, directHit, weapon.id)`, отправляет
+    `projectile_hit` (`{ weapon_id, owner, direct }`) и `triggerBarrelChain(x, y,
+    weapon.blastRadius, owner)`; для прямого попадания снаряда в бочку
+    (`updateProjectile` → `findBarrelAt`) — `resolveBarrelProjectileHit`: снаряд уничтожается,
+    ровно один `beginRetreat()`, `detonateBarrelAndChain`, `projectile_hit` с `direct: false`,
+    статус/`scheduleRetreatEnd()`; урон оружия поверх взрыва бочки не начисляется;
+  - `resolveBlast(profile, x, y, owner, directHit, source)` — единая обработка взрыва для
+    оружия и бочки: `spawnExplosion`; `applyDamage(profile, ...)` (прямое —
+    `getDirectDamage(profile)` = `profile.damage`, сплэш — `computeSplashDamage(profile,
+    distance)` линейно от `splashMaxDamage` к `splashMinDamage` в пределах `blastRadius`, вне
+    радиуса 0, `Math.round`; для базуки 45 / 32→8 в радиусе 72); `applyKnockback(profile, x, y,
+    source)` (пока танк ещё на старой высоте, до кратера: помечает `airborne`, инициализирует
+    `fallPeakY = root.y` или суммирует импульс, шлёт `unit_knocked`); `applyCrater(x, y,
+    profile.craterRadius)` (`terrain.destroyAt` → `redraw(dirty)`, `syncTankGround()` только для
+    не-`airborne`, `syncBarrels()` — живые бочки на новую поверхность); `updateHud()`;
+    `syncTankGround()` не сбрасывает только что подброшенные танки на землю;
+  - бочки: `createBarrels`/`createBarrelView` (3 процедурные красно-жёлтые бочки depth 2),
+    `findBarrelAt` (круг `barrel.radius`), `triggerBarrelChain` (чистая
+    `collectBarrelChain(barrels, x, y, blastRadius, BARREL.blastRadius)` — обход без повторов и
+    циклов), `detonateBarrelAndChain`/`detonateBarrel` (помечает `alive=false`, уничтожает
+    визуал, `resolveBlast(BARREL, ...)`, событие `barrel_exploded` `{ x, y, owner }`); взрыв
+    оружия/бочки с радиусом `blastRadius` задевает живые бочки, чей круг входит в
+    `blastRadius + barrel.radius`; каждая бочка взрывается ровно один раз;
+  - отбрасывание и падение: `computeKnockbackVelocity` (линейное затухание, X — от эпицентра,
+    вертикальный подброс, лимит `KNOCKBACK.maxSpeed`), `applyKnockback` (сумма импульсов в
+    воздухе, clamp по `maxSpeed`, событие `unit_knocked` `{ side, source, force, vx, vy }`),
+    `updateAirborneTanks`/`updateAirborneTank` (гравитация `KNOCKBACK.gravity`, интеграция,
+    `fallPeakY`, `isRingOut(y, acidTopY)`, приземление на `surfaceYAt(x)` в пределах карты X,
+    падение в кислоту за краями), `handleFallLanding` (`computeFallDamage`, урон HP,
+    всплывающий текст, `fall_damage` `{ side, damage, fallDistance }`), `handleRingOut`
+    (HP = 0, скрытие танка, `spawnAcidSplash`, `ring_out` `{ side }`), флаг
+    `retreatInterrupted` и `checkRetreatInterrupt` (досрочный `finishTurn()` в `RETREAT`, когда
+    все танки приземлились); `finishTurn` защищён проверкой перехода в `TURN_END`;
   - `resolveMiss()` и `resolveExplosion()`/`resolveHitscan()` переводят автомат в `RETREAT`
     (`turn.beginRetreat()`), ставят понятный статус (`Промах!`/`ВЗРЫВ!` + «ОТСТУПЛЕНИЕ — можно
     двигаться» для игрока или «Ход противника…» для врага) и планируют завершение через
     `scheduleRetreatEnd()`: при `battleOver` (`playerHp <= 0 || enemyHp <= 0`) —
-    `TURN.battleEndDelayMs` (650 мс), иначе `TURN.retreatMs` (3000 мс); перед вызовом
-    `finishTurn()` таймер проверяет, что это тот же бой и состояние всё ещё `RETREAT`;
+    `TURN.battleEndDelayMs` (650 мс), иначе `TURN.retreatMs` (3000 мс); таймер запоминает
+    `turn`, сторону и номер хода и вызывает `finishTurn()` только если `isSameTurn(...,
+    RETREAT, ...)` ещё актуален (досрочно завершённый retreat или рестарт его игнорируют);
   - `applyDamage()` уменьшает HP, отправляет `hit_tank` (`{ target, damage, owner }`) и
-    сохраняет `enemyDamageMultiplier` для урона врага; центры танков — динамические
-    (`getTankCenters()`).
+    сохраняет `enemyDamageMultiplier` для урона врага; центры танков — фактические
+    (`getTankCenters()` по `root.y - TANK.hitOffsetY`); `handlePointerAim`, `getMuzzle`,
+    `getTankCenter`, `findEnemyShot`/`simulateEnemyShot` и `updateProjectile` тоже используют
+    `root` танка, поэтому попадания по подброшенному/падающему танку работают.
 - Ход (`finishTurn()`): из `RETREAT` вызывает `turn.finishRetreat()` (`TURN_END`), затем
   `turn.finishTurn(battleOver)`:
   - при `playerHp <= 0 || enemyHp <= 0` → `BATTLE_END` → `endBattle(playerWon)`;
@@ -242,11 +296,43 @@ flowchart TD
   при изменении топлива/начале хода); кнопки движения `◀`/`▶` слева от «ОГОНЬ!»; карточки
   оружия справа от «ОГОНЬ!» (обновление только при выборе/выстреле/начале хода/`create()`);
   нижняя подсказка по управлению. В простое `update()` HUD не перерисовывается.
-- Ограничения текущего кода: рельеф — 2D-маска (грунт/камень/кислота), но кислота пока не
-  наносит урон (ring-out не реализован); `knockbackForce` из конфигов не используется
-  (отбрасывание — срез 6); ИИ стреляет только базукой и не двигается; нет ботов-профилей,
-  fall damage, опасностей, Sudden Death, таймера хода; тайминги фаз хода — в `TURN`
-  (`constants.ts`), а сами переходы — в `TurnStateMachine`.
+- Ограничения текущего кода: кислота внизу карты убивает при падении (ring-out), но урона от
+  нахождения/подъёма кислоты и Sudden Death пока нет; ИИ стреляет только базукой и не
+  двигается; нет ботов-профилей, мин, ящиков, огня от бочек, таймера хода; тайминги фаз
+  хода — в `TURN` (`constants.ts`), а сами переходы — в `TurnStateMachine`.
+
+**Урон и физика (`src/game/core/damage.ts` + `damage.test.mjs`, срез 6)**
+
+Чистая детерминированная логика без Phaser/DOM/таймеров/случайности (импортирует
+`constants.ts` с `.ts` для Node 24):
+- `KnockbackVelocity { vx, vy }`, `BarrelTarget { x, y, radius, alive }`;
+- `computeKnockbackVelocity(explosionX, explosionY, targetX, targetY, knockbackForce,
+  blastRadius)` — при `knockbackForce <= 0`, `blastRadius <= 0`, нечисловых координатах или
+  расстоянии > `blastRadius` возвращает `{ vx: 0, vy: 0 }`; линейное затухание
+  `falloff = 1 - distance / blastRadius`; скорость
+  `Math.min(knockbackForce * KNOCKBACK.velocityScale * falloff, KNOCKBACK.maxSpeed)`; по X
+  направление от эпицентра (при нулевом расстоянии — строго вверх), `vy = dirY * speed -
+  KNOCKBACK.liftScale * speed` (подброс вверх); итоговый модуль ограничен
+  `KNOCKBACK.maxSpeed` (520); нормализует `-0` к `0`;
+- `computeFallDamage(fallDistance)` — целое HP ≥ 0: при `fallDistance <= FALL_DAMAGE.minDistance`
+  (90 px, включительно), 0/отрицательных/NaN → 0; выше —
+  `clamp(Math.round(fallDistance * FALL_DAMAGE.damagePerPixel), minDamage, maxDamage)` (0.15
+  HP/px, 5…40 HP);
+- `isRingOut(y, acidTopY)` — `y >= acidTopY` (мгновенная гибель в кислоте);
+- `findBarrelsInBlast(barrels, x, y, blastRadius)` — живые бочки с расстоянием
+  `<= blastRadius + barrel.radius` (при `blastRadius <= 0` — пусто);
+- `collectBarrelChain(barrels, x, y, blastRadius, chainBlastRadius)` — порядок цепной
+  детонации обходом в ширину: каждая бочка ровно один раз (Set посещённых, без зацикливания),
+  мёртвые пропускаются, входные объекты не мутируются;
+- unit-тесты `damage.test.mjs` (`node --test`): нулевой импульс (force/radius/вне радиуса/NaN),
+  направления и симметрия X, подброс вверх (в т.ч. строго вверх в эпицентре и сильнее выше
+  эпицентра), линейное затухание и граница радиуса, масштаб по `knockbackForce` оружий
+  (базука 320 > граната 260 > дробовик 80), лимит `maxSpeed`, детерминированность; урон от
+  падения (0/отрицательные/NaN/порог, линейность, монотонность, целочисленность, `maxDamage`);
+  ring-out (границы и реальные `TERRAIN.acidTopY`/`GAME.height`); поиск и цепочка бочек
+  (радиус, живые/мёртвые, цикл без повторов, BFS-порядок, профиль `BARREL` и пара 330/390).
+  `npm run test` запускает пять наборов: `terrainMask`, `turnState`, `ballistics`, `weapons`,
+  `damage` (54 теста).
 
 **Оружие (`src/game/core/weapons.ts` + `weapons.test.mjs`, срез 5)**
 
@@ -262,10 +348,14 @@ flowchart TD
   (`ammo === -1` или остаток > 0; отсутствие id в карте = 0);
 - `consumeWeaponAmmo(weapon, ammoByWeapon)` — списывает 1 заряд за атаку (мутирует карту,
   возвращает остаток): конечный запас уменьшается на 1, не ниже 0; `-1` не меняется;
-- `getDirectDamage(weapon)` — `weapon.damage`;
-- `computeSplashDamage(weapon, distance)` — линейно от `splashMaxDamage` (центр) до
+- `ExplosionProfile` — общий профиль взрыва (`damage`, `blastRadius`, `splashMaxDamage`,
+  `splashMinDamage`, `craterRadius`, `knockbackForce`); ему структурно соответствуют и
+  `WeaponConfig`, и `BARREL` из `constants.ts`;
+- `getDirectDamage(profile)` — `profile.damage` (`Pick<ExplosionProfile, 'damage'>`);
+- `computeSplashDamage(profile, distance)` — линейно от `splashMaxDamage` (центр) до
   `splashMinDamage` (граница `blastRadius`) с `Math.round`; вне радиуса или при
-  `blastRadius <= 0` — 0;
+  `blastRadius <= 0` — 0 (принимает `Pick<ExplosionProfile, 'blastRadius' |
+  'splashMaxDamage' | 'splashMinDamage'>`);
 - `getSpreadAngles(baseAngle, count, spreadDeg)` — `count` углов, равномерно распределённых по
   `spreadDeg` симметрично вокруг `baseAngle` (`count <= 1` → `[baseAngle]`);
 - `WeaponConfig` (data-driven, `configs/types.ts`) дополнен полями `splashMaxDamage`,
@@ -279,13 +369,14 @@ flowchart TD
   - `grenade` (`ricochet_timer`): `affectedByWind: false`, `bounces: true`, `fuseTime: 3`,
     `blastRadius: 64`, `damage: 38`, `splashMaxDamage: 28`, `splashMinDamage: 8`,
     `craterRadius: 56`, `projectilesCount: 1`, `turnDelay: 0`, `ammo: -1`;
-  - `knockbackForce` хранится в конфигах, но в бою пока не применяется (срез 6);
+  - `knockbackForce` (базука 320, граната 260, дробовик 80) применяется в бою через
+    `computeKnockbackVelocity`/`applyKnockback` (срез 6);
 - unit-тесты `weapons.test.mjs` (`node --test`): `getOwnTurnNumber`, `createWeaponAmmo`,
   `consumeWeaponAmmo` (2→1→0→0, бесконечный −1, списание за атаку), `isWeaponUnlocked`/
   `canUseWeapon` (turnDelay 0/2, нулевой/бесконечный запас, комбинации), урон базуки 45/32→8/72
   и монотонность, урон гранаты/дробовика из конфига, контракт полей `WEAPONS`/`getWeaponConfig`,
-  `getSpreadAngles`. `npm run test` запускает четыре набора: `terrainMask`, `turnState`,
-  `ballistics`, `weapons`.
+  `getSpreadAngles`. `npm run test` запускает пять наборов: `terrainMask`, `turnState`,
+  `ballistics`, `weapons`, `damage`.
 
 **Рельеф (`src/game/core/terrainMask.ts` + `src/game/view/TerrainRenderer.ts`)**
 
@@ -304,7 +395,9 @@ flowchart TD
   пустая колонка → `height`), `destroyAt(centerX, centerY, radius)` — вырезает круг из
   `GROUND` в `EMPTY`, `ROCK` не трогает, возвращает плотный `DirtyCells`
   (`minCol/minRow/maxCol/maxRow` включительно) или `null`, если изменений нет;
-- кислота в этом срезе только хранится/запрашивается/рисуется; урона и ring-out пока нет.
+- кислота хранится/запрашивается/рисуется в `TerrainMask`/`TerrainRenderer`; мгновенный
+  ring-out при падении в неё реализован в сцене через `isRingOut` (`core/damage.ts`, срез 6).
+  Подъём кислоты и урон вне падения (Sudden Death) — следующие срезы.
 
 `TerrainRenderer` — Phaser только здесь:
 - один раз рисует маску в `CanvasTexture` 960×640 (`textures.createCanvas`), кладёт `Image` с
@@ -362,23 +455,29 @@ flowchart TD
   при переданном `random`, без циклов и лишних вызовов `random()`;
 - unit-тесты `ballistics.test.mjs` (`node --test`): ветер, запуск, шаг/парабола/отклонение
   ветром (±10 → ~40–80 px за типичный полёт), рикошет, генерация ветра (диапазон,
-  анти-повтор, край карты, детерминированность). `npm run test` запускает четыре набора:
-  `terrainMask.test.mjs`, `turnState.test.mjs`, `ballistics.test.mjs`, `weapons.test.mjs`.
+  анти-повтор, край карты, детерминированность). `npm run test` запускает пять наборов:
+  `terrainMask.test.mjs`, `turnState.test.mjs`, `ballistics.test.mjs`, `weapons.test.mjs`,
+  `damage.test.mjs`.
 
 **Константы (`src/game/constants.ts`)**
-- `GAME`, `COLORS` (включая цвета грунта, камня, кислоты, а с среза 5 — `grenadeProjectile` и
-  `tracer`), `TERRAIN` (2D-сетка, форма карты, `rockTopY`/`acidTopY`, `craterRadius` — остаётся
-  для тестов маски, сцена использует `weapon.craterRadius`), `TERRAIN_RENDER` (ключ текстуры,
-  depth, толщины кромок/ватерлинии), `TANK` (стартовые `playerX`/`enemyX`, `maxHp` и т.д.),
-  `AIM` (`minAngle: 5`, `minAngleHitscan: -15`, `maxAngle: 85`, сила/скорости), `PROJECTILE`
-  (`gravity: 520`, `minSpeed: 360`, `maxSpeed: 760`, `radius: 6`; дублирующие урон/радиус
-  удалены — они теперь в `WeaponConfig`), `WEAPON_FX` (`grenadeRestitution: 0.55`,
-  `shotgunSpreadDeg: 3`, `hitscanStep: 2`, `tracerWidth: 2`, `tracerDurationMs: 140`,
-  `previewStep: 0.065`, `previewSteps: 30`, `hitscanPreviewDotEvery: 10`), `WEAPON_HUD`
-  (раскладка карточек оружия: 112×54, gap 8, rightMargin 20, centerY 583), `WIND` (`min: -10`,
-  `max: 10`, `accelPerUnit: 4`, `edgeMargin: 140`, `edgeCenterBiasChance: 0.65`), `MOVEMENT`
+- `GAME`, `COLORS` (включая цвета грунта, камня, кислоты, с среза 5 — `grenadeProjectile` и
+  `tracer`, с среза 6 — `barrel`, `barrelDark`, `barrelBand`), `TERRAIN` (2D-сетка, форма
+  карты, `rockTopY`/`acidTopY`, `craterRadius` — остаётся для тестов маски, сцена использует
+  `weapon.craterRadius`), `TERRAIN_RENDER` (ключ текстуры, depth, толщины кромок/ватерлинии),
+  `TANK` (стартовые `playerX`/`enemyX`, `maxHp` и т.д.), `AIM` (`minAngle: 5`,
+  `minAngleHitscan: -15`, `maxAngle: 85`, сила/скорости), `PROJECTILE` (`gravity: 520`,
+  `minSpeed: 360`, `maxSpeed: 760`, `radius: 6`; дублирующие урон/радиус удалены — они теперь в
+  `WeaponConfig`), `WEAPON_FX` (`grenadeRestitution: 0.55`, `shotgunSpreadDeg: 3`,
+  `hitscanStep: 2`, `tracerWidth: 2`, `tracerDurationMs: 140`, `previewStep: 0.065`,
+  `previewSteps: 30`, `hitscanPreviewDotEvery: 10`), `WEAPON_HUD` (раскладка карточек оружия:
+  112×54, gap 8, rightMargin 20, centerY 583), `WIND` (`min: -10`, `max: 10`,
+  `accelPerUnit: 4`, `edgeMargin: 140`, `edgeCenterBiasChance: 0.65`), `MOVEMENT`
   (`maxFuel: 150`, `speed: 110`, `fuelPerPixel: 1`, `minX: 36`, `maxX: 924`), `AI`, `TURN`
-  (`retreatMs: 3000`, `battleEndDelayMs: 650`).
+  (`retreatMs: 3000`, `battleEndDelayMs: 650`), `KNOCKBACK` (`gravity: 1000`,
+  `velocityScale: 0.9`, `liftScale: 0.5`, `maxSpeed: 520`), `FALL_DAMAGE` (`minDistance: 90`,
+  `damagePerPixel: 0.15`, `minDamage: 5`, `maxDamage: 40`), `BARREL` (`radius: 15`,
+  `width: 24`, `height: 32`, `positions: x=330/390/690`, `blastRadius: 100`, `damage: 55`,
+  `splashMaxDamage: 40`, `splashMinDamage: 10`, `craterRadius: 54`, `knockbackForce: 380`).
 
 **Аналитика (`src/game/services/AnalyticsService.ts`)**
 - `analytics.track(event, params)` — в DEV пишет `console.debug`, при `METRICA_COUNTER_ID > 0`
@@ -392,8 +491,12 @@ flowchart TD
   - `shot_fired` (`{ weapon_id, turn, affectedByWind, owner }`) — на каждый выстрел
     (игрока и ИИ), старые `shot_player`/`shot_enemy` (`{ angle, power }`) сохранены;
   - `projectile_hit` (`{ weapon_id, owner, direct }`) — на каждый взрыв снаряда и на каждое
-    попадание луча хитскана; `hit_tank` (`{ target, damage, owner }`) сохранён.
-  Новых имён событий нет.
+    попадание луча хитскана (включая попадание в бочку с `direct: false`); `hit_tank`
+    (`{ target, damage, owner }`) сохранён;
+  - срез 6: `barrel_exploded` (`{ x, y, owner }`), `unit_knocked`
+    (`{ side, source, force, vx, vy }`), `fall_damage` (`{ side, damage, fallDistance }`),
+    `ring_out` (`{ side }`).
+  Новых имён событий нет — используются уже зарегистрированные в `core/events.ts`.
 
 **Платформа (`src/game/platform/PlatformAdapter.ts`)**
 - интерфейс `PlatformAdapter` (`name`, `init`, `load`, `save`) и `MockPlatformAdapter` на
@@ -408,7 +511,7 @@ flowchart TD
   импортируются;
 - `src/game/core/events.ts` — `ANALYTICS_EVENTS`, `AnalyticsEvent`, `AnalyticsParams`.
 
-## 2. Целевая структура (план ДЗ2; часть реализована срезами 1–5)
+## 2. Целевая структура (план ДЗ2; часть реализована срезами 1–6)
 
 ### 2.1. Структура файлов
 
@@ -430,7 +533,8 @@ src/game/
     turnState.test.mjs    # [срез 3] unit-тесты автомата хода (node --test)
     weapons.ts            # [срез 5] боезапас, Turn Delay, прямой/сплэш-урон, разброс лучей
     weapons.test.mjs      # [срез 5] unit-тесты оружия (node --test)
-    damage.ts             # [план, срез 6+] отбрасывание, fall damage, ring-out (базовый урон уже в weapons.ts)
+    damage.ts             # [срез 6] отбрасывание, fall damage, ring-out, поиск/цепочка бочек
+    damage.test.mjs       # [срез 6] unit-тесты урона/физики (node --test)
     bot.ts                # [план] ошибка, пристрелка, веса архетипов
     events.ts             # [срез 1] имена событий аналитики
   view/                   # Phaser: рендер, ввод, HUD, эффекты
@@ -487,11 +591,17 @@ TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END → (�
 `WeaponConfig`-поля урона/кратера, выбор оружия (`1`/`2`/`3` и карточки HUD), боезапас и
 Turn Delay, базука (ветер, 45/32→8/72, кратер 64), граната (без ветра, рикошет и таймер 3 с),
 дробовик (хитскан, 2 луча с разбросом, угол до −15°), HUD оружия, события `weapon_selected`,
-`shot_fired`, `projectile_hit`; ИИ стреляет базукой через `enemyWeapon`.
-Содержимое `TURN_START` (кроме ветра), `TURN_END` (кислота/Sudden Death), отбрасывание/fall
-damage/ring-out (`damage.ts`), опасности (бочки/мины), ящики, `bot.ts` (ошибка/пристрелка/
-профили, фаза 2), движение и выбор оружия ИИ, таймер хода, пауза/настройки/звук и остальной
-каталог `view/` ещё не реализованы — это следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
+`shot_fired`, `projectile_hit`; ИИ стреляет базукой через `enemyWeapon`. Срез 6 — готовы
+`core/damage.ts` (+ unit-тесты), `KNOCKBACK`/`FALL_DAMAGE`/`BARREL` и цвета бочек, общий
+`ExplosionProfile` для оружия и бочек, бочки на рельефе с цепной детонацией и прямым
+попаданием снаряда/луча, отбрасывание (`knockbackForce`), гравитация/приземление/fall damage,
+ring-out в кислоте и досрочное завершение `RETREAT` при падении активного юнита, фактические
+позиции танков в прицеле/дуле/центрах/ИИ; события `barrel_exploded`, `unit_knocked`,
+`fall_damage`, `ring_out`.
+Содержимое `TURN_START` (кроме ветра), `TURN_END` (подъём кислоты/Sudden Death), мины, ящики,
+огонь/напалм от бочек, `bot.ts` (ошибка/пристрелка/профили, фаза 2), движение и выбор оружия
+ИИ, таймер хода, пауза/настройки/звук и остальной каталог `view/` ещё не реализованы — это
+следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
 
 ## 3. Инварианты
 
@@ -509,13 +619,14 @@ damage/ring-out (`damage.ts`), опасности (бочки/мины), ящи�
 - Рельеф меняется только через `TerrainMask.destroyAt`; рендер рельефа обновляет только
   dirty-область (`CanvasTexture.refresh()`), без полной перерисовки карты каждый кадр.
 - TypeScript strict, `noEmit: true`, `base: './'` в Vite — не менять; новых тяжёлых зависимостей
-  нет; `core/terrainMask.ts`, `core/turnState.ts`, `core/ballistics.ts`, `core/weapons.ts` и
-  `configs/weapons.ts` (`WEAPONS` + `getWeaponConfig`) подключены к сцене; остальные
-  `core`/`configs` (`damage.ts`, `bot.ts`, `bots.ts`, `levels.ts`, `index.ts`) не должны
+  нет; `core/terrainMask.ts`, `core/turnState.ts`, `core/ballistics.ts`, `core/weapons.ts`,
+  `core/damage.ts` и `configs/weapons.ts` (`WEAPONS` + `getWeaponConfig`) подключены к сцене;
+  остальные `core`/`configs` (`bot.ts`, `bots.ts`, `levels.ts`, `index.ts`) не должны
   попадать в стартовый бандл, пока не подключены.
-- Урон/радиус взрыва/кратер оружия берутся из `WeaponConfig` (`damage`, `blastRadius`,
-  `splashMaxDamage`, `splashMinDamage`, `craterRadius`), а не из `constants.ts`/сцены;
-  `knockbackForce` зарезервирован под срез 6.
+- Урон/радиус взрыва/кратер/отбрасывание оружия и бочки берутся из `ExplosionProfile`
+  (`WeaponConfig` или `BARREL`: `damage`, `blastRadius`, `splashMaxDamage`, `splashMinDamage`,
+  `craterRadius`, `knockbackForce`), а не из магических чисел сцены; коэффициенты физики
+  (гравитация, falloff, подброс, урон от падения, лимит скорости) — в `KNOCKBACK`/`FALL_DAMAGE`.
 - Публичная ссылка GitHub Pages остаётся играбельной после каждого среза.
 
 ## 4. Бюджет производительности и загрузки
@@ -524,7 +635,7 @@ damage/ring-out (`damage.ts`), опасности (бочки/мины), ящи�
 
 | Метрика | Бюджет |
 |---|---|
-| JS/CSS (gzip) | ≤ 450–500 KB (сейчас ≈ 369 KB, почти всё Phaser; ассетов нет) |
+| JS/CSS (gzip) | ≤ 450–500 KB (сейчас ≈ 370 KB, почти всё Phaser; ассетов нет) |
 | Первый запуск | < 2 с на десктопе/4G; повторно с кэшем < 0,5 с |
 | FPS | 60 на десктопе (Chrome/Edge); ≥ 45–60 на iPhone 15 Pro Max (Safari) |
 | JS-время кадра | ≤ 4–6 мс |

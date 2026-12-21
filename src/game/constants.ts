@@ -22,6 +22,9 @@ export const COLORS = {
   acid: 0x3fcf95,
   acidDark: 0x2b9b72,
   acidLine: 0xd9ffe9,
+  barrel: 0xc94c3a,
+  barrelDark: 0x7e2d22,
+  barrelBand: 0xffd166,
   ink: 0x12303a,
   panel: 0x12303a,
   panelLight: 0x1d4a55,
@@ -173,4 +176,39 @@ export const AI = {
 export const TURN = {
   retreatMs: 3000,
   battleEndDelayMs: 650,
+} as const;
+
+// Физика взрывов (ГДД §3.2): гравитация и импульс отбрасывания танков.
+// Скорость импульса = knockbackForce * velocityScale * затухание (1 в центре → 0 на краю).
+export const KNOCKBACK = {
+  gravity: 1000,
+  velocityScale: 0.9,
+  liftScale: 0.5,
+  maxSpeed: 520,
+} as const;
+
+// Урон от падения: до порога minDistance (включительно) — 0, выше — пропорционально пути.
+export const FALL_DAMAGE = {
+  minDistance: 90,
+  damagePerPixel: 0.15,
+  minDamage: 5,
+  maxDamage: 40,
+} as const;
+
+// Взрывные бочки (ГДД §3.3, этап 2): позиции на рельефе и профиль взрыва бочки.
+export const BARREL = {
+  radius: 15,
+  width: 24,
+  height: 32,
+  positions: [
+    { x: 330 },
+    { x: 390 },
+    { x: 690 },
+  ],
+  blastRadius: 100,
+  damage: 55,
+  splashMaxDamage: 40,
+  splashMinDamage: 10,
+  craterRadius: 54,
+  knockbackForce: 380,
 } as const;

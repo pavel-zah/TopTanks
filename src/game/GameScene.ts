@@ -2,8 +2,10 @@ import Phaser from 'phaser';
 import {
   AI,
   AIM,
+  BARREL,
   COLORS,
   GAME,
+  KNOCKBACK,
   MOVEMENT,
   PROJECTILE,
   TANK,
@@ -22,6 +24,12 @@ import {
   windAcceleration,
 } from './core/ballistics';
 import type { ProjectileMotion } from './core/ballistics';
+import {
+  collectBarrelChain,
+  computeFallDamage,
+  computeKnockbackVelocity,
+  isRingOut,
+} from './core/damage';
 import { TerrainMask } from './core/terrainMask';
 import { TURN_STATE, TurnStateMachine } from './core/turnState';
 import type { TurnSide, TurnState } from './core/turnState';
@@ -35,6 +43,7 @@ import {
   getSpreadAngles,
   isWeaponUnlocked,
 } from './core/weapons';
+import type { ExplosionProfile } from './core/weapons';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
 
@@ -60,6 +69,26 @@ interface TankView {
   root: Phaser.GameObjects.Container;
   turret: Phaser.GameObjects.Container;
   x: number;
+  vx: number;
+  vy: number;
+  airborne: boolean;
+  /** Самая высокая (минимальная по Y) точка полёта — от неё считается fall damage. */
+  fallPeakY: number;
+}
+
+interface BarrelView {
+  x: number;
+  y: number;
+  radius: number;
+  alive: boolean;
+  root: Phaser.GameObjects.Container;
+}
+
+interface HitscanHit {
+  x: number;
+  y: number;
+  direct: boolean;
+  barrel: BarrelView | null;
 }
 
 /**
@@ -72,6 +101,8 @@ export class GameScene extends Phaser.Scene {
 
   private playerTank!: TankView;
   private enemyTank!: TankView;
+  private barrels: BarrelView[] = [];
+  private retreatInterrupted = false;
 
   private turn!: TurnStateMachine;
   private projectile: Projectile | null = null;
@@ -131,6 +162,7 @@ export class GameScene extends Phaser.Scene {
 
     this.terrain = new TerrainMask();
     this.terrainRenderer = new TerrainRenderer(this, this.terrain);
+    this.createBarrels();
 
     this.playerTank = this.createTankView(TANK.playerX, COLORS.player, COLORS.playerAccent);
     this.enemyTank = this.createTankView(TANK.enemyX, COLORS.enemy, COLORS.enemyAccent);
@@ -154,6 +186,11 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
+
+    if (this.turn.state !== TURN_STATE.BATTLE_END) {
+      this.updateAirborneTanks(dt);
+      this.checkRetreatInterrupt();
+    }
 
     if (this.isPlayerControl()) {
       this.handleWeaponInput();
@@ -201,6 +238,8 @@ export class GameScene extends Phaser.Scene {
     this.playerFuel = MOVEMENT.maxFuel;
     this.moveLeftHeld = false;
     this.moveRightHeld = false;
+    this.barrels = [];
+    this.retreatInterrupted = false;
   }
 
   /** Конфиг базуки — стартовое оружие игрока и оружие ИИ; без него бой невозможен. */
@@ -261,7 +300,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createTankView(x: number, bodyColor: number, accentColor: number): TankView {
-    const root = this.add.container(x, this.terrain.surfaceYAt(x)).setDepth(3);
+    const surfaceY = this.terrain.surfaceYAt(x);
+    const root = this.add.container(x, surfaceY).setDepth(3);
 
     const hull = this.add.graphics();
     hull.fillStyle(COLORS.ink, 1);
@@ -291,7 +331,46 @@ export class GameScene extends Phaser.Scene {
     turret.add(gun);
     root.add(turret);
 
-    return { root, turret, x };
+    return {
+      root,
+      turret,
+      x,
+      vx: 0,
+      vy: 0,
+      airborne: false,
+      fallPeakY: surfaceY,
+    };
+  }
+
+  /** Стартовые взрывные бочки на поверхности рельефа (визуал процедурный). */
+  private createBarrels(): void {
+    this.barrels = [];
+    for (const position of BARREL.positions) {
+      const x = position.x;
+      const y = this.terrain.surfaceYAt(x) - BARREL.height / 2;
+      const root = this.createBarrelView(x, y);
+      this.barrels.push({ x, y, radius: BARREL.radius, alive: true, root });
+    }
+  }
+
+  private createBarrelView(x: number, y: number): Phaser.GameObjects.Container {
+    const root = this.add.container(x, y).setDepth(2);
+    const g = this.add.graphics();
+    const halfWidth = BARREL.width / 2;
+    const halfHeight = BARREL.height / 2;
+
+    g.fillStyle(COLORS.ink, 1);
+    g.fillRoundedRect(-halfWidth - 2, -halfHeight, BARREL.width + 4, BARREL.height, 5);
+    g.fillStyle(COLORS.barrel, 1);
+    g.fillRoundedRect(-halfWidth, -halfHeight + 2, BARREL.width, BARREL.height - 4, 4);
+    g.fillStyle(COLORS.barrelDark, 1);
+    g.fillRect(-halfWidth, -halfHeight + 6, BARREL.width, 4);
+    g.fillRect(-halfWidth, halfHeight - 10, BARREL.width, 4);
+    g.fillStyle(COLORS.barrelBand, 1);
+    g.fillRect(-halfWidth + 3, -2, BARREL.width - 6, 4);
+
+    root.add(g);
+    return root;
   }
 
   private createHud(): void {
@@ -663,9 +742,10 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** Движение разрешено в ход игрока и в его отступлении, пока бой не окончен. */
+  /** Движение разрешено в ход игрока и в его отступлении, пока бой не окончен и танк на земле. */
   private canPlayerMove(): boolean {
     if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
+    if (this.playerTank.airborne) return false;
     if (this.turn.activeSide !== 'player') return false;
     return (
       this.turn.state === TURN_STATE.PLAYER_CONTROL ||
@@ -708,8 +788,8 @@ export class GameScene extends Phaser.Scene {
     if (!this.isPlayerControl() || !pointer.isDown) return;
     if (pointer.y > GAME.height - 140) return;
 
-    const pivotX = this.playerTank.x;
-    const pivotY = this.terrain.surfaceYAt(pivotX) - TANK.turretPivotY;
+    const pivotX = this.playerTank.root.x;
+    const pivotY = this.playerTank.root.y - TANK.turretPivotY;
     const dx = pointer.x - pivotX;
     const dy = pivotY - pointer.y;
     if (dx <= 20) return;
@@ -842,12 +922,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private getMuzzle(owner: TurnSide, angleDeg: number): { x: number; y: number } {
-    const tankX = owner === 'player' ? this.playerTank.x : this.enemyTank.x;
-    const pivotY = this.terrain.surfaceYAt(tankX) - TANK.turretPivotY;
+    const tank = this.getTank(owner);
+    const pivotY = tank.root.y - TANK.turretPivotY;
     const rotation = this.getBarrelRotation(owner, angleDeg);
     const length = TANK.barrelLength + 4;
     return {
-      x: tankX + Math.cos(rotation) * length,
+      x: tank.root.x + Math.cos(rotation) * length,
       y: pivotY + Math.sin(rotation) * length,
     };
   }
@@ -949,18 +1029,24 @@ export class GameScene extends Phaser.Scene {
         projectile.fuseRemaining -= h;
       }
 
-      const targetX =
-        projectile.owner === 'player' ? this.enemyTank.x : this.playerTank.x;
-      const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
+      const target = this.getTankCenter(
+        projectile.owner === 'player' ? 'enemy' : 'player',
+      );
       const hitDistance = Phaser.Math.Distance.Between(
         projectile.x,
         projectile.y,
-        targetX,
-        targetY,
+        target.x,
+        target.y,
       );
 
       if (hitDistance <= TANK.hitRadius) {
         this.resolveExplosion(projectile.x, projectile.y, true);
+        return;
+      }
+
+      const barrel = this.findBarrelAt(projectile.x, projectile.y);
+      if (barrel) {
+        this.resolveBarrelProjectileHit(barrel, projectile);
         return;
       }
 
@@ -1022,19 +1108,32 @@ export class GameScene extends Phaser.Scene {
     this.projectile = null;
     this.turn.beginRetreat();
 
-    const centers = this.getTankCenters();
-
-    this.spawnExplosion(x, y);
-    this.applyDamage(weapon, x, y, owner, directHit, centers);
+    this.resolveBlast(weapon, x, y, owner, directHit, weapon.id);
     analytics.track('projectile_hit', {
       weapon_id: weapon.id,
       owner,
       direct: directHit,
     });
+    this.triggerBarrelChain(x, y, weapon.blastRadius, owner);
+    this.updateHud();
+    this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
+    this.scheduleRetreatEnd();
+  }
 
-    const dirty = this.terrain.destroyAt(x, y, weapon.craterRadius);
-    this.terrainRenderer.redraw(dirty);
-    this.syncTankGround();
+  /** Прямое попадание снаряда в бочку: снаряд останавливается, бочка взрывается цепочкой. */
+  private resolveBarrelProjectileHit(barrel: BarrelView, projectile: Projectile): void {
+    const owner = projectile.owner;
+    const weapon = projectile.weapon;
+    projectile.dot.destroy();
+    this.projectile = null;
+    this.turn.beginRetreat();
+
+    this.detonateBarrelAndChain(barrel, owner);
+    analytics.track('projectile_hit', {
+      weapon_id: weapon.id,
+      owner,
+      direct: false,
+    });
     this.updateHud();
     this.updateStatus(this.getRetreatStatus('ВЗРЫВ!'));
     this.scheduleRetreatEnd();
@@ -1049,7 +1148,6 @@ export class GameScene extends Phaser.Scene {
       weapon.projectilesCount,
       WEAPON_FX.shotgunSpreadDeg,
     );
-    const centers = this.getTankCenters();
     const targetSide: TurnSide = owner === 'player' ? 'enemy' : 'player';
     let hitCount = 0;
 
@@ -1060,22 +1158,29 @@ export class GameScene extends Phaser.Scene {
         muzzle.y,
         Math.cos(radians),
         Math.sin(radians),
-        centers[targetSide],
+        this.getTankCenter(targetSide),
       );
       if (!hit) continue;
 
       hitCount += 1;
       this.drawTracer(muzzle.x, muzzle.y, hit.x, hit.y);
-      this.spawnExplosion(hit.x, hit.y);
-      this.applyDamage(weapon, hit.x, hit.y, owner, hit.direct, centers);
+      if (hit.barrel) {
+        this.detonateBarrelAndChain(hit.barrel, owner);
+        analytics.track('projectile_hit', {
+          weapon_id: weapon.id,
+          owner,
+          direct: false,
+        });
+        continue;
+      }
+
+      this.resolveBlast(weapon, hit.x, hit.y, owner, hit.direct, weapon.id);
       analytics.track('projectile_hit', {
         weapon_id: weapon.id,
         owner,
         direct: hit.direct,
       });
-
-      const dirty = this.terrain.destroyAt(hit.x, hit.y, weapon.craterRadius);
-      this.terrainRenderer.redraw(dirty);
+      this.triggerBarrelChain(hit.x, hit.y, weapon.blastRadius, owner);
     }
 
     this.syncTankGround();
@@ -1085,14 +1190,14 @@ export class GameScene extends Phaser.Scene {
     this.scheduleRetreatEnd();
   }
 
-  /** Ведёт луч до первого попадания в танк (direct) или твёрдый рельеф; край экрана — мимо. */
+  /** Ведёт луч до первого попадания в танк (direct), бочку или твёрдый рельеф; край экрана — мимо. */
   private traceHitscanRay(
     startX: number,
     startY: number,
     dirX: number,
     dirY: number,
     targetCenter: { x: number; y: number },
-  ): { x: number; y: number; direct: boolean } | null {
+  ): HitscanHit | null {
     const step = WEAPON_FX.hitscanStep;
     const maxSteps = Math.ceil(Math.hypot(GAME.width, GAME.height) / step);
     let x = startX;
@@ -1111,10 +1216,14 @@ export class GameScene extends Phaser.Scene {
         targetCenter.y,
       );
       if (hitDistance <= TANK.hitRadius) {
-        return { x, y, direct: true };
+        return { x, y, direct: true, barrel: null };
+      }
+      const barrel = this.findBarrelAt(x, y);
+      if (barrel) {
+        return { x, y, direct: false, barrel };
       }
       if (this.terrain.isSolid(x, y)) {
-        return { x, y, direct: false };
+        return { x, y, direct: false, barrel: null };
       }
     }
     return null;
@@ -1132,17 +1241,155 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private getTank(side: TurnSide): TankView {
+    return side === 'player' ? this.playerTank : this.enemyTank;
+  }
+
+  private getTankHp(side: TurnSide): number {
+    return side === 'player' ? this.playerHp : this.enemyHp;
+  }
+
+  private setTankHp(side: TurnSide, hp: number): void {
+    if (side === 'player') {
+      this.playerHp = hp;
+    } else {
+      this.enemyHp = hp;
+    }
+  }
+
+  /** Фактический центр танка (root стоит на земле или в воздухе, центр — выше на hitOffsetY). */
+  private getTankCenter(side: TurnSide): { x: number; y: number } {
+    const tank = this.getTank(side);
+    return { x: tank.root.x, y: tank.root.y - TANK.hitOffsetY };
+  }
+
   private getTankCenters(): Record<TurnSide, { x: number; y: number }> {
     return {
-      player: {
-        x: this.playerTank.x,
-        y: this.terrain.surfaceYAt(this.playerTank.x) - TANK.hitOffsetY,
-      },
-      enemy: {
-        x: this.enemyTank.x,
-        y: this.terrain.surfaceYAt(this.enemyTank.x) - TANK.hitOffsetY,
-      },
+      player: this.getTankCenter('player'),
+      enemy: this.getTankCenter('enemy'),
     };
+  }
+
+  /** Живая бочка, в круг радиуса которой попала точка (снаряд/луч). */
+  private findBarrelAt(x: number, y: number): BarrelView | null {
+    for (const barrel of this.barrels) {
+      if (!barrel.alive) continue;
+      const distance = Phaser.Math.Distance.Between(x, y, barrel.x, barrel.y);
+      if (distance <= barrel.radius) {
+        return barrel;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Единая обработка взрыва (оружие или бочка): вспышка, урон, кратер, привязка
+   * к рельефу и отбрасывание живых танков в радиусе.
+   */
+  private resolveBlast(
+    profile: ExplosionProfile,
+    x: number,
+    y: number,
+    owner: TurnSide,
+    directHit: boolean,
+    source: string,
+  ): void {
+    const centers = this.getTankCenters();
+    this.spawnExplosion(x, y);
+    this.applyDamage(profile, x, y, owner, directHit, centers);
+    // Сначала помечаем подброшенных airborne, затем кратер и привязка к рельефу:
+    // syncTankGround не должен сбрасывать только что подброшенный танк на землю.
+    this.applyKnockback(profile, x, y, source);
+    this.applyCrater(x, y, profile.craterRadius);
+    this.updateHud();
+  }
+
+  /** Вырезает кратер и привязывает стоящие на земле танки и живые бочки к новой поверхности. */
+  private applyCrater(x: number, y: number, radius: number): void {
+    const dirty = this.terrain.destroyAt(x, y, radius);
+    this.terrainRenderer.redraw(dirty);
+    this.syncTankGround();
+    this.syncBarrels();
+  }
+
+  /** Отбрасывание живых танков в радиусе взрыва; повторный взрыв в воздухе суммирует импульс. */
+  private applyKnockback(
+    profile: ExplosionProfile,
+    x: number,
+    y: number,
+    source: string,
+  ): void {
+    if (!(profile.knockbackForce > 0)) return;
+
+    for (const side of ['player', 'enemy'] as const) {
+      if (this.getTankHp(side) <= 0) continue;
+      const tank = this.getTank(side);
+      const center = this.getTankCenter(side);
+      const impulse = computeKnockbackVelocity(
+        x,
+        y,
+        center.x,
+        center.y,
+        profile.knockbackForce,
+        profile.blastRadius,
+      );
+      if (impulse.vx === 0 && impulse.vy === 0) continue;
+
+      if (!tank.airborne) {
+        tank.airborne = true;
+        tank.fallPeakY = tank.root.y;
+      }
+      tank.vx = Phaser.Math.Clamp(
+        tank.vx + impulse.vx,
+        -KNOCKBACK.maxSpeed,
+        KNOCKBACK.maxSpeed,
+      );
+      tank.vy = Phaser.Math.Clamp(
+        tank.vy + impulse.vy,
+        -KNOCKBACK.maxSpeed,
+        KNOCKBACK.maxSpeed,
+      );
+
+      analytics.track('unit_knocked', {
+        side,
+        source,
+        force: profile.knockbackForce,
+        vx: Math.round(impulse.vx),
+        vy: Math.round(impulse.vy),
+      });
+    }
+  }
+
+  /** Цепная детонация живых бочек, задетых взрывом; каждая бочка взрывается ровно один раз. */
+  private triggerBarrelChain(
+    x: number,
+    y: number,
+    blastRadius: number,
+    owner: TurnSide,
+  ): void {
+    const chain = collectBarrelChain(this.barrels, x, y, blastRadius, BARREL.blastRadius);
+    for (const barrel of chain) {
+      if (!barrel.alive) continue;
+      this.detonateBarrel(barrel, owner);
+    }
+  }
+
+  /** Прямое попадание в бочку: сначала она сама, затем соседи в её радиусе. */
+  private detonateBarrelAndChain(barrel: BarrelView, owner: TurnSide): void {
+    this.detonateBarrel(barrel, owner);
+    this.triggerBarrelChain(barrel.x, barrel.y, BARREL.blastRadius, owner);
+  }
+
+  private detonateBarrel(barrel: BarrelView, owner: TurnSide): void {
+    if (!barrel.alive) return;
+    barrel.alive = false;
+    barrel.root.destroy();
+    this.resolveBlast(BARREL, barrel.x, barrel.y, owner, false, 'barrel');
+    analytics.track('barrel_exploded', {
+      x: Math.round(barrel.x),
+      y: Math.round(barrel.y),
+      owner,
+    });
   }
 
   /** Понятный статус на время RETREAT: игроку подсказка о движении, врагу — ожидание. */
@@ -1159,14 +1406,16 @@ export class GameScene extends Phaser.Scene {
     const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
     const delay = battleOver ? TURN.battleEndDelayMs : TURN.retreatMs;
     const turn = this.turn;
+    const side = turn.activeSide;
+    const turnNumber = turn.turnNumber;
     this.time.delayedCall(delay, () => {
-      if (this.turn !== turn || turn.state !== TURN_STATE.RETREAT) return;
+      if (!this.isSameTurn(turn, TURN_STATE.RETREAT, side, turnNumber)) return;
       this.finishTurn();
     });
   }
 
   private applyDamage(
-    weapon: WeaponConfig,
+    profile: ExplosionProfile,
     x: number,
     y: number,
     owner: TurnSide,
@@ -1177,7 +1426,7 @@ export class GameScene extends Phaser.Scene {
     const directTarget: TurnSide = owner === 'player' ? 'enemy' : 'player';
 
     for (const target of targets) {
-      const hp = target === 'player' ? this.playerHp : this.enemyHp;
+      const hp = this.getTankHp(target);
       if (hp <= 0) continue;
 
       const center = centers[target];
@@ -1185,9 +1434,9 @@ export class GameScene extends Phaser.Scene {
       let damage = 0;
 
       if (directHit && target === directTarget) {
-        damage = getDirectDamage(weapon);
+        damage = getDirectDamage(profile);
       } else {
-        damage = computeSplashDamage(weapon, distance);
+        damage = computeSplashDamage(profile, distance);
       }
 
       if (owner === 'enemy' && damage > 0) {
@@ -1195,12 +1444,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (damage <= 0) continue;
 
-      if (target === 'player') {
-        this.playerHp = Math.max(0, this.playerHp - damage);
-      } else {
-        this.enemyHp = Math.max(0, this.enemyHp - damage);
-      }
-
+      this.setTankHp(target, Math.max(0, hp - damage));
       this.spawnDamageText(center.x, center.y - 34, damage);
       analytics.track('hit_tank', { target, damage, owner });
     }
@@ -1263,8 +1507,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private findEnemyShot(): { angle: number; power: number } {
-    const targetX = this.playerTank.x;
-    const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
+    const target = this.getTankCenter('player');
+    const targetX = target.x;
+    const targetY = target.y;
     let best = { angle: 50, power: 65, score: Number.POSITIVE_INFINITY };
 
     for (let angle = AI.minAngle; angle <= AI.maxAngle; angle += AI.angleStep) {
@@ -1306,8 +1551,9 @@ export class GameScene extends Phaser.Scene {
       gravity: PROJECTILE.gravity,
       windAcceleration: windAcceleration(this.wind, this.enemyWeapon.affectedByWind),
     };
-    const targetX = this.playerTank.x;
-    const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
+    const target = this.getTankCenter('player');
+    const targetX = target.x;
+    const targetY = target.y;
 
     for (let i = 0; i < 90; i += 1) {
       stepProjectile(motion, step, modifiers);
@@ -1397,6 +1643,8 @@ export class GameScene extends Phaser.Scene {
 
   /** Завершение паузы RETREAT: TURN_END → BATTLE_END или следующий TURN_START. */
   private finishTurn(): void {
+    if (!this.turn.canTransition(TURN_STATE.TURN_END)) return;
+    this.retreatInterrupted = false;
     this.turn.finishRetreat();
     const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
     const playerWon = this.enemyHp <= 0;
@@ -1435,11 +1683,152 @@ export class GameScene extends Phaser.Scene {
     this.scene.restart();
   }
 
+  /** Привязывает стоящие на земле танки к рельефу; подброшенные взрывом не трогает. */
   private syncTankGround(): void {
-    this.playerTank.root.x = this.playerTank.x;
-    this.playerTank.root.y = this.terrain.surfaceYAt(this.playerTank.x);
-    this.enemyTank.root.x = this.enemyTank.x;
-    this.enemyTank.root.y = this.terrain.surfaceYAt(this.enemyTank.x);
+    this.syncTankToGround(this.playerTank);
+    this.syncTankToGround(this.enemyTank);
+  }
+
+  private syncTankToGround(tank: TankView): void {
+    if (tank.airborne) return;
+    tank.root.x = tank.x;
+    tank.root.y = this.terrain.surfaceYAt(tank.x);
+  }
+
+  private syncBarrels(): void {
+    for (const barrel of this.barrels) {
+      if (!barrel.alive) continue;
+      barrel.y = this.terrain.surfaceYAt(barrel.x) - BARREL.height / 2;
+      barrel.root.x = barrel.x;
+      barrel.root.y = barrel.y;
+    }
+  }
+
+  /** Гравитация, полёт, приземление/урон от падения и ring-out подброшенных танков. */
+  private updateAirborneTanks(dt: number): void {
+    this.updateAirborneTank('player', this.playerTank, dt);
+    this.updateAirborneTank('enemy', this.enemyTank, dt);
+  }
+
+  private updateAirborneTank(side: TurnSide, tank: TankView, dt: number): void {
+    if (!tank.airborne) return;
+
+    tank.vy += KNOCKBACK.gravity * dt;
+    tank.x += tank.vx * dt;
+    tank.root.x = tank.x;
+    tank.root.y += tank.vy * dt;
+    if (tank.root.y < tank.fallPeakY) {
+      tank.fallPeakY = tank.root.y;
+    }
+
+    if (isRingOut(tank.root.y, this.terrain.acidTopY)) {
+      this.handleRingOut(side, tank);
+      return;
+    }
+
+    // За пределами карты по X рельефа нет — танк падает в кислоту.
+    if (tank.x < 0 || tank.x > GAME.width) return;
+
+    const surfaceY = this.terrain.surfaceYAt(tank.x);
+    if (tank.root.y < surfaceY) return;
+
+    tank.root.y = surfaceY;
+    tank.airborne = false;
+    tank.vx = 0;
+    tank.vy = 0;
+    const fallDistance = surfaceY - tank.fallPeakY;
+    tank.fallPeakY = surfaceY;
+    this.handleFallLanding(side, tank, fallDistance);
+  }
+
+  private handleFallLanding(side: TurnSide, tank: TankView, fallDistance: number): void {
+    const damage = computeFallDamage(fallDistance);
+    if (damage <= 0) return;
+
+    const hp = this.getTankHp(side);
+    if (hp <= 0) return;
+
+    const nextHp = Math.max(0, hp - damage);
+    this.setTankHp(side, nextHp);
+    const center = this.getTankCenter(side);
+    this.spawnDamageText(center.x, center.y - 34, damage);
+    analytics.track('fall_damage', {
+      side,
+      damage,
+      fallDistance: Math.round(fallDistance),
+    });
+    this.interruptRetreatOnHazard(side, nextHp <= 0);
+    this.updateHud();
+  }
+
+  private handleRingOut(side: TurnSide, tank: TankView): void {
+    const hp = this.getTankHp(side);
+    tank.airborne = false;
+    tank.vx = 0;
+    tank.vy = 0;
+    this.setTankHp(side, 0);
+    tank.root.setVisible(false);
+    this.spawnAcidSplash(
+      Phaser.Math.Clamp(tank.root.x, 0, GAME.width),
+      this.terrain.acidTopY,
+    );
+    this.updateHud();
+    if (hp <= 0) return;
+
+    analytics.track('ring_out', { side });
+    this.interruptRetreatOnHazard(side, true);
+  }
+
+  /** ГДД §3.2: падение активного юнита с уроном/ring-out (или гибель любого) прерывает RETREAT. */
+  private interruptRetreatOnHazard(side: TurnSide, battleJustEnded: boolean): void {
+    if (this.turn.state !== TURN_STATE.RETREAT) return;
+    if (side === this.turn.activeSide || battleJustEnded) {
+      this.retreatInterrupted = true;
+    }
+  }
+
+  private checkRetreatInterrupt(): void {
+    if (this.turn.state !== TURN_STATE.RETREAT || !this.retreatInterrupted) return;
+    if (this.playerTank.airborne || this.enemyTank.airborne) return;
+    this.retreatInterrupted = false;
+    this.finishTurn();
+  }
+
+  private spawnAcidSplash(x: number, y: number): void {
+    const ring = this.add
+      .circle(x, y, 12, COLORS.acid, 0.9)
+      .setDepth(8)
+      .setStrokeStyle(3, COLORS.acidLine);
+    this.tweens.add({
+      targets: ring,
+      scale: 2.6,
+      alpha: 0,
+      duration: 460,
+      ease: 'Quad.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+
+    for (let i = 0; i < 8; i += 1) {
+      const angle = Phaser.Math.FloatBetween(-Math.PI, 0);
+      const speed = Phaser.Math.Between(50, 120);
+      const drop = this.add
+        .circle(
+          x,
+          y,
+          Phaser.Math.Between(3, 5),
+          i % 2 === 0 ? COLORS.acid : COLORS.acidLine,
+        )
+        .setDepth(8);
+      this.tweens.add({
+        targets: drop,
+        x: x + Math.cos(angle) * speed,
+        y: y + Math.sin(angle) * speed,
+        alpha: 0,
+        duration: Phaser.Math.Between(360, 560),
+        ease: 'Quad.easeOut',
+        onComplete: () => drop.destroy(),
+      });
+    }
   }
 
   private setFireEnabled(enabled: boolean): void {

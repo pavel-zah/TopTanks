@@ -2,6 +2,110 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Подготовка к ДЗ №2 — срез 6: бочки, отбрасывание, урон от падения и ring-out
+
+**Что сделано:**
+
+- `src/game/core/damage.ts` — чистая детерминированная логика без Phaser/DOM/таймеров
+  (обычные объекты/интерфейсы, импорты констант с `.ts` для Node 24):
+  - `computeKnockbackVelocity(explosionX, explosionY, targetX, targetY, knockbackForce,
+    blastRadius)` → `{ vx, vy }`: ноль при `knockbackForce <= 0`, `blastRadius <= 0`,
+    нечисловых координатах или расстоянии > радиуса; линейное затухание `1 - distance /
+    blastRadius`; скорость `min(knockbackForce * KNOCKBACK.velocityScale * falloff,
+    KNOCKBACK.maxSpeed)`; направление по X от эпицентра (в нуле — строго вверх), вертикальный
+    подброс `-KNOCKBACK.liftScale * speed` (вверх — отрицательный Y), итоговый модуль ограничен
+    `KNOCKBACK.maxSpeed`;
+  - `computeFallDamage(fallDistance)` → целое HP ≥ 0: до `FALL_DAMAGE.minDistance`
+    включительно, 0 и отрицательные/NaN → 0; выше — `round(fallDistance *
+    damagePerPixel)` с границами `minDamage`…`maxDamage`;
+  - `isRingOut(y, acidTopY)` — `y >= acidTopY`;
+  - `findBarrelsInBlast(barrels, x, y, blastRadius)` — живые бочки в
+    `blastRadius + barrel.radius`; `collectBarrelChain(barrels, x, y, blastRadius,
+    chainBlastRadius)` — BFS-порядок цепной детонации, каждая бочка ровно один раз (Set,
+    без зацикливания), мёртвые пропускаются, вход не мутируется.
+- `src/game/core/damage.test.mjs` — 14 unit-тестов на встроенном `node --test` (без
+  зависимостей): нулевой knockback (force/radius/вне радиуса/NaN/граница), направления X и
+  симметрия, строго вверх в эпицентре, подброс сильнее выше эпицентра, линейное затухание и
+  граница радиуса, масштаб по `knockbackForce` оружий (базука 320 > граната 260 > дробовик
+  80), лимит `maxSpeed`, детерминированность; fall damage (0/отрицательные/NaN/порог,
+  линейность, монотонность, целочисленность, `maxDamage`); ring-out (граница и реальные
+  `TERRAIN.acidTopY`/`GAME.height`); поиск и цепочка бочек (радиус, живые/мёртвые, цикл без
+  повторов, BFS-порядок, профиль `BARREL` и пара 330/390). В `package.json` script `test`
+  добавлен пятый набор; всего 54 теста.
+- `src/game/constants.ts` — добавлены цвета бочек (`barrel`, `barrelDark`, `barrelBand`),
+  `KNOCKBACK` (`gravity: 1000`, `velocityScale: 0.9`, `liftScale: 0.5`, `maxSpeed: 520`),
+  `FALL_DAMAGE` (`minDistance: 90`, `damagePerPixel: 0.15`, `minDamage: 5`, `maxDamage: 40`),
+  `BARREL` (`radius: 15`, `width: 24`, `height: 32`, позиции `x = 330/390/690`, `blastRadius:
+  100`, `damage: 55`, `splashMaxDamage: 40`, `splashMinDamage: 10`, `craterRadius: 54`,
+  `knockbackForce: 380`). Прежние константы и seed-конфиги оружия не менялись.
+- `src/game/core/weapons.ts` — добавлен `ExplosionProfile` (`damage`, `blastRadius`,
+  `splashMaxDamage`, `splashMinDamage`, `craterRadius`, `knockbackForce`), `getDirectDamage`/
+  `computeSplashDamage` переведены на структурные `Pick<ExplosionProfile, ...>` (подходит и
+  `WeaponConfig`, и `BARREL`); поведение и тесты оружия не изменились.
+- `src/game/GameScene.ts`:
+  - бочки: `createBarrels`/`createBarrelView` в `create()` после `TerrainMask`/
+    `TerrainRenderer` (процедурный красно-жёлтый корпус в `Container`, depth 2, позиции из
+    `BARREL.positions`, центр на `terrain.surfaceYAt(x) - BARREL.height / 2`), `syncBarrels`
+    после кратеров; `findBarrelAt` (круг `barrel.radius`); попадание снаряда в бочку
+    (`updateProjectile` → `resolveBarrelProjectileHit`) и луча дробовика (`traceHitscanRay` →
+    `detonateBarrelAndChain`) останавливает снаряд/луч и детонирует бочку без дополнительного
+    урона оружия; любой взрыв задевает живые бочки в `blastRadius + radius`
+    (`triggerBarrelChain` через `collectBarrelChain`), цепная детонация синхронная, каждая
+    бочка взрывается ровно один раз (`detonateBarrel`: `alive=false`, уничтожение визуала,
+    `resolveBlast(BARREL, ...)`, `barrel_exploded` `{ x, y, owner }`); `projectile_hit`
+    сохранён (в т.ч. `direct: false` при попадании в бочку);
+  - взрывы обобщены в `resolveBlast(profile, x, y, owner, directHit, source)`: `spawnExplosion`,
+    `applyDamage(profile, ...)` (прежние цифры урона сохранены), `applyKnockback` до кратера
+    (танки помечаются `airborne` с `fallPeakY`, повторный взрыв суммирует импульс с clamp по
+    `KNOCKBACK.maxSpeed`, событие `unit_knocked` `{ side, source, force, vx, vy }`),
+    `applyCrater` (`destroyAt`/`redraw`, `syncTankGround` пропускает `airborne`, `syncBarrels`),
+    `updateHud`; `applyDamage` принимает `ExplosionProfile` и использует фактические центры
+    танков (`root.y - hitOffsetY`);
+  - `TankView` расширен полями `vx`, `vy`, `airborne`, `fallPeakY`; в `update()` (кроме
+    `BATTLE_END`) работают `updateAirborneTanks(dt)` (гравитация `KNOCKBACK.gravity`,
+    интегрирование `x`/`y`, пик `fallPeakY`, ring-out `isRingOut(y, acidTopY)`, приземление на
+    `surfaceYAt(x)` внутри карты, за краями карты — падение в кислоту) и
+    `checkRetreatInterrupt()`; `handleFallLanding` (`computeFallDamage`, HP не ниже 0,
+    всплывающий урон, `fall_damage` `{ side, damage, fallDistance }`); `handleRingOut` (HP = 0,
+    скрытие танка, `spawnAcidSplash`, `ring_out` `{ side }`); падение активного юнита с уроном/
+    ring-out (или гибель любого) в `RETREAT` завершает retreat досрочно после приземления всех
+    танков (`finishTurn()` с защитой перехода; `scheduleRetreatEnd` проверяет тот же
+    бой/сторону/номер хода через `isSameTurn`);
+  - движение заблокировано, пока танк в воздухе (`canPlayerMove`); `syncTankGround` не
+    телепортирует `airborne`-танки; `handlePointerAim`, `getMuzzle`, `getTankCenter(s)`,
+    `updateProjectile`, `findEnemyShot`/`simulateEnemyShot` и `resolveHitscan` используют
+    фактические позиции танков (`root`), чтобы попадания по подброшенному/падающему танку
+    работали; `applyKnockback` использует `knockbackForce` базуки/гранаты/дробовика/бочки.
+- Обновлены `docs/ARCHITECTURE.md` и `README.md`.
+
+**Проверки:** `npm run test` — 5 наборов, 54 теста (14 новых в `damage.test.mjs`, все
+проходят, ~0.2 с); `npm run typecheck` — без ошибок; `npm run build` — успешно; бандл
+`dist/assets/index-*.js`: 1403.99 → 1410.01 kB (gzip 368.54 → 370.34 kB, +1.80 kB). Smoke в
+headless Chrome (CDP, dev-сервер, временный отладочный хук удалён): на старте видны 3 бочки на
+рельефе, не перекрывают танки; дробовик в −15° попал в бочку → `barrel_exploded` ×2 (цепочка
+330→390), два кратера, третья бочка цела, `projectile_hit` ×2; базука прямым попаданием —
+45 урона, `unit_knocked` (`force: 320`, враг отброшен x 810→877, приземлился), `hit_tank`/
+`projectile_hit`; граната — 38 direct, `unit_knocked` (`force: 260`), взрыв по таймеру;
+дробовик в центр врага — 2×16, 2 `projectile_hit`, заряд 2→1; падение активного игрока с
+высоты 282 px в `RETREAT` — `fall_damage` 40, HP 100→60, ранний переход хода к противнику;
+ring-out врага в кислоте в `RETREAT` — `ring_out`, HP 0, танк скрыт, `BATTLE_END` и экран
+результата, один `battle_end`; 3 рестарта клавишей `R` — бочки (3 живых/видимых), танки
+(позиции/видимость/HP 100) и состояние сбрасываются, `battle_end` не дублируется; ошибок
+консоли нет (кроме ожидаемого 404 `favicon.ico`). Dev-сервер и Chrome остановлены.
+
+**Что не менялось / не входит:** баланс/seed-значения оружия (`WEAPONS`, `knockbackForce`
+320/80/260), HP 100, баллистика/ветер/движение/отступление 3 с, рельеф/рендер/кислота-зона,
+автомат хода, HUD-раскладка, сетка/шум/тайминги ИИ (враг по-прежнему только базука), старые
+события и их параметры (`shot_player`/`shot_enemy`, `hit_tank`, `projectile_hit`,
+`turn_start`, `battle_start/end/restart`); `core/ballistics.ts`, `core/turnState.ts`,
+`core/terrainMask.ts`, `core/events.ts`, `AnalyticsService`, `PlatformAdapter`, `config.ts`,
+`main.ts`, `style.css`, `index.html`, `configs/types.ts`, `configs/weapons.ts`,
+`configs/bots.ts`, `configs/levels.ts`, `configs/index.ts` не менялись. Не добавлялись: мины,
+ящики/утилиты, огонь/напалм от бочек, Sudden Death/подъём кислоты, движение и выбор оружия
+ИИ, профили ботов/пристрелка/фаза 2, таймер хода, пауза/настройки/звук, мета-прогрессия;
+новых зависимостей, ассетов и имён событий нет (использованы зарегистрированные
+`barrel_exploded`, `unit_knocked`, `fall_damage`, `ring_out`).
+
 ## Подготовка к ДЗ №2 — срез 5: оружие, боезапас и Turn Delay
 
 **Что сделано:**
