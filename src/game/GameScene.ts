@@ -3,6 +3,7 @@ import {
   AI,
   AIM,
   BARREL,
+  BOT_FX,
   COLORS,
   CRATE,
   CRATE_FX,
@@ -18,7 +19,9 @@ import {
   WIND,
 } from './constants';
 import { WEAPONS, getWeaponConfig } from './configs/weapons';
-import type { WeaponConfig } from './configs/types';
+import { BOT_PROFILES, getBotProfile } from './configs/bots';
+import { LEVELS } from './configs/levels';
+import type { BotProfile, LevelConfig, MechanicFlag, WeaponConfig } from './configs/types';
 import {
   computeLaunchVelocity,
   generateWind,
@@ -27,6 +30,19 @@ import {
   windAcceleration,
 } from './core/ballistics';
 import type { ProjectileMotion } from './core/ballistics';
+import {
+  chooseBotWeapon,
+  createAimCorrectionState,
+  getAiPhase,
+  getBotMuzzlePoint,
+  getEffectiveMissStreak,
+  getPhaseDamageMultiplier,
+  getPhaseProfile,
+  planBotMove,
+  planBotShot,
+  updateAimCorrection,
+} from './core/bot';
+import type { AimCorrectionState } from './core/bot';
 import {
   collectBarrelChain,
   computeFallDamage,
@@ -140,6 +156,22 @@ interface HitscanHit {
   crate: CrateView | null;
 }
 
+/** Этапы читаемой цепочки хода ИИ (ГДД §8.3). */
+type BotTurnStage = 'think' | 'weapon' | 'move' | 'aim' | 'power';
+
+interface BotTurnState {
+  stage: BotTurnStage;
+  elapsedMs: number;
+  moveTargetX: number | null;
+  moveRemaining: number;
+  aimFromAngle: number;
+  aimToAngle: number;
+  powerFrom: number;
+  powerTo: number;
+}
+
+type ResultAction = 'next' | 'retry' | 'reset';
+
 /**
  * Основная сцена TopTanks: один бой «игрок против ИИ» на разрушаемом рельефе.
  */
@@ -153,13 +185,23 @@ export class GameScene extends Phaser.Scene {
   private barrels: BarrelView[] = [];
   private crates: CrateView[] = [];
   private playerUtilities: ActiveUtility[] = [];
+  private enemyUtilities: ActiveUtility[] = [];
   private retreatInterrupted = false;
+
+  // Кампания в памяти сцены: переживает scene.restart() и не сбрасывается в resetState().
+  private campaign = { levelIndex: 0, wins: 0 };
+  private level!: LevelConfig;
+  private levelMechanics: ReadonlySet<MechanicFlag> = new Set();
+  private botProfile!: BotProfile;
+  private effectiveBotProfile!: BotProfile;
+  private aiPhase: 1 | 2 = 1;
 
   private turn!: TurnStateMachine;
   private projectile: Projectile | null = null;
   private playerWeapon!: WeaponConfig;
   private enemyWeapon!: WeaponConfig;
   private playerAmmo!: Record<string, number>;
+  private enemyAmmo!: Record<string, number>;
   private wind = 0;
   private previousWind: number | null = null;
   private playerFuel: number = MOVEMENT.maxFuel;
@@ -173,8 +215,17 @@ export class GameScene extends Phaser.Scene {
   private playerPower: number = AIM.defaultPower;
   private enemyAngle: number = AIM.defaultAngle;
   private enemyPower: number = AIM.defaultPower;
-  private enemyAccuracy: number = AI.accuracy;
   private enemyDamageMultiplier = 1;
+
+  // ИИ (срез 8): пристрелка, читаемая цепочка хода и её визуальные элементы.
+  private botAim: AimCorrectionState = createAimCorrectionState();
+  private botPlayerHpBeforeShot = 0;
+  private botFiredThisTurn = false;
+  private botTurn: BotTurnState | null = null;
+  private botBadge: Phaser.GameObjects.Container | null = null;
+  private botPowerBar: Phaser.GameObjects.Container | null = null;
+  private botPowerFill: Phaser.GameObjects.Rectangle | null = null;
+  private botPowerText: Phaser.GameObjects.Text | null = null;
 
   private hpGraphics!: Phaser.GameObjects.Graphics;
   private angleText!: Phaser.GameObjects.Text;
@@ -184,6 +235,7 @@ export class GameScene extends Phaser.Scene {
   private fireLabel!: Phaser.GameObjects.Text;
   private windGraphics!: Phaser.GameObjects.Graphics;
   private windText!: Phaser.GameObjects.Text;
+  private levelText!: Phaser.GameObjects.Text;
   private utilityText!: Phaser.GameObjects.Text;
   private fuelGraphics!: Phaser.GameObjects.Graphics;
   private fuelText!: Phaser.GameObjects.Text;
@@ -194,6 +246,8 @@ export class GameScene extends Phaser.Scene {
   private resultLayer!: Phaser.GameObjects.Container;
   private resultTitle!: Phaser.GameObjects.Text;
   private resultSubtitle!: Phaser.GameObjects.Text;
+  private resultButtonLabel!: Phaser.GameObjects.Text;
+  private resultAction: ResultAction = 'retry';
 
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
@@ -208,13 +262,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.loadLevelState();
     this.resetState();
 
     this.drawBackground();
 
     this.terrain = new TerrainMask();
     this.terrainRenderer = new TerrainRenderer(this, this.terrain);
-    this.createBarrels();
+    if (this.hasMechanic('barrels')) {
+      this.createBarrels();
+    } else {
+      this.barrels = [];
+    }
 
     this.playerTank = this.createTankView(TANK.playerX, COLORS.player, COLORS.playerAccent);
     this.enemyTank = this.createTankView(TANK.enemyX, COLORS.enemy, COLORS.enemyAccent);
@@ -224,6 +283,7 @@ export class GameScene extends Phaser.Scene {
 
     this.createHud();
     this.createResultLayer();
+    this.updateLevelHud();
     this.bindInput();
     this.updateHud();
     this.updateWindHud();
@@ -231,7 +291,16 @@ export class GameScene extends Phaser.Scene {
     this.updateWeaponHud();
     this.updateUtilityHud();
 
-    analytics.track('battle_start');
+    analytics.track('level_start', {
+      level_id: this.level.id,
+      index: this.campaign.levelIndex + 1,
+      phase: this.aiPhase,
+      bot_profile: this.botProfile.id,
+    });
+    analytics.track('battle_start', {
+      level_id: this.level.id,
+      phase: this.aiPhase,
+    });
     this.beginTurn();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
@@ -262,14 +331,45 @@ export class GameScene extends Phaser.Scene {
     } else if (this.turn.state === TURN_STATE.RETREAT && this.canPlayerMove()) {
       // В отступлении игрок может только доехать остатком топлива.
       this.handleMovement(dt);
+    } else if (
+      this.turn.state === TURN_STATE.PLAYER_CONTROL &&
+      this.turn.activeSide === 'enemy'
+    ) {
+      this.updateBotTurn(dt);
     }
 
     if (
       this.turn.state === TURN_STATE.BATTLE_END &&
       Phaser.Input.Keyboard.JustDown(this.restartKey)
     ) {
-      this.restartBattle();
+      this.continueFromResult();
     }
+  }
+
+  /** Уровень из кампании, его механики, профиль бота и фаза (по числу побед). */
+  private loadLevelState(): void {
+    if (
+      !Number.isInteger(this.campaign.levelIndex) ||
+      this.campaign.levelIndex < 0 ||
+      this.campaign.levelIndex >= LEVELS.length
+    ) {
+      this.campaign.levelIndex = 0;
+    }
+    const level = LEVELS[this.campaign.levelIndex] ?? LEVELS[0];
+    if (!level) {
+      throw new Error('В configs/levels.ts нет ни одного уровня.');
+    }
+    this.level = level;
+    this.levelMechanics = new Set(level.enabledMechanics);
+    const profileId = level.botProfiles[0] ?? 'sniper';
+    this.botProfile = getBotProfile(profileId) ?? BOT_PROFILES[0];
+    this.aiPhase = getAiPhase(this.campaign.wins);
+    this.effectiveBotProfile = getPhaseProfile(this.botProfile, this.aiPhase);
+  }
+
+  /** Включена ли механика на текущем уровне (configs/levels.ts, enabledMechanics). */
+  private hasMechanic(flag: MechanicFlag): boolean {
+    return this.levelMechanics.has(flag);
   }
 
   private resetState(): void {
@@ -277,6 +377,7 @@ export class GameScene extends Phaser.Scene {
     this.playerWeapon = bazooka;
     this.enemyWeapon = bazooka;
     this.playerAmmo = createWeaponAmmo(WEAPONS);
+    this.enemyAmmo = createWeaponAmmo(WEAPONS);
     this.turn = new TurnStateMachine('player');
     this.projectile = null;
     this.playerHp = TANK.maxHp;
@@ -285,8 +386,7 @@ export class GameScene extends Phaser.Scene {
     this.playerPower = AIM.defaultPower;
     this.enemyAngle = AIM.defaultAngle;
     this.enemyPower = AIM.defaultPower;
-    this.enemyAccuracy = AI.accuracy;
-    this.enemyDamageMultiplier = 1;
+    this.enemyDamageMultiplier = getPhaseDamageMultiplier(this.aiPhase);
     this.wind = 0;
     this.previousWind = null;
     this.playerFuel = MOVEMENT.maxFuel;
@@ -295,7 +395,17 @@ export class GameScene extends Phaser.Scene {
     this.barrels = [];
     this.crates = [];
     this.playerUtilities = [];
+    this.enemyUtilities = [];
     this.retreatInterrupted = false;
+    this.botAim = createAimCorrectionState();
+    this.botPlayerHpBeforeShot = 0;
+    this.botFiredThisTurn = false;
+    this.botTurn = null;
+    this.botBadge = null;
+    this.botPowerBar = null;
+    this.botPowerFill = null;
+    this.botPowerText = null;
+    this.resultAction = 'retry';
   }
 
   /** Конфиг базуки — стартовое оружие игрока и оружие ИИ; без него бой невозможен. */
@@ -432,6 +542,7 @@ export class GameScene extends Phaser.Scene {
   /** Спавн ящика в TURN_START по расписанию (ходы 1, 3, 5, ...) и лимиту активных. */
   private spawnCrateIfDue(): void {
     if (this.turn.state !== TURN_STATE.TURN_START) return;
+    if (!this.hasMechanic('crates')) return;
     const activeCount = this.crates.filter((crate) => crate.alive).length;
     if (!shouldSpawnCrate(this.turn.turnNumber, activeCount)) return;
 
@@ -536,7 +647,7 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  /** Падение ящиков под ветром, приземление (купол скрывается) и подбор танком игрока. */
+  /** Падение ящиков под ветром, приземление (купол скрывается) и подбор любым живым танком. */
   private updateCrates(dt: number): void {
     for (const crate of this.crates) {
       if (!crate.alive) continue;
@@ -549,20 +660,24 @@ export class GameScene extends Phaser.Scene {
           crate.canopy.setVisible(false);
         }
       }
-      if (this.canPickupCrate(crate)) {
-        this.pickupCrate(crate);
+      if (this.canPickupCrate(crate, 'player')) {
+        this.pickupCrate(crate, 'player');
+        continue;
+      }
+      if (this.canPickupCrate(crate, 'enemy')) {
+        this.pickupCrate(crate, 'enemy');
       }
     }
   }
 
-  /** Подбирает только живой танк игрока (не в воздухе); ящик должен быть приземлён. */
-  private canPickupCrate(crate: CrateView): boolean {
-    if (this.playerHp <= 0 || this.playerTank.airborne) return false;
-    const center = this.getTankCenter('player');
+  /** Подбирает живой танк стороны (не в воздухе); ящик должен быть приземлён. */
+  private canPickupCrate(crate: CrateView, side: TurnSide): boolean {
+    if (this.getTankHp(side) <= 0 || this.getTank(side).airborne) return false;
+    const center = this.getTankCenter(side);
     return isCratePicked(crate, center.x, center.y);
   }
 
-  private pickupCrate(crate: CrateView): void {
+  private pickupCrate(crate: CrateView, side: TurnSide): void {
     if (!crate.alive) return;
     crate.alive = false;
     crate.root.destroy();
@@ -570,32 +685,41 @@ export class GameScene extends Phaser.Scene {
     const textY = crate.y - CRATE.height / 2 - CRATE_FX.pickupTextOffsetY;
 
     if (crate.kind === 'medkit') {
-      const before = this.playerHp;
-      this.playerHp = applyMedkit(this.playerHp, TANK.maxHp, CRATE.medkitHeal);
-      const healed = this.playerHp - before;
+      const before = this.getTankHp(side);
+      const next = applyMedkit(before, TANK.maxHp, CRATE.medkitHeal);
+      this.setTankHp(side, next);
+      const healed = next - before;
       this.updateHud();
       this.spawnPickupText(textX, textY, `+${healed}`, CRATE_TEXT_COLORS.medkit);
-      analytics.track('crate_picked', { kind: 'medkit', side: 'player', heal: healed });
+      analytics.track('crate_picked', { kind: 'medkit', side, heal: healed });
       return;
     }
 
     if (crate.kind === 'weapon') {
-      this.pickupWeaponReward(crate.weaponReward, textX, textY);
+      this.pickupWeaponReward(side, crate.weaponReward, textX, textY);
       return;
     }
 
-    this.pickupUtilityReward(crate.utilityId, textX, textY);
+    this.pickupUtilityReward(side, crate.utilityId, textX, textY);
   }
 
-  /** Оружейный ящик: добавляет заряды награды, не переключая доступное выбранное оружие. */
-  private pickupWeaponReward(reward: WeaponReward | null, x: number, y: number): void {
+  /** Оружейный ящик: добавляет заряды награды выбранной стороне, не трогая бесконечные −1. */
+  private pickupWeaponReward(
+    side: TurnSide,
+    reward: WeaponReward | null,
+    x: number,
+    y: number,
+  ): void {
     if (!reward) return;
-    const current = this.playerAmmo[reward.weaponId] ?? 0;
+    const ammo = side === 'player' ? this.playerAmmo : this.enemyAmmo;
+    const current = ammo[reward.weaponId] ?? 0;
     if (current !== -1) {
-      this.playerAmmo[reward.weaponId] = Math.max(0, current) + reward.ammo;
+      ammo[reward.weaponId] = Math.max(0, current) + reward.ammo;
     }
-    this.ensurePlayerWeaponAvailable();
-    this.updateWeaponHud();
+    if (side === 'player') {
+      this.ensurePlayerWeaponAvailable();
+      this.updateWeaponHud();
+    }
     const weaponName = getWeaponConfig(reward.weaponId)?.name ?? reward.weaponId;
     this.spawnPickupText(
       x,
@@ -605,26 +729,35 @@ export class GameScene extends Phaser.Scene {
     );
     analytics.track('crate_picked', {
       kind: 'weapon',
-      side: 'player',
+      side,
       weapon_id: reward.weaponId,
       ammo: reward.ammo,
     });
   }
 
-  /** Ящик с утилитой: включает временный модификатор до конца следующего хода игрока. */
-  private pickupUtilityReward(utilityId: UtilityId | null, x: number, y: number): void {
+  /** Ящик с утилитой: временный модификатор для стороны до конца её следующего хода. */
+  private pickupUtilityReward(
+    side: TurnSide,
+    utilityId: UtilityId | null,
+    x: number,
+    y: number,
+  ): void {
     if (!utilityId) return;
     const expiresAfterTurn = getUtilityExpiry(
       this.turn.turnNumber,
       this.turn.activeSide,
-      'player',
+      side,
     );
-    this.playerUtilities = addUtility(this.playerUtilities, utilityId, expiresAfterTurn);
-    this.updateUtilityHud();
+    if (side === 'player') {
+      this.playerUtilities = addUtility(this.playerUtilities, utilityId, expiresAfterTurn);
+      this.updateUtilityHud();
+    } else {
+      this.enemyUtilities = addUtility(this.enemyUtilities, utilityId, expiresAfterTurn);
+    }
     this.spawnPickupText(x, y, UTILITY_PICKUP_NAMES[utilityId], CRATE_TEXT_COLORS.utility);
     analytics.track('crate_picked', {
       kind: 'utility',
-      side: 'player',
+      side,
       utility_id: utilityId,
       expiresAfterTurn,
     });
@@ -705,6 +838,15 @@ export class GameScene extends Phaser.Scene {
         color: '#fff4dc',
         stroke: '#12303a',
         strokeThickness: 4,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(21);
+
+    // Строка уровня и фазы: по центру между HP-барами, под статусом и над ветром.
+    this.levelText = this.add
+      .text(GAME.width / 2, 40, '', {
+        ...topLabelStyle,
+        fontSize: '13px',
       })
       .setOrigin(0.5, 0)
       .setDepth(21);
@@ -954,7 +1096,7 @@ export class GameScene extends Phaser.Scene {
       .rectangle(0, 0, GAME.width, GAME.height, COLORS.ink, 0.72)
       .setOrigin(0, 0);
     const panel = this.add
-      .rectangle(GAME.width / 2, GAME.height / 2 - 10, 460, 280, COLORS.cream)
+      .rectangle(GAME.width / 2, GAME.height / 2 - 10, 560, 280, COLORS.cream)
       .setStrokeStyle(4, COLORS.ink);
 
     this.resultTitle = this.add
@@ -974,11 +1116,11 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const restartButton = this.add
-      .rectangle(GAME.width / 2, GAME.height / 2 + 52, 220, 56, COLORS.fireButton)
+    const resultButton = this.add
+      .rectangle(GAME.width / 2, GAME.height / 2 + 52, 240, 56, COLORS.fireButton)
       .setStrokeStyle(3, COLORS.ink)
       .setInteractive({ useHandCursor: true });
-    const restartLabel = this.add
+    this.resultButtonLabel = this.add
       .text(GAME.width / 2, GAME.height / 2 + 52, 'ЗАНОВО (R)', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '21px',
@@ -987,9 +1129,16 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    restartButton.on('pointerdown', () => this.restartBattle());
+    resultButton.on('pointerdown', () => this.continueFromResult());
 
-    this.resultLayer.add([shade, panel, this.resultTitle, this.resultSubtitle, restartButton, restartLabel]);
+    this.resultLayer.add([
+      shade,
+      panel,
+      this.resultTitle,
+      this.resultSubtitle,
+      resultButton,
+      this.resultButtonLabel,
+    ]);
   }
 
   private bindInput(): void {
@@ -1027,6 +1176,7 @@ export class GameScene extends Phaser.Scene {
     this.input.off('pointerup', this.handlePointerUp, this);
     this.input.off('pointerupoutside', this.handlePointerUp, this);
     this.game.events.off(Phaser.Core.Events.BLUR, this.handleBlur, this);
+    this.cancelBotTurn();
     this.resetMoveHeld();
     this.terrainRenderer.destroy();
   }
@@ -1244,24 +1394,26 @@ export class GameScene extends Phaser.Scene {
   /**
    * Лазерный прицел (утилита laser_sight): точные лучи разброса для хитскана,
    * для остального оружия — прямая линия вдоль ствола до первой преграды
-   * (танк, бочка, ящик, рельеф, иначе — до края экрана).
+   * (танк, бочка, ящик, рельеф, иначе — до края экрана). Работает для обеих сторон.
    */
-  private drawLaserSight(g: Phaser.GameObjects.Graphics): void {
-    const weapon = this.playerWeapon;
-    const muzzle = this.getMuzzle('player', this.playerAngle);
-    const baseAngle = Phaser.Math.RadToDeg(
-      this.getBarrelRotation('player', this.playerAngle),
-    );
+  private drawLaserSight(
+    g: Phaser.GameObjects.Graphics,
+    owner: TurnSide = 'player',
+    weapon: WeaponConfig = this.playerWeapon,
+    angleDeg: number = this.playerAngle,
+  ): void {
+    const muzzle = this.getMuzzle(owner, angleDeg);
+    const baseAngle = Phaser.Math.RadToDeg(this.getBarrelRotation(owner, angleDeg));
     const angles =
       weapon.category === 'hitscan'
         ? getSpreadAngles(baseAngle, weapon.projectilesCount, WEAPON_FX.shotgunSpreadDeg)
         : [baseAngle];
-    const targetCenter = this.getTankCenter('enemy');
+    const targetCenter = this.getTankCenter(owner === 'player' ? 'enemy' : 'player');
     const maxDistance = Math.hypot(GAME.width, GAME.height);
 
     g.lineStyle(CRATE_FX.laserWidth, COLORS.laserSight, CRATE_FX.laserAlpha);
-    for (const angleDeg of angles) {
-      const radians = Phaser.Math.DegToRad(angleDeg);
+    for (const angle of angles) {
+      const radians = Phaser.Math.DegToRad(angle);
       const dirX = Math.cos(radians);
       const dirY = Math.sin(radians);
       const hit = this.traceHitscanRay(muzzle.x, muzzle.y, dirX, dirY, targetCenter);
@@ -1273,13 +1425,7 @@ export class GameScene extends Phaser.Scene {
 
   private getMuzzle(owner: TurnSide, angleDeg: number): { x: number; y: number } {
     const tank = this.getTank(owner);
-    const pivotY = tank.root.y - TANK.turretPivotY;
-    const rotation = this.getBarrelRotation(owner, angleDeg);
-    const length = TANK.barrelLength + 4;
-    return {
-      x: tank.root.x + Math.cos(rotation) * length,
-      y: pivotY + Math.sin(rotation) * length,
-    };
+    return getBotMuzzlePoint(owner, tank.root.x, tank.root.y, angleDeg);
   }
 
   private getBarrelRotation(owner: TurnSide, angleDeg: number): number {
@@ -1295,10 +1441,14 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const weapon = owner === 'player' ? this.playerWeapon : this.enemyWeapon;
+    let weapon = owner === 'player' ? this.playerWeapon : this.enemyWeapon;
+    const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
     if (owner === 'player') {
-      const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
       if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
+    } else if (!canUseWeapon(weapon, this.enemyAmmo, ownTurn)) {
+      // Страховка: если выбранное оружие ИИ вдруг недоступно — бесконечная базука.
+      weapon = this.loadWeapon();
+      this.enemyWeapon = weapon;
     }
 
     const angle = owner === 'player' ? this.playerAngle : this.enemyAngle;
@@ -1314,6 +1464,11 @@ export class GameScene extends Phaser.Scene {
       consumeWeaponAmmo(weapon, this.playerAmmo);
       this.ensurePlayerWeaponAvailable();
       this.updateWeaponHud();
+    } else {
+      // Боезапас ИИ и запоминание HP игрока до выстрела для пристрелки.
+      consumeWeaponAmmo(weapon, this.enemyAmmo);
+      this.botPlayerHpBeforeShot = this.playerHp;
+      this.botFiredThisTurn = true;
     }
 
     this.trajectoryGraphics.clear();
@@ -1365,10 +1520,13 @@ export class GameScene extends Phaser.Scene {
 
     const steps = 4;
     const h = Math.min(dt, 0.04) / steps;
-    const gravity =
-      projectile.owner === 'player'
-        ? getEffectiveGravity(PROJECTILE.gravity, this.playerUtilities, this.turn.turnNumber)
-        : PROJECTILE.gravity;
+    const ownerUtilities =
+      projectile.owner === 'player' ? this.playerUtilities : this.enemyUtilities;
+    const gravity = getEffectiveGravity(
+      PROJECTILE.gravity,
+      ownerUtilities,
+      this.turn.turnNumber,
+    );
     const modifiers = {
       gravity,
       windAcceleration: windAcceleration(this.wind, projectile.weapon.affectedByWind),
@@ -1717,6 +1875,7 @@ export class GameScene extends Phaser.Scene {
     y: number,
     source: string,
   ): void {
+    if (!this.hasMechanic('knockback')) return;
     if (!(profile.knockbackForce > 0)) return;
 
     for (const side of ['player', 'enemy'] as const) {
@@ -1883,7 +2042,12 @@ export class GameScene extends Phaser.Scene {
             damage * getUtilityDamageMultiplier(this.playerUtilities, this.turn.turnNumber),
           );
         } else {
-          damage = Math.round(damage * this.enemyDamageMultiplier);
+          // Урон ИИ: множитель фазы 2 (×1.3) и утилита damage_x2 (×2), если активна.
+          damage = Math.round(
+            damage *
+              this.enemyDamageMultiplier *
+              getUtilityDamageMultiplier(this.enemyUtilities, this.turn.turnNumber),
+          );
         }
       }
       if (damage <= 0) continue;
@@ -1950,72 +2114,383 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private findEnemyShot(): { angle: number; power: number } {
-    const target = this.getTankCenter('player');
-    const targetX = target.x;
-    const targetY = target.y;
-    let best = { angle: 50, power: 65, score: Number.POSITIVE_INFINITY };
-
-    for (let angle = AI.minAngle; angle <= AI.maxAngle; angle += AI.angleStep) {
-      for (let power = AI.minPower; power <= AI.maxPower; power += AI.powerStep) {
-        const impact = this.simulateEnemyShot(angle, power);
-        const distance = Phaser.Math.Distance.Between(
-          impact.x,
-          impact.y,
-          targetX,
-          targetY,
-        );
-        if (distance < best.score) {
-          best = { angle, power, score: distance };
-        }
-      }
-    }
-
-    const errorScale = 1 - this.enemyAccuracy;
-    const angleNoise = Phaser.Math.FloatBetween(-1, 1) * errorScale * 24;
-    const powerNoise = Phaser.Math.FloatBetween(-1, 1) * errorScale * 20;
-
-    return {
-      angle: Phaser.Math.Clamp(best.angle + angleNoise, AIM.minAngle, AIM.maxAngle),
-      power: Phaser.Math.Clamp(best.power + powerNoise, AIM.minPower, AIM.maxPower),
+  /** Запускает читаемую цепочку хода ИИ: пауза размышления → оружие → движение → ... */
+  private startBotTurn(): void {
+    this.cancelBotTurn();
+    this.botFiredThisTurn = false;
+    this.botPlayerHpBeforeShot = this.playerHp;
+    this.botTurn = {
+      stage: 'think',
+      elapsedMs: 0,
+      moveTargetX: null,
+      moveRemaining: 0,
+      aimFromAngle: this.enemyAngle,
+      aimToAngle: this.enemyAngle,
+      powerFrom: 0,
+      powerTo: this.enemyPower,
     };
+    this.updateStatus('ПРОТИВНИК ДУМАЕТ…');
   }
 
-  private simulateEnemyShot(angle: number, power: number): { x: number; y: number } {
-    const muzzle = this.getMuzzle('enemy', angle);
-    const velocity = computeLaunchVelocity('enemy', angle, power);
-    const motion: ProjectileMotion = {
-      x: muzzle.x,
-      y: muzzle.y,
-      vx: velocity.vx,
-      vy: velocity.vy,
-    };
-    const step = 0.07;
-    const modifiers = {
-      gravity: PROJECTILE.gravity,
-      windAcceleration: windAcceleration(this.wind, this.enemyWeapon.affectedByWind),
-    };
-    const target = this.getTankCenter('player');
-    const targetX = target.x;
-    const targetY = target.y;
+  /** Отменяет цепочку ИИ и уничтожает её визуальные объекты (бейдж, шкалу силы). */
+  private cancelBotTurn(): void {
+    this.botTurn = null;
+    this.destroyBotObjects();
+  }
 
-    for (let i = 0; i < 90; i += 1) {
-      stepProjectile(motion, step, modifiers);
+  private destroyBotObjects(): void {
+    if (this.botBadge) {
+      this.botBadge.destroy(true);
+      this.botBadge = null;
+    }
+    if (this.botPowerBar) {
+      this.botPowerBar.destroy(true);
+      this.botPowerBar = null;
+    }
+    this.botPowerFill = null;
+    this.botPowerText = null;
+  }
 
-      const hitDistance = Phaser.Math.Distance.Between(
-        motion.x,
-        motion.y,
-        targetX,
-        targetY,
-      );
-      if (hitDistance <= TANK.hitRadius) return { x: motion.x, y: motion.y };
-      if (motion.x < 0 || motion.x > GAME.width + 40 || motion.y > GAME.height + 200) {
-        return { x: motion.x, y: motion.y };
-      }
-      if (this.terrain.isSolid(motion.x, motion.y)) return { x: motion.x, y: motion.y };
+  /** Один кадр цепочки ИИ; планирование выстрела выполняется один раз за ход. */
+  private updateBotTurn(dt: number): void {
+    const bot = this.botTurn;
+    if (!bot) return;
+    if (
+      this.turn.state !== TURN_STATE.PLAYER_CONTROL ||
+      this.turn.activeSide !== 'enemy'
+    ) {
+      this.cancelBotTurn();
+      return;
+    }
+    if (this.playerHp <= 0 || this.enemyHp <= 0) {
+      // Страховка: бой завершился до выстрела ИИ (например, падение при приземлении).
+      this.cancelBotTurn();
+      this.turn.beginProjectile();
+      this.turn.beginRetreat();
+      this.finishTurn();
+      return;
     }
 
-    return { x: motion.x, y: motion.y };
+    bot.elapsedMs += dt * 1000;
+
+    switch (bot.stage) {
+      case 'think':
+        // Пауза ≥ AI.thinkMs; если враг в воздухе — ждём приземления.
+        if (bot.elapsedMs >= AI.thinkMs && !this.enemyTank.airborne) {
+          this.planBotTurn(bot);
+        }
+        break;
+      case 'weapon':
+        if (bot.elapsedMs >= AI.weaponShowMs) {
+          if (bot.moveTargetX !== null) {
+            bot.stage = 'move';
+            bot.elapsedMs = 0;
+            this.updateStatus('ПРОТИВНИК ПЕРЕДВИГАЕТСЯ…');
+          } else {
+            this.beginBotAim(bot);
+          }
+        }
+        break;
+      case 'move':
+        this.updateBotMove(bot, dt);
+        break;
+      case 'aim':
+        this.updateBotAim(bot);
+        break;
+      case 'power':
+        this.updateBotPower(bot);
+        break;
+    }
+  }
+
+  /** Конец паузы размышления: выбор оружия и план движения (один раз за ход). */
+  private planBotTurn(bot: BotTurnState): void {
+    const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
+    const weapon =
+      chooseBotWeapon(this.effectiveBotProfile, WEAPONS, this.enemyAmmo, ownTurn) ??
+      this.loadWeapon();
+    this.enemyWeapon = weapon;
+
+    const crateTargets = this.crates
+      .filter((crate) => crate.alive)
+      .map((crate) => ({
+        x: crate.x,
+        y: crate.y,
+        alive: crate.alive,
+        landed: crate.landed,
+      }));
+    const move = planBotMove({
+      profile: this.effectiveBotProfile,
+      botX: this.enemyTank.x,
+      botY: this.enemyTank.root.y,
+      playerX: this.playerTank.x,
+      playerY: this.playerTank.root.y,
+      crates: crateTargets,
+      surfaceYAt: (x) => this.terrain.surfaceYAt(x),
+      airborne: this.enemyTank.airborne,
+    });
+    bot.moveTargetX = move.distance > AI.moveEpsilon ? move.targetX : null;
+    bot.moveRemaining = move.distance;
+    bot.stage = 'weapon';
+    bot.elapsedMs = 0;
+
+    this.showBotWeaponBadge(weapon);
+    this.updateStatus(`ПРОТИВНИК: ${weapon.name.toUpperCase()}`);
+  }
+
+  /** Плавное перемещение врага к огневой точке по рельефу (не дальше плана и топлива). */
+  private updateBotMove(bot: BotTurnState, dt: number): void {
+    if (this.enemyTank.airborne) return;
+    const targetX = bot.moveTargetX;
+    if (targetX === null) {
+      this.beginBotAim(bot);
+      return;
+    }
+    const remaining = targetX - this.enemyTank.x;
+    const distanceLeft = Math.abs(remaining);
+    if (distanceLeft <= AI.moveEpsilon) {
+      this.setEnemyTankX(targetX);
+      bot.moveRemaining = 0;
+      this.beginBotAim(bot);
+      return;
+    }
+
+    const prevX = this.enemyTank.x;
+    const step = Math.min(distanceLeft, MOVEMENT.speed * dt);
+    const nextX = Phaser.Math.Clamp(
+      prevX + Math.sign(remaining) * step,
+      MOVEMENT.minX,
+      MOVEMENT.maxX,
+    );
+    this.setEnemyTankX(nextX);
+    bot.moveRemaining = Math.abs(targetX - nextX);
+    this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+    this.updateBotOverlayPosition();
+
+    if (
+      bot.moveRemaining <= AI.moveEpsilon ||
+      nextX === targetX ||
+      Math.abs(nextX - prevX) < 1e-9
+    ) {
+      this.setEnemyTankX(targetX);
+      bot.moveRemaining = 0;
+      this.beginBotAim(bot);
+    }
+  }
+
+  /** Ставит танк врага на X и привязывает к поверхности рельефа. */
+  private setEnemyTankX(x: number): void {
+    this.enemyTank.x = x;
+    this.enemyTank.root.x = x;
+    this.enemyTank.root.y = this.terrain.surfaceYAt(x);
+  }
+
+  /** План выстрела (один раз, после движения) + ошибка прицела и пристрелка. */
+  private beginBotAim(bot: BotTurnState): void {
+    const missStreak = getEffectiveMissStreak(this.botAim, this.enemyTank.x);
+    const target = this.getTankCenter('player');
+    const barrels = this.barrels
+      .filter((barrel) => barrel.alive)
+      .map((barrel) => ({
+        x: barrel.x,
+        y: barrel.y,
+        radius: barrel.radius,
+        alive: barrel.alive,
+      }));
+    const crates = this.crates
+      .filter((crate) => crate.alive)
+      .map((crate) => ({
+        x: crate.x,
+        y: crate.y,
+        radius: crate.radius,
+        alive: crate.alive,
+      }));
+    const gravity = getEffectiveGravity(
+      PROJECTILE.gravity,
+      this.enemyUtilities,
+      this.turn.turnNumber,
+    );
+    const shot = planBotShot({
+      weapon: this.enemyWeapon,
+      profile: this.effectiveBotProfile,
+      side: 'enemy',
+      botX: this.enemyTank.x,
+      botY: this.enemyTank.root.y,
+      targetX: target.x,
+      targetY: target.y,
+      barrels,
+      crates,
+      terrain: this.terrain,
+      wind: this.wind,
+      gravity,
+      missStreak,
+    });
+
+    bot.aimFromAngle = this.enemyAngle;
+    bot.aimToAngle = shot.angle;
+    bot.powerFrom = 0;
+    bot.powerTo = shot.power;
+    bot.elapsedMs = 0;
+    bot.stage = 'aim';
+    this.updateStatus('ПРОТИВНИК ЦЕЛИТСЯ…');
+
+    if (missStreak > 0 && shot.errorScale < 1) {
+      analytics.track('bot_aim_corrected', {
+        level_id: this.level.id,
+        miss_streak: missStreak,
+        error_scale: shot.errorScale,
+      });
+    }
+  }
+
+  /** Плавный поворот ствола к целевому углу за AI.aimTurnMs. */
+  private updateBotAim(bot: BotTurnState): void {
+    const duration = Math.max(1, AI.aimTurnMs);
+    const t = Phaser.Math.Clamp(bot.elapsedMs / duration, 0, 1);
+    this.enemyAngle = bot.aimFromAngle + (bot.aimToAngle - bot.aimFromAngle) * t;
+    this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+    this.updateBotOverlayPosition();
+    this.drawEnemyLaserIfActive();
+    if (t >= 1) {
+      this.enemyAngle = bot.aimToAngle;
+      this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+      this.beginBotPower(bot);
+    }
+  }
+
+  /** Визуальный набор силы: шкала над врагом от 0 до целевой силы за AI.powerChargeMs. */
+  private beginBotPower(bot: BotTurnState): void {
+    bot.stage = 'power';
+    bot.elapsedMs = 0;
+    bot.powerFrom = 0;
+    this.createBotPowerBar();
+    this.updateBotPowerBar(0);
+    this.updateBotOverlayPosition();
+    this.updateStatus('ПРОТИВНИК НАБИРАЕТ СИЛУ…');
+  }
+
+  private updateBotPower(bot: BotTurnState): void {
+    const duration = Math.max(1, AI.powerChargeMs);
+    const t = Phaser.Math.Clamp(bot.elapsedMs / duration, 0, 1);
+    const power = bot.powerFrom + (bot.powerTo - bot.powerFrom) * t;
+    this.updateBotPowerBar(power);
+    this.updateBotOverlayPosition();
+    this.drawEnemyLaserIfActive();
+    if (t >= 1) {
+      this.enemyAngle = bot.aimToAngle;
+      this.enemyPower = bot.powerTo;
+      this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+      this.botTurn = null;
+      this.destroyBotObjects();
+      this.trajectoryGraphics.clear();
+      this.launchShot('enemy');
+    }
+  }
+
+  /** Лазерный прицел врага (утилита laser_sight) во время прицеливания и набора силы. */
+  private drawEnemyLaserIfActive(): void {
+    this.trajectoryGraphics.clear();
+    if (!isUtilityActive(this.enemyUtilities, 'laser_sight', this.turn.turnNumber)) return;
+    this.drawLaserSight(this.trajectoryGraphics, 'enemy', this.enemyWeapon, this.enemyAngle);
+  }
+
+  /** Процедурный бейдж выбранного оружия над вражеским танком (до выстрела). */
+  private showBotWeaponBadge(weapon: WeaponConfig): void {
+    this.destroyBotObjects();
+    const container = this.add
+      .container(this.enemyTank.root.x, this.enemyTank.root.y - BOT_FX.badgeOffsetY)
+      .setDepth(BOT_FX.depth);
+    const background = this.add
+      .rectangle(0, 0, BOT_FX.badgeWidth, BOT_FX.badgeHeight, COLORS.botBadge)
+      .setStrokeStyle(2, COLORS.ink);
+    const accentColor =
+      weapon.category === 'hitscan'
+        ? COLORS.tracer
+        : weapon.category === 'ricochet_timer'
+          ? COLORS.grenadeProjectile
+          : COLORS.fireButton;
+    const accent = this.add.circle(
+      -BOT_FX.badgeWidth / 2 + BOT_FX.badgeAccentOffsetX,
+      0,
+      BOT_FX.badgeAccentRadius,
+      accentColor,
+    );
+    const label = this.add
+      .text(8, 0, weapon.name, {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: `${BOT_FX.badgeTextSize}px`,
+        fontStyle: 'bold',
+        color: '#fff4dc',
+      })
+      .setOrigin(0.5);
+    container.add([background, accent, label]);
+    this.botBadge = container;
+  }
+
+  /** Шкала силы над врагом: подпись «СИЛА N» и заполняющаяся полоса. */
+  private createBotPowerBar(): void {
+    if (this.botPowerBar) {
+      this.botPowerBar.destroy(true);
+      this.botPowerBar = null;
+    }
+    const container = this.add
+      .container(this.enemyTank.root.x, this.enemyTank.root.y - BOT_FX.powerOffsetY)
+      .setDepth(BOT_FX.depth);
+    const background = this.add
+      .rectangle(0, 0, BOT_FX.powerWidth, BOT_FX.powerHeight, COLORS.botPowerBack, 0.92)
+      .setStrokeStyle(2, COLORS.ink);
+    const barBack = this.add
+      .rectangle(
+        -BOT_FX.powerBarWidth / 2,
+        BOT_FX.powerBarOffsetY,
+        BOT_FX.powerBarWidth,
+        BOT_FX.powerBarHeight,
+        COLORS.hpBack,
+      )
+      .setOrigin(0, 0.5);
+    const fill = this.add
+      .rectangle(
+        -BOT_FX.powerBarWidth / 2,
+        BOT_FX.powerBarOffsetY,
+        BOT_FX.powerBarWidth,
+        BOT_FX.powerBarHeight,
+        COLORS.botPower,
+      )
+      .setOrigin(0, 0.5);
+    fill.scaleX = 0;
+    const label = this.add
+      .text(0, BOT_FX.powerTextOffsetY, 'СИЛА 0', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: `${BOT_FX.powerTextSize}px`,
+        fontStyle: 'bold',
+        color: '#fff4dc',
+      })
+      .setOrigin(0.5);
+    container.add([background, barBack, fill, label]);
+    this.botPowerBar = container;
+    this.botPowerFill = fill;
+    this.botPowerText = label;
+  }
+
+  private updateBotPowerBar(power: number): void {
+    const ratio = AI.maxPower > 0 ? Phaser.Math.Clamp(power / AI.maxPower, 0, 1) : 0;
+    if (this.botPowerFill) {
+      this.botPowerFill.scaleX = ratio;
+    }
+    if (this.botPowerText) {
+      this.botPowerText.setText(`СИЛА ${Math.round(power)}`);
+    }
+  }
+
+  private updateBotOverlayPosition(): void {
+    const rootX = this.enemyTank.root.x;
+    const rootY = this.enemyTank.root.y;
+    if (this.botBadge) {
+      this.botBadge.setPosition(rootX, rootY - BOT_FX.badgeOffsetY);
+    }
+    if (this.botPowerBar) {
+      this.botPowerBar.setPosition(rootX, rootY - BOT_FX.powerOffsetY);
+    }
   }
 
   /** Проверяет, что отложенный таймер всё ещё относится к текущему бою/ходу. */
@@ -2037,14 +2512,22 @@ export class GameScene extends Phaser.Scene {
   private beginTurn(): void {
     const activeX =
       this.turn.activeSide === 'player' ? this.playerTank.x : this.enemyTank.x;
-    this.wind = generateWind(this.previousWind, activeX, GAME.width);
-    this.previousWind = this.wind;
+    if (this.hasMechanic('wind')) {
+      this.wind = generateWind(this.previousWind, activeX, GAME.width);
+      this.previousWind = this.wind;
+    } else {
+      // На уровнях без флага wind ветер всегда 0 (generateWind не вызывается).
+      this.wind = 0;
+      this.previousWind = null;
+    }
     this.updateWindHud();
 
     analytics.track('turn_start', {
       side: this.turn.activeSide,
       turn: this.turn.turnNumber,
       wind: this.wind,
+      level_id: this.level.id,
+      phase: this.aiPhase,
     });
     this.spawnCrateIfDue();
     this.turn.completeTurnStart();
@@ -2063,41 +2546,32 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    this.updateStatus('ХОД ПРОТИВНИКА');
     this.setFireEnabled(false);
-
-    const turn = this.turn;
-    const side = turn.activeSide;
-    const turnNumber = turn.turnNumber;
-    this.time.delayedCall(AI.turnDelayMs, () => {
-      if (!this.isSameTurn(turn, TURN_STATE.PLAYER_CONTROL, side, turnNumber)) {
-        return;
-      }
-      const shot = this.findEnemyShot();
-      this.enemyAngle = shot.angle;
-      this.enemyPower = shot.power;
-      this.updateTurretAngles();
-
-      this.time.delayedCall(AI.shotDelayMs, () => {
-        if (!this.isSameTurn(turn, TURN_STATE.PLAYER_CONTROL, side, turnNumber)) {
-          return;
-        }
-        this.launchShot('enemy');
-      });
-    });
+    this.startBotTurn();
   }
 
   /** Завершение паузы RETREAT: TURN_END → BATTLE_END или следующий TURN_START. */
   private finishTurn(): void {
     if (!this.turn.canTransition(TURN_STATE.TURN_END)) return;
     const endedTurnNumber = this.turn.turnNumber;
+    const endedSide = this.turn.activeSide;
     this.retreatInterrupted = false;
+    this.cancelBotTurn();
     this.turn.finishRetreat();
+
+    // Пристрелка ИИ: попадание/промах определяем по HP игрока до выстрела врага.
+    if (endedSide === 'enemy' && this.botFiredThisTurn) {
+      const hit = this.playerHp < this.botPlayerHpBeforeShot;
+      this.botAim = updateAimCorrection(this.botAim, this.enemyTank.x, hit);
+      this.botFiredThisTurn = false;
+    }
+
     const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
     const playerWon = this.enemyHp <= 0;
     this.turn.finishTurn(battleOver);
-    // Утилиты истекают в конце хода с номером expiresAfterTurn (до смены хода).
+    // Утилиты обеих сторон истекают в конце хода с номером expiresAfterTurn (до смены хода).
     this.playerUtilities = expireUtilities(this.playerUtilities, endedTurnNumber);
+    this.enemyUtilities = expireUtilities(this.enemyUtilities, endedTurnNumber);
     this.updateUtilityHud();
 
     if (this.turn.state === TURN_STATE.BATTLE_END) {
@@ -2113,23 +2587,66 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    this.cancelBotTurn();
     this.trajectoryGraphics.clear();
     this.setFireEnabled(false);
     this.resetMoveHeld();
     this.updateStatus('Бой окончен');
 
-    this.resultTitle.setText(playerWon ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ');
-    this.resultTitle.setColor(playerWon ? '#1f9d8b' : '#d95d39');
-    this.resultSubtitle.setText(
-      playerWon ? 'Вражеский танк уничтожен.' : 'Ваш танк уничтожен.',
-    );
-    this.resultLayer.setVisible(true);
+    const isLastLevel = this.campaign.levelIndex >= LEVELS.length - 1;
+    if (playerWon) {
+      // Победа в уровне засчитывается один раз (guard resultLayer.visible выше).
+      this.campaign.wins += 1;
+    }
 
-    analytics.track('battle_end', { result: playerWon ? 'win' : 'lose' });
+    analytics.track(playerWon ? 'level_win' : 'level_fail', {
+      level_id: this.level.id,
+      phase: this.aiPhase,
+    });
+    analytics.track('battle_end', {
+      result: playerWon ? 'win' : 'lose',
+      level_id: this.level.id,
+      phase: this.aiPhase,
+    });
+
+    if (playerWon && !isLastLevel) {
+      const nextLevel = LEVELS[this.campaign.levelIndex + 1] ?? this.level;
+      const nextPhase = getAiPhase(this.campaign.wins);
+      this.resultAction = 'next';
+      this.resultTitle.setText('УРОВЕНЬ ПРОЙДЕН!');
+      this.resultTitle.setColor('#1f9d8b');
+      let subtitle = `Следующий уровень: «${nextLevel.name}»`;
+      if (nextPhase === 2) {
+        subtitle += ' · ФАЗА 2';
+      }
+      this.resultSubtitle.setText(subtitle);
+      this.resultButtonLabel.setText('ДАЛЬШЕ (R)');
+    } else if (playerWon) {
+      this.resultAction = 'reset';
+      this.resultTitle.setText('КАМПАНИЯ ПРОЙДЕНА!');
+      this.resultTitle.setColor('#1f9d8b');
+      this.resultSubtitle.setText('Все 4 уровня пройдены! Фаза 2: враг точнее и больнее.');
+      this.resultButtonLabel.setText('ЗАНОВО (R)');
+    } else {
+      this.resultAction = 'retry';
+      this.resultTitle.setText('ПОРАЖЕНИЕ');
+      this.resultTitle.setColor('#d95d39');
+      this.resultSubtitle.setText('Ваш танк уничтожен.');
+      this.resultButtonLabel.setText('ПОВТОРИТЬ (R)');
+    }
+    this.resultLayer.setVisible(true);
   }
 
-  private restartBattle(): void {
+  /** R или кнопка на экране результата: дальше / повторить / заново (сброс кампании). */
+  private continueFromResult(): void {
+    if (this.turn.state !== TURN_STATE.BATTLE_END) return;
     analytics.track('battle_restart');
+    if (this.resultAction === 'next') {
+      this.campaign.levelIndex = Math.min(LEVELS.length - 1, this.campaign.levelIndex + 1);
+    } else if (this.resultAction === 'reset') {
+      this.campaign.levelIndex = 0;
+      this.campaign.wins = 0;
+    }
     this.scene.restart();
   }
 
@@ -2330,6 +2847,17 @@ export class GameScene extends Phaser.Scene {
 
   private updateStatus(text: string): void {
     this.statusText.setText(text);
+  }
+
+  /** Строка HUD «УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N» (в фазе 2 выделяется цветом). */
+  private updateLevelHud(): void {
+    if (!this.levelText || !this.level) return;
+    const levelNumber = this.campaign.levelIndex + 1;
+    const phase = getAiPhase(this.campaign.wins);
+    this.levelText.setText(
+      `УРОВЕНЬ ${levelNumber}/${LEVELS.length} · ${this.level.name.toUpperCase()} · ФАЗА ${phase}`,
+    );
+    this.levelText.setColor(phase === 2 ? '#b23a1f' : '#12303a');
   }
 
   /** Перерисовывает шкалу ветра; вызывается только при смене ветра (начало хода). */

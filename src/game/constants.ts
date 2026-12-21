@@ -1,5 +1,7 @@
 // Все игровые числа TopTanks собраны здесь, чтобы правила было легко менять.
 
+import type { BotArchetype } from './configs/types.ts';
+
 export const GAME = {
   width: 960,
   height: 640,
@@ -48,6 +50,10 @@ export const COLORS = {
   crateUtility: 0x4aa7e8,
   crateSymbol: 0xfff4dc,
   laserSight: 0xff4d6d,
+  // Визуал цепочки хода ИИ (срез 8): бейдж оружия и шкала силы над танком врага.
+  botBadge: 0x1d4a55,
+  botPower: 0xffb703,
+  botPowerBack: 0x0a2027,
   explosion: 0xffb703,
   damage: 0xfff4dc,
   fireButton: 0xffb703,
@@ -98,6 +104,8 @@ export const TANK = {
   maxHp: 100,
   turretPivotY: 30,
   barrelLength: 46,
+  // Смещение дула за конец ствола (используется сценой и планировщиком ИИ).
+  barrelTipOffset: 4,
   hitRadius: 28,
   hitOffsetY: 18,
 } as const;
@@ -172,16 +180,44 @@ export const MOVEMENT = {
   maxX: GAME.width - 36,
 } as const;
 
+// Предпочтения оружия по архетипам ботов (ГДД §8.2, срез 8).
+const AI_WEAPON_PREFERENCES: Readonly<Record<BotArchetype, readonly string[]>> = {
+  sniper: ['shotgun', 'bazooka', 'grenade'],
+  demolitionist: ['bazooka', 'grenade', 'shotgun'],
+  loot_hunter: ['bazooka', 'shotgun', 'grenade'],
+  aggressor: ['shotgun', 'bazooka', 'grenade'],
+};
+
+// ИИ (срез 8): тайминги читаемой цепочки действий (ГДД §8.3, пауза ≥ 0.5 с),
+// сетка перебора выстрела и предпочтения оружия архетипов.
 export const AI = {
-  turnDelayMs: 850,
-  shotDelayMs: 500,
-  accuracy: 0.72,
+  thinkMs: 650,
+  weaponShowMs: 600,
+  aimTurnMs: 520,
+  powerChargeMs: 560,
+  moveEpsilon: 2,
   minAngle: 15,
   maxAngle: 75,
   minPower: 25,
   maxPower: 100,
   angleStep: 3,
   powerStep: 5,
+  weaponPreferences: AI_WEAPON_PREFERENCES,
+} as const;
+
+// Фаза 2 (ДЗ2): после 3 побед меняются ровно 2 параметра ИИ — точность и урон.
+export const AI_PHASE = {
+  winsForPhaseTwo: 3,
+  phaseTwoAccuracyErrorScale: 0.65,
+  phaseTwoDamageMultiplier: 1.3,
+} as const;
+
+// Управляемая ошибка прицела и пристрелка после промаха (ГДД §8.1).
+export const AI_ERROR = {
+  maxAngleErrorDeg: 20,
+  maxPowerError: 18,
+  maxMissStreak: 4,
+  positionResetDistance: 6,
 } as const;
 
 // Тайминги фаз хода (мс): отступление после выстрела (ГДД §5) и пауза до экрана результата.
@@ -283,4 +319,45 @@ export const CRATE_TEXT_COLORS = {
   medkit: '#7dffb0',
   weapon: '#ffd166',
   utility: '#a8e6ff',
+} as const;
+
+// Поведение ИИ (срез 8): параметры симуляции выстрела, движения по архетипам.
+export const AI_BEHAVIOR = {
+  // Шаг и предел времени симуляции полёта (≈5.6 с покрывает таймер гранаты 3 с).
+  simStepSec: 0.04,
+  simMaxSteps: 140,
+  // Хитскан не зависит от силы — фиксируем силу для сетки и ошибки прицела.
+  hitscanPower: AIM.defaultPower,
+  // Сканирование позиций для снайпера и допуск «танк стоит на земле».
+  moveScanStep: 6,
+  airborneTolerance: 2,
+  // Снайпер: вес возвышенности и дистанции до игрока + порог выигрыша (не дёргаться).
+  sniperHeightWeight: 1,
+  sniperDistanceWeight: 0.35,
+  sniperMinGain: 16,
+  // Агрессор: не подъезжает ближе этого расстояния к игроку.
+  aggressorStopDistance: 130,
+  // Охотник за лутом: останавливается внутри радиуса подбора ящика.
+  lootStopOffset: CRATE.pickupRadius / 2,
+  // Запас хода по умолчанию совпадает с топливом игрока (150 px).
+  defaultMoveDistance: MOVEMENT.maxFuel / MOVEMENT.fuelPerPixel,
+} as const;
+
+// Визуал читаемой цепочки ИИ (только view/GameScene): бейдж оружия и шкала силы.
+export const BOT_FX = {
+  depth: 12,
+  badgeWidth: 128,
+  badgeHeight: 30,
+  badgeOffsetY: 112,
+  badgeTextSize: 14,
+  badgeAccentOffsetX: 20,
+  badgeAccentRadius: 6,
+  powerWidth: 104,
+  powerHeight: 26,
+  powerOffsetY: 78,
+  powerTextOffsetY: -7,
+  powerTextSize: 12,
+  powerBarWidth: 92,
+  powerBarHeight: 8,
+  powerBarOffsetY: 6,
 } as const;

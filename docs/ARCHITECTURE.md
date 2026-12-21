@@ -1,9 +1,9 @@
 # Архитектура TopTanks
 
 Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас** и **целевая
-структура ДЗ2** — часть её уже реализована срезами 1–7, остальное помечено как план.
+структура ДЗ2** — часть её уже реализована срезами 1–8, остальное помечено как план.
 
-Статус на срез 7 подготовки к ДЗ2:
+Статус на срез 8 подготовки к ДЗ2:
 - срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
   ботов, уровней) и `src/game/core/events.ts` (реестр событий аналитики);
 - срез 2: 1D-сетка высот заменена 2D-маской рельефа — `src/game/core/terrainMask.ts`
@@ -67,16 +67,33 @@
   `CRATE.weaponRewards`) и утилита (`damage_x2`, `laser_sight`, `low_gravity`); утилиты игрока
   действуют до конца следующего хода игрока, отображаются строкой в HUD и истекают в
   `finishTurn()`; события `crate_spawned`, `crate_picked`, `crate_destroyed`;
+- срез 8: добавлена чистая логика ИИ `src/game/core/bot.ts` (+ unit-тесты `bot.test.mjs`):
+  `getAiPhase`, `getPhaseProfile`, `getPhaseDamageMultiplier`, `getAimErrorScale`,
+  `applyAimError`, `createAimCorrectionState`/`updateAimCorrection`/`getEffectiveMissStreak`,
+  `chooseBotWeapon`, `planBotMove`, `getBotMuzzlePoint`, `planBotShot`. В `constants.ts` —
+  `AI_PHASE`, `AI_ERROR`, `AI_BEHAVIOR`, `BOT_FX`, новые тайминги/предпочтения в `AI`,
+  `TANK.barrelTipOffset`, цвета бейджа/шкалы. В `GameScene.ts` подключены 4 уровня кампании
+  из `configs/levels.ts` (профили `configs/bots.ts`: sniper → sniper → loot_hunter →
+  demolitionist, флаги `enabledMechanics`: ветер/бочки/ящики/отбрасывание), кампания в памяти
+  сцены (`levelIndex`, `wins`), фаза 2 после 3 побед (точность ×0.65 к `accuracyError`, урон
+  ×1.3), управляемая ошибка и пристрелка с `bot_aim_corrected`, читаемая цепочка хода ИИ
+  (пауза → бейдж оружия → движение → плавный поворот ствола → шкала силы → выстрел; отмена
+  при рестарте/бое), выбор оружия и боезапас ИИ (`enemyAmmo`), движение ИИ с топливом, общий
+  подбор ящиков обеими сторонами и утилиты врага (`damage_x2`, `low_gravity`, `laser_sight`),
+  строка HUD `УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N`, экран результата с переходами
+  (`ДАЛЬШЕ`/`ПОВТОРИТЬ`/`ЗАНОВО`), события `level_start`, `level_win`, `level_fail`,
+  `bot_aim_corrected` и `level_id`/`phase` в `battle_start`/`battle_end`/`turn_start`;
 - `AnalyticsService` использует типы событий из `core/events.ts`; сцена шлёт `turn_start`,
   `weapon_selected`, `shot_fired`, `projectile_hit`, `barrel_exploded`, `unit_knocked`,
-  `fall_damage`, `ring_out`, `crate_spawned`, `crate_picked`, `crate_destroyed` и прежние
-  6 событий ДЗ1;
-- боевой цикл ДЗ1 (баллистика, урон, ИИ, ходы, рестарт) сохранён; кислота внизу карты —
+  `fall_damage`, `ring_out`, `crate_spawned`, `crate_picked`, `crate_destroyed`,
+  `level_start`, `level_win`, `level_fail`, `bot_aim_corrected` и прежние 6 событий ДЗ1;
+- боевой цикл ДЗ1 (баллистика, урон, ходы, рестарт) сохранён; кислота внизу карты —
   мгновенный ring-out при падении в неё (подъём кислоты/Sudden Death — следующие срезы);
-- остальные конфиги (`bots.ts`, `levels.ts`, `index.ts`) и будущие модули (`bot.ts`), мины,
-  огонь от бочек, подбор ящиков и выбор оружия ИИ, фаза 2 — следующие срезы.
+- остальные конфиги (`index.ts` — реэкспорт), мины, огонь от бочек, Sudden Death, боссы/1v2/
+  1v3, разные геометрии карт по `mapType`, сохранение кампании между перезагрузками страницы,
+  пауза/настройки/звук — следующие срезы.
 
-## 1. Как есть сейчас (ДЗ1 + срезы 1–7)
+## 1. Как есть сейчас (ДЗ1 + срезы 1–8)
 
 ### 1.1. Схема
 
@@ -85,14 +102,20 @@ flowchart TD
     Main["main.ts"] --> Platform["createPlatformAdapter()<br/>PlatformAdapter.ts<br/>MockPlatformAdapter (localStorage)"]
     Main --> Config["createGame('game')<br/>config.ts → Phaser.Game"]
     Config --> Scene["GameScene.ts<br/>Phaser.Scene"]
-    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, WEAPON_FX, WEAPON_HUD, WIND, MOVEMENT, AI, TURN, KNOCKBACK, FALL_DAMAGE, BARREL, CRATE, CRATE_FX"]
+    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, WEAPON_FX, WEAPON_HUD, WIND, MOVEMENT, AI, AI_PHASE, AI_ERROR, AI_BEHAVIOR, BOT_FX, TURN, KNOCKBACK, FALL_DAMAGE, BARREL, CRATE, CRATE_FX"]
     Scene --> Mask["core/terrainMask.ts<br/>TerrainMask: 2D-маска 240×160<br/>Uint8Array ≈ 38 KB"]
     Scene --> Turn["core/turnState.ts (срез 3)<br/>TurnStateMachine:<br/>TURN_START → PLAYER_CONTROL → PROJECTILE_SIM<br/>→ RETREAT → TURN_END / BATTLE_END"]
     Scene --> Ballistics["core/ballistics.ts (срез 4)<br/>stepProjectile, computeLaunchVelocity,<br/>windAcceleration, generateWind, reflectVelocity"]
     Scene --> WeaponsCore["core/weapons.ts (срез 5)<br/>createWeaponAmmo, getOwnTurnNumber,<br/>canUseWeapon, consumeWeaponAmmo,<br/>computeSplashDamage, getSpreadAngles, ExplosionProfile"]
     Scene --> Damage["core/damage.ts (срез 6)<br/>computeKnockbackVelocity, computeFallDamage,<br/>isRingOut, findBarrelsInBlast, collectBarrelChain"]
     Scene --> CratesCore["core/crates.ts (срез 7)<br/>shouldSpawnCrate, pickCrateKind/Utility/WeaponReward,<br/>stepFallingCrate, isCratePicked, findCrateAt, collectCrateChain,<br/>applyMedkit, addUtility, expireUtilities, getUtilityExpiry,<br/>getUtilityDamageMultiplier, getEffectiveGravity"]
+    Scene --> BotCore["core/bot.ts (срез 8)<br/>getAiPhase, getPhaseProfile, getPhaseDamageMultiplier,<br/>getAimErrorScale, applyAimError, updateAimCorrection,<br/>chooseBotWeapon, planBotMove, planBotShot, getBotMuzzlePoint"]
     Scene --> Weapons["configs/weapons.ts (срез 5)<br/>WEAPONS (3 оружия), getWeaponConfig"]
+    Scene --> LevelConfigs["configs/levels.ts + bots.ts (срез 8)<br/>LEVELS (4 уровня), BOT_PROFILES, getBotProfile"]
+    BotCore --> Weapons
+    BotCore --> Ballistics
+    BotCore --> WeaponsCore
+    BotCore --> Constants
     WeaponsCore --> Weapons
     Damage --> Constants
     CratesCore --> Constants
@@ -103,7 +126,7 @@ flowchart TD
     Analytics --> Events["core/events.ts (срез 1)<br/>типы AnalyticsEvent / AnalyticsParams"]
     Analytics -. "console.debug (DEV) / ym() при ID > 0" .-> Console["Консоль / Яндекс Метрика"]
 
-    Configs["configs/ (срез 1)<br/>bots.ts, levels.ts, index.ts"] -. "пока не импортируются" .-> Scene
+    Configs["configs/ (срез 1)<br/>types.ts, index.ts"] -. "типы/реэкспорт" .-> Scene
 ```
 
 ### 1.2. Текстовое описание
@@ -125,48 +148,66 @@ flowchart TD
   (динамические `x`, `root` на земле или в воздухе и с среза 6 — `vx`, `vy`, `airborne`,
   `fallPeakY`), массив бочек `barrels` (`BarrelView`: `x`, `y`, `radius`, `alive`, `root`),
   массив ящиков `crates` (`CrateView`: `kind`, `utilityId`, `weaponReward`, `x`, `y`, `radius`,
-  `alive`, `landed`, `root`, `canopy`) и активные утилиты игрока `playerUtilities`
-  (`ActiveUtility[]`: `id`, `expiresAfterTurn`), флаг `retreatInterrupted`,
-  HP/углы/сила, точность и множитель урона ИИ,
-  раздельные оружия сторон (`playerWeapon` — выбор игрока, `enemyWeapon` — всегда базука),
-  боезапас игрока `playerAmmo` (`createWeaponAmmo(WEAPONS)`), ветер (`wind`, `previousWind`),
-  топливо игрока (`playerFuel`), флаги зажатия кнопок движения, переиспользуемый объект
-  `previewMotion`, HUD (HP, ветер, топливо, строка утилит `utilityText`, кнопки движения,
-  карточки оружия `weaponCards`), слой результата, клавиши (включая `weaponKeys` `1`/`2`/`3`)
-  и ссылка на снаряд (`Projectile` хранит `weapon` и `fuseRemaining`).
-- `create()`: `resetState()` (создаёт `new TurnStateMachine('player')`, находит конфиг
-  `bazooka` для `playerWeapon`/`enemyWeapon`, создаёт `playerAmmo = createWeaponAmmo(WEAPONS)`,
-  сбрасывает HP/углы/ветер/топливо/флаги движения/`barrels`/`crates`/`playerUtilities`/
-  `retreatInterrupted`) → фон →
-  `new TerrainMask()` + `new TerrainRenderer()` → `createBarrels()` (3 бочки из
-  `BARREL.positions` на `terrain.surfaceYAt(x) - BARREL.height / 2`, процедурный `Graphics` в
-  `Container` depth 2) → танки на стартовых `TANK.playerX`/`TANK.enemyX` (`root` на
-  поверхности, `airborne: false`) → HUD (включая карточки оружия) → слой результата →
-  `bindInput()` → `updateHud()`/`updateWindHud()`/`updateFuelHud()`/`updateWeaponHud()`/
-  `updateUtilityHud()` → `analytics.track('battle_start')` → `beginTurn()` (спавнит первый
-  ящик хода 1) → подписка на `SHUTDOWN` (там снимаются
-  слушатели ввода/`pointerup`/`pointerupoutside`/`BLUR` и освобождается текстура рельефа).
-- `beginTurn()` (начало хода из `TURN_START`): один раз генерирует ветер
-  `generateWind(previousWind, activeX, GAME.width)` (`activeX` — позиция активной стороны),
-  запоминает его в `previousWind` и обновляет HUD ветра; отправляет
-  `analytics.track('turn_start', { side, turn, wind })`; вызывает `spawnCrateIfDue()` (спавн
-  парашютного ящика, если `shouldSpawnCrate(turnNumber, activeCount)`), затем
-  `turn.completeTurnStart()` (`PLAYER_CONTROL`), очищает траекторию, сбрасывает флаги зажатия
-  кнопок движения и обновляет HUD утилит (`updateUtilityHud()`). Для
+  `alive`, `landed`, `root`, `canopy`), активные утилиты сторон `playerUtilities` и
+  `enemyUtilities` (`ActiveUtility[]`: `id`, `expiresAfterTurn`), флаг `retreatInterrupted`,
+  HP/углы/сила, множитель урона ИИ (`enemyDamageMultiplier` — 1 в фазе 1, 1.3 в фазе 2),
+  раздельные оружия (`playerWeapon` — выбор игрока, `enemyWeapon` — выбор ИИ из
+  `chooseBotWeapon`), боезапас обеих сторон (`playerAmmo`, `enemyAmmo` —
+  `createWeaponAmmo(WEAPONS)`), ветер (`wind`, `previousWind`), топливо игрока (`playerFuel`),
+  флаги зажатия кнопок движения, переиспользуемый объект `previewMotion`, HUD (HP, ветер,
+  строка уровня/фазы `levelText`, топливо, строка утилит игрока `utilityText`, кнопки
+  движения, карточки оружия `weaponCards`), слой результата (`resultButtonLabel`,
+  `resultAction: 'next' | 'retry' | 'reset'`), клавиши (включая `weaponKeys` `1`/`2`/`3`) и
+  ссылка на снаряд (`Projectile` хранит `weapon` и `fuseRemaining`). Кампания хранится в
+  поле `campaign = { levelIndex, wins }` (переживает `scene.restart()` и не сбрасывается в
+  `resetState()`), рядом — `level` (`LevelConfig`), `levelMechanics: Set<MechanicFlag>`,
+  `botProfile`, `effectiveBotProfile`, `aiPhase`; для ИИ (срез 8) — `botAim:
+  AimCorrectionState`, `botPlayerHpBeforeShot`, `botFiredThisTurn`, `botTurn: BotTurnState |
+  null` (`stage`, `elapsedMs`, `moveTargetX`, `moveRemaining`, `aimFromAngle`, `aimToAngle`,
+  `powerFrom`, `powerTo`) и визуальные объекты цепочки `botBadge`/`botPowerBar`/
+  `botPowerFill`/`botPowerText`.
+- `create()`: `loadLevelState()` (валидирует `campaign.levelIndex`, берёт `LEVELS[index]`,
+  `new Set(level.enabledMechanics)`, профиль `getBotProfile(level.botProfiles[0]) ??
+  BOT_PROFILES[0]`, `aiPhase = getAiPhase(campaign.wins)`, `effectiveBotProfile =
+  getPhaseProfile(profile, aiPhase)`) → `resetState()` (создаёт `new TurnStateMachine('player')`,
+  находит конфиг `bazooka` для `playerWeapon`/`enemyWeapon`, создаёт `playerAmmo` и
+  `enemyAmmo = createWeaponAmmo(WEAPONS)`, выставляет `enemyDamageMultiplier =
+  getPhaseDamageMultiplier(aiPhase)`, сбрасывает HP/углы/ветер/топливо/флаги движения/
+  `barrels`/`crates`/`playerUtilities`/`enemyUtilities`/`retreatInterrupted`, `botAim =
+  createAimCorrectionState()`, `botFiredThisTurn = false`, `botTurn = null`, ссылки бейджа/
+  шкалы, `resultAction = 'retry'`) → фон →
+  `new TerrainMask()` + `new TerrainRenderer()` → `createBarrels()` только если есть флаг
+  `barrels` (3 бочки из `BARREL.positions` на `terrain.surfaceYAt(x) - BARREL.height / 2`,
+  процедурный `Graphics` в `Container` depth 2) → танки на стартовых
+  `TANK.playerX`/`TANK.enemyX` (`root` на поверхности, `airborne: false`) → HUD (включая
+  карточки оружия) → слой результата → `updateLevelHud()` → `bindInput()` →
+  `updateHud()`/`updateWindHud()`/`updateFuelHud()`/`updateWeaponHud()`/`updateUtilityHud()` →
+  `analytics.track('level_start', { level_id, index, phase, bot_profile })` и
+  `analytics.track('battle_start', { level_id, phase })` → `beginTurn()` (спавнит первый
+  ящик хода 1, если есть флаг `crates`) → подписка на `SHUTDOWN` (там снимаются
+  слушатели ввода/`pointerup`/`pointerupoutside`/`BLUR`, отменяется цепочка ИИ
+  `cancelBotTurn()` и освобождается текстура рельефа).
+- `beginTurn()` (начало хода из `TURN_START`): если на уровне включён флаг `wind` — один раз
+  генерирует ветер `generateWind(previousWind, activeX, GAME.width)` (`activeX` — позиция
+  активной стороны) и запоминает его в `previousWind`; без флага `wind` ветер всегда 0
+  (`generateWind` не вызывается), HUD показывает `ВЕТЕР 0`; обновляет HUD ветра; отправляет
+  `analytics.track('turn_start', { side, turn, wind, level_id, phase })`; вызывает
+  `spawnCrateIfDue()` (только при флаге `crates` и если `shouldSpawnCrate(turnNumber,
+  activeCount)`), затем `turn.completeTurnStart()` (`PLAYER_CONTROL`), очищает траекторию,
+  сбрасывает флаги зажатия кнопок движения и обновляет HUD утилит (`updateUtilityHud()`). Для
   игрока — сбрасывает топливо до `MOVEMENT.maxFuel`, обновляет HUD топлива, проверяет
   доступность выбранного оружия (`ensurePlayerWeaponAvailable()` — при нуле зарядов/блокировке
   возвращает базуку) и обновляет HUD оружия (в т.ч. разблокировку по `turnDelay`), статус
-  «ВАШ ХОД», включает кнопку огня, обновляет текст прицела. Для врага — статус «ХОД
-  ПРОТИВНИКА», выключает огонь и запускает таймеры: через `AI.turnDelayMs` (с проверкой, что
-  это всё ещё тот же бой/ход/сторона) `findEnemyShot()` (базука `enemyWeapon`, текущая позиция
-  игрока и ветер), выставление угла/силы, `updateTurretAngles()`, затем через `AI.shotDelayMs`
-  (с той же проверкой) `launchShot('enemy')`.
+  «ВАШ ХОД», включает кнопку огня, обновляет текст прицела. Для врага — выключает огонь и
+  запускает `startBotTurn()` (единая цепочка ИИ в `update`, без таймеров сцены; см. раздел
+  про ИИ).
 - `update(time, delta)`: `dt = min(delta / 1000, 0.05)`.
   - в любом состоянии, кроме `BATTLE_END`, сначала `updateAirborneTanks(dt)` (гравитация
     `KNOCKBACK.gravity`, `x += vx*dt`, `y += vy*dt`, поиск пика `fallPeakY`, ring-out при
     `isRingOut(y, acidTopY)`, приземление на `terrain.surfaceYAt(x)` в пределах карты X или
     падение в кислоту за её пределами, `computeFallDamage`, `fall_damage`), `updateCrates(dt)`
-    (падение ящиков под ветром, приземление/скрытие купола, подбор танком игрока) и
+    (падение ящиков под ветром, приземление/скрытие купола, подбор любым живым приземлённым
+    танком — игроком или врагом) и
     `checkRetreatInterrupt()` (если в `RETREAT` активный танк получил урон от падения/ring-out
     или бой окончен, и все танки уже на земле — досрочный `finishTurn()`);
   - `PLAYER_CONTROL` + `activeSide === 'player'`: ввод оружия (`handleWeaponInput` — `1`/`2`/`3`),
@@ -177,7 +218,8 @@ flowchart TD
     гравитации/ветра до рельефа/края; при активной `laser_sight` дополнительно
     `drawLaserSight(g)`), `Пробел` → `launchShot('player')`;
   - `PLAYER_CONTROL` + `activeSide === 'enemy'`: игрок не управляет (ввод/огонь/движение/выбор
-    оружия отключены), ИИ работает по таймерам, запущенным в `beginTurn()`;
+    оружия отключены), `updateBotTurn(dt)` ведёт читаемую цепочку ИИ (размышление → оружие →
+    движение → прицел → сила → выстрел);
   - `PROJECTILE_SIM`: `updateProjectile(dt)` (4 подшага через `stepProjectile` с гравитацией и
     `windAcceleration(wind, projectile.weapon.affectedByWind)`, проверка попадания в динамическую
     позицию танка, выхода за экран, истечения `fuseRemaining` и входа в твёрдую ячейку рельефа
@@ -186,7 +228,8 @@ flowchart TD
     только движение (`handleMovement`), прицел/выстрел/выбор оружия отключены, траектория
     очищена;
   - `TURN_START` / `TURN_END`: ввода и симуляции нет, только запланированные переходы;
-  - `BATTLE_END`: `R` → `restartBattle()`.
+  - `BATTLE_END`: `R` (или кнопка результата) → `continueFromResult()` (дальше / повторить /
+    заново со сбросом кампании) → `scene.restart()`.
 - Ввод:
   - мышь/палец — `pointerdown`/`pointermove` → `handlePointerAim` (только в
     `PLAYER_CONTROL` с `activeSide === 'player'`, не по нижней HUD-зоне
@@ -194,8 +237,9 @@ flowchart TD
     `terrain.surfaceYAt(x)`; нижний предел угла — `getAimMinAngle()`: `AIM.minAngle` (5°) для
     базуки/гранаты и `AIM.minAngleHitscan` (−15°) для дробовика);
   - клавиатура — стрелки и `WASD` меняют угол/силу, `1`/`2`/`3` — выбор оружия
-    (`WEAPONS[0..2]`), `Пробел` — выстрел, `R` — рестарт, `Q`/`E` — движение влево/вправо
-    (только в разрешённых фазах);
+    (`WEAPONS[0..2]`), `Пробел` — выстрел, `R` на экране результата — дальше/повторить/
+    заново (`continueFromResult()`), `Q`/`E` — движение влево/вправо (только в разрешённых
+    фазах);
   - кнопка «ОГОНЬ!» (только в ход игрока), кнопки движения `◀`/`▶` (pointer hold; флаг
     сбрасывается на `pointerup`/`pointerout`/потере фокуса/рестарте), карточки оружия
     (pointerdown → `selectPlayerWeapon(weapon)`, недоступные отключаются через
@@ -209,9 +253,12 @@ flowchart TD
     `setPlayerTankX`; при топливе 0 или у границы движение останавливается, HUD топлива
     обновляется только при изменении; в `PLAYER_CONTROL` прицел и траектория сразу
     пересчитываются от новой позиции;
-  - движение ИИ в этом срезе не реализовано (враг стоит на месте, но его прицел и симуляция
-    учитывают текущую позицию игрока и ветер).
-- Оружие, боезапас и Turn Delay (срез 5):
+  - движение ИИ (срез 8): `planBotMove` планирует `targetX` по архетипу в пределах
+    `MOVEMENT.maxFuel / MOVEMENT.fuelPerPixel` px; в фазе `move` цепочки `updateBotMove(dt)`
+    двигает врага со скоростью `MOVEMENT.speed` по рельефу (`setEnemyTankX`: `root.x/y`), не
+    дальше плана и границ `MOVEMENT.minX..maxX`, не двигая танк в воздухе; ствол и
+    бейдж/шкала следуют за танком.
+- Оружие, боезапас и Turn Delay (срез 5 + срез 8):
   - выбор оружия игроком (`selectPlayerWeapon`) разрешён только в `isPlayerControl()` и только
     если `canUseWeapon(weapon, playerAmmo, getOwnTurnNumber(turn.turnNumber))`; успешный выбор
     меняет `playerWeapon`, прижимает угол к диапазону нового оружия (`clampPlayerAngle`),
@@ -226,17 +273,26 @@ flowchart TD
     «1/2/3 — оружие · Q/E — движение · ПРОБЕЛ — выстрел»;
   - авто-переключение: в начале хода игрока и после списания последнего заряда в `launchShot`
     `ensurePlayerWeaponAvailable()` возвращает бесконечную базуку, если выбранное оружие стало
-    недоступно, и HUD обновляется; для ИИ ограничения ammo/turnDelay базуки не применяются
-    (боезапас врага не ведётся, `enemyWeapon` всегда базука).
+    недоступно, и HUD обновляется;
+  - оружие ИИ (срез 8): `enemyAmmo = createWeaponAmmo(WEAPONS)` в `resetState` (дробовик 2
+    заряда, базука/граната `-1`); на ходу врага `chooseBotWeapon(effectiveBotProfile, WEAPONS,
+    enemyAmmo, getOwnTurnNumber(turnNumber))` выбирает оружие по предпочтениям архетипа
+    (`AI.weaponPreferences`) и доступности (`canUseWeapon`, `turnDelay`); в `launchShot`
+    для `owner === 'enemy'` заряд списывается один раз за атаку
+    (`consumeWeaponAmmo(weapon, enemyAmmo)`), `shot_enemy`/`shot_fired` получают выбранный
+    `weapon_id`; работают все 3 категории (базука, граната с рикошетом/таймером, дробовик —
+    `resolveHitscan` для `owner: 'enemy'`), бесконечный `-1` не меняется.
 - Выстрел и урон:
   - `launchShot(owner)` допускается только в `PLAYER_CONTROL` и только для
-    `owner === turn.activeSide`; для игрока дополнительно проверяется
-    `canUseWeapon(weapon, playerAmmo, ownTurn)`; оружие — `playerWeapon` или `enemyWeapon`
-    (базука); угол/сила/дуло/скорость считаются до списания заряда и авто-переключения; затем
-    `turn.beginProjectile()` (`PROJECTILE_SIM`), для игрока `consumeWeaponAmmo` один раз за
-    атаку (не за луч), `ensurePlayerWeaponAvailable()` и `updateWeaponHud()`; отправляются
-    `shot_player`/`shot_enemy` (`{ angle, power }`) и `shot_fired`
-    (`{ weapon_id, turn, affectedByWind, owner }`);
+    `owner === turn.activeSide`; проверяется `canUseWeapon` (игрок — `playerAmmo`, враг —
+    `enemyAmmo`; при недоступном оружии ИИ страховочно берётся базука); оружие — `playerWeapon`
+    или `enemyWeapon` (выбор `chooseBotWeapon`); угол/сила/дуло/скорость считаются до списания
+    заряда и авто-переключения; затем `turn.beginProjectile()` (`PROJECTILE_SIM`), для игрока
+    `consumeWeaponAmmo(weapon, playerAmmo)` один раз за атаку (не за луч),
+    `ensurePlayerWeaponAvailable()` и `updateWeaponHud()`, для врага —
+    `consumeWeaponAmmo(weapon, enemyAmmo)`, запоминание `botPlayerHpBeforeShot = playerHp` и
+    `botFiredThisTurn = true`; отправляются `shot_player`/`shot_enemy` (`{ angle, power }`) и
+    `shot_fired` (`{ weapon_id, turn, affectedByWind, owner }`);
   - если `weapon.category === 'hitscan'` (дробовик), `resolveHitscan(owner, weapon, angle)`
     сразу выполняет атаку без создания летящего снаряда: из дула (`getMuzzle`/`getBarrelRotation`)
     пускаются `weapon.projectilesCount` лучей с углами `getSpreadAngles(baseAngle, count,
@@ -255,8 +311,9 @@ flowchart TD
     (`getTankCenter`);
   - иначе создаётся `Projectile` с `weapon` и `fuseRemaining = weapon.fuseTime` (цвет круга:
     `COLORS.grenadeProjectile` для `ricochet_timer`, иначе `COLORS.projectile`);
-  - `updateProjectile`: гравитация снаряда игрока — `getEffectiveGravity(PROJECTILE.gravity,
-    playerUtilities, turnNumber)` (у врага — базовая); при `fuseTime > 0` `fuseRemaining`
+  - `updateProjectile`: гравитация снаряда стороны — `getEffectiveGravity(PROJECTILE.gravity,
+    playerUtilities | enemyUtilities, turnNumber)` (утилита `low_gravity` действует у обеих
+    сторон); при `fuseTime > 0` `fuseRemaining`
     уменьшается на шаг `h` в каждом подшаге; прямое попадание в танк —
     `resolveExplosion(x, y, true)` сразу; после бочек проверяется живой ящик
     (`findCrateAt(crates, x, y)` → `resolveCrateProjectileHit`: остановка снаряда, ровно один
@@ -304,8 +361,9 @@ flowchart TD
     (HP = 0, скрытие танка, `spawnAcidSplash`, `ring_out` `{ side }`), флаг
     `retreatInterrupted` и `checkRetreatInterrupt` (досрочный `finishTurn()` в `RETREAT`, когда
     все танки приземлились); `finishTurn` защищён проверкой перехода в `TURN_END`;
-  - ящики и утилиты (срез 7): `spawnCrateIfDue()` в `beginTurn()` (только `TURN_START`)
-    проверяет `shouldSpawnCrate(turnNumber, activeCount)` (ходы 1, 3, 5, … с шагом
+  - ящики и утилиты (срез 7 + срез 8): `spawnCrateIfDue()` в `beginTurn()` (только
+    `TURN_START` и только при флаге `crates` уровня) проверяет
+    `shouldSpawnCrate(turnNumber, activeCount)` (ходы 1, 3, 5, … с шагом
     `CRATE.spawnIntervalTurns = 2`, не больше `CRATE.maxActive = 2` живых), выбирает
     `pickCrateKind()` по весам `CRATE.kindWeights`, для `utility` — `pickUtility()` из
     `CRATE.utilityIds`, для `weapon` — `pickWeaponReward(CRATE.weaponRewards)`, X —
@@ -319,22 +377,25 @@ flowchart TD
     `y += CRATE.fallSpeed (70) * dt`, при `y + CRATE.height / 2 >= surfaceY` — посадка точно на
     `surfaceY - CRATE.height / 2` и `landed = true`), синхронизация `root.x/y`; при приземлении
     `canopy.setVisible(false)`; каждый кадр (включая кадр приземления, `PLAYER_CONTROL` и
-    `RETREAT`) для живого приземлённого ящика проверяется подбор танком игрока
-    (`playerHp > 0`, не `airborne`, `isCratePicked(crate, playerCenter.x, playerCenter.y)` —
-    расстояние до центра танка `<= CRATE.pickupRadius = 36`); `syncCrates()` после кратера
-    садит приземлённые живые ящики на новую поверхность (падающие не трогает);
-  - `pickupCrate(crate)`: `alive = false`, `root.destroy()`, эффект по типу и событие
-    `crate_picked`: `medkit` — `applyMedkit(playerHp, TANK.maxHp, CRATE.medkitHeal = 25)`,
-    `updateHud()`, всплывающий текст `+N`, `{ kind: 'medkit', side: 'player', heal }` (фактически
-    вылечено); `weapon` — добавляет `weaponReward.ammo` к `playerAmmo[weaponId]` (если было 0 —
-    оружие снова доступно; бесконечный `-1` не меняется), `ensurePlayerWeaponAvailable()` (не
-    переключает, если выбранное оружие доступно) и `updateWeaponHud()`, всплывающий текст
-    `ДРОБОВИК +2`, `{ kind: 'weapon', side: 'player', weapon_id, ammo }`; `utility` —
-    `expiresAfterTurn = getUtilityExpiry(turnNumber, activeSide, 'player')` (свой ход —
-    `turn + 2`, ход противника — `turn + 1`), `addUtility(playerUtilities, id, expiresAfterTurn)`
-    (продление без дублей), `updateUtilityHud()`, всплывающий текст с названием,
-    `{ kind: 'utility', side: 'player', utility_id, expiresAfterTurn }`; всплывающий текст —
-    `spawnPickupText` (tween + `destroy` по завершении);
+    `RETREAT`) для живого приземлённого ящика проверяется подбор любым живым танком
+    (`canPickupCrate(crate, side)` для `player` и `enemy`: HP стороны > 0, не `airborne`,
+    `isCratePicked(crate, center.x, center.y)` — расстояние до центра танка
+    `<= CRATE.pickupRadius = 36`); `syncCrates()` после кратера садит приземлённые живые ящики
+    на новую поверхность (падающие не трогает);
+  - `pickupCrate(crate, side)`: `alive = false`, `root.destroy()`, эффект по типу и событие
+    `crate_picked` с `side: 'player' | 'enemy'`: `medkit` — `applyMedkit(hp стороны,
+    TANK.maxHp, CRATE.medkitHeal = 25)`, `updateHud()`, всплывающий текст `+N`,
+    `{ kind: 'medkit', side, heal }` (фактически вылечено); `weapon` — добавляет
+    `weaponReward.ammo` к `playerAmmo[weaponId]` или `enemyAmmo[weaponId]` (если было 0 —
+    оружие снова доступно; бесконечный `-1` не меняется), для игрока
+    `ensurePlayerWeaponAvailable()` (не переключает, если выбранное оружие доступно) и
+    `updateWeaponHud()`, всплывающий текст `ДРОБОВИК +2`, `{ kind: 'weapon', side, weapon_id,
+    ammo }`; `utility` — `expiresAfterTurn = getUtilityExpiry(turnNumber, activeSide, side)`
+    (свой ход — `turn + 2`, ход противника — `turn + 1`), `addUtility(playerUtilities |
+    enemyUtilities, id, expiresAfterTurn)` (продление без дублей), `updateUtilityHud()` только
+    для игрока, всплывающий текст с названием, `{ kind: 'utility', side, utility_id,
+    expiresAfterTurn }`; всплывающий текст — `spawnPickupText` (tween + `destroy` по
+    завершении);
   - расстрел и цепная детонация ящиков: `destroyCrate(crate, owner)` помечает `alive = false`,
     уничтожает визуал, вызывает `resolveBlast(CRATE, crate.x, crate.y, owner, false, 'crate')`
     (профиль `CRATE`: `blastRadius: 64`, `damage: 25`, сплэш 20→5, `craterRadius: 30`,
@@ -345,25 +406,28 @@ flowchart TD
     `triggerCrateChain`; взрыв бочки задевает ящики в `BARREL.blastRadius + radius`, взрыв ящика
     — бочки и ящики в `CRATE.blastRadius + radius`; рекурсия не зацикливается, потому что
     `alive = false` выставляется до взрыва и цепочек, события не дублируются;
-  - утилиты в бою (только игрок): `damage_x2` — в `applyDamage` после расчёта базового
-    direct/splash-урона для `owner === 'player'` урон умножается на
-    `getUtilityDamageMultiplier(playerUtilities, turnNumber)` (×2) с `Math.round`; урон врага
-    (`enemyDamageMultiplier`) и урон от падения не меняются; взрывы бочек/ящиков с
-    `owner === 'player'` тоже получают ×2; `low_gravity` — в `updateProjectile` гравитация
-    снарядов игрока `getEffectiveGravity(PROJECTILE.gravity, playerUtilities, turnNumber)`
-    (520 → 260), у врага — `PROJECTILE.gravity`, в `drawTrajectory` предпросмотр игрока
-    использует ту же эффективную гравитацию; `simulateEnemyShot` не менялся; супер-прыжков нет
-    (прыжка в игре ещё нет); `laser_sight` — пока активна и `isPlayerControl()`, в
-    `trajectoryGraphics` после обычного предпросмотра рисуется `drawLaserSight(g)` цветом
-    `COLORS.laserSight` (`CRATE_FX.laserWidth = 2`, `laserAlpha = 0.85`): для хитскана — точные
-    лучи разброса (`getSpreadAngles` + `traceHitscanRay` для каждого луча), для остальных
-    оружий — одна прямая вдоль ствола до первой преграды (танк/бочка/ящик/рельеф) или до края
-    экрана; линии очищаются `launchShot`/`beginTurn`/`endBattle`, в `RETREAT`/`BATTLE_END` не
-    остаются; срок действия: `finishTurn()` запоминает номер завершающегося хода и вызывает
-    `expireUtilities(playerUtilities, endedTurnNumber)` + `updateUtilityHud()`; подобранная в
-    свой ход (включая RETREAT после выстрела) утилита действует на текущий и следующий ход
-    игрока (истекает в конце следующего своего хода), подобранная в ход противника — до конца
-    ближайшего своего хода;
+  - утилиты в бою (обе стороны, срез 8): `damage_x2` — в `applyDamage` для `owner ===
+    'player'` базовый direct/splash-урон умножается на `getUtilityDamageMultiplier(
+    playerUtilities, turnNumber)` (×2), для `owner === 'enemy'` — на `enemyDamageMultiplier`
+    (фаза 2: ×1.3) и `getUtilityDamageMultiplier(enemyUtilities, turnNumber)` (×2), всё с
+    `Math.round`; урон от падения не меняется; взрывы бочек/ящиков получают множители
+    владельца; `low_gravity` — в `updateProjectile` гравитация снарядов стороны
+    `getEffectiveGravity(PROJECTILE.gravity, utilities стороны, turnNumber)` (520 → 260), в
+    `drawTrajectory` игрок и `beginBotAim`/`planBotShot` враг используют ту же эффективную
+    гравитацию; супер-прыжков нет (прыжка в игре ещё нет); `laser_sight` — у игрока при
+    `isPlayerControl()` в `trajectoryGraphics` после предпросмотра рисуется `drawLaserSight(g)`
+    (цвет `COLORS.laserSight`, `CRATE_FX.laserWidth = 2`, `laserAlpha = 0.85`), у врага во
+    время фаз прицеливания/набора силы — `drawEnemyLaserIfActive()` (та же функция с `owner:
+    'enemy'`, `weapon: enemyWeapon`, `angle: enemyAngle`); для хитскана — точные лучи разброса
+    (`getSpreadAngles` + `traceHitscanRay`), для остальных оружий — одна прямая вдоль ствола
+    до первой преграды (танк/бочка/ящик/рельеф) или до края экрана; линии очищаются
+    `launchShot`/`beginTurn`/`endBattle`/`cancelBotTurn`, в `RETREAT`/`BATTLE_END` не остаются;
+    срок действия: `finishTurn()` запоминает номер завершающегося хода и вызывает
+    `expireUtilities` для обеих сторон (`playerUtilities` и `enemyUtilities`) +
+    `updateUtilityHud()`; подобранная в свой ход (включая RETREAT после выстрела) утилита
+    действует на текущий и следующий ход стороны (истекает в конце следующего своего хода),
+    подобранная в ход противника — до конца ближайшего своего хода; HUD `УТИЛИТЫ:` показывает
+    только утилиты игрока;
   - `resolveMiss()` и `resolveExplosion()`/`resolveHitscan()` переводят автомат в `RETREAT`
     (`turn.beginRetreat()`), ставят понятный статус (`Промах!`/`ВЗРЫВ!` + «ОТСТУПЛЕНИЕ — можно
     двигаться» для игрока или «Ход противника…» для врага) и планируют завершение через
@@ -371,42 +435,60 @@ flowchart TD
     `TURN.battleEndDelayMs` (650 мс), иначе `TURN.retreatMs` (3000 мс); таймер запоминает
     `turn`, сторону и номер хода и вызывает `finishTurn()` только если `isSameTurn(...,
     RETREAT, ...)` ещё актуален (досрочно завершённый retreat или рестарт его игнорируют);
-  - `applyDamage()` уменьшает HP, отправляет `hit_tank` (`{ target, damage, owner }`) и
-    сохраняет `enemyDamageMultiplier` для урона врага; центры танков — фактические
-    (`getTankCenters()` по `root.y - TANK.hitOffsetY`); `handlePointerAim`, `getMuzzle`,
-    `getTankCenter`, `findEnemyShot`/`simulateEnemyShot` и `updateProjectile` тоже используют
-    `root` танка, поэтому попадания по подброшенному/падающему танку работают.
-- Ход (`finishTurn()`): из `RETREAT` вызывает `turn.finishRetreat()` (`TURN_END`), затем
-  `turn.finishTurn(battleOver)`:
+  - `applyDamage()` уменьшает HP, отправляет `hit_tank` (`{ target, damage, owner }`), для
+    урона врага применяет `enemyDamageMultiplier` (1 / 1.3) и `damage_x2` врага; центры
+    танков — фактические (`getTankCenters()` по `root.y - TANK.hitOffsetY`); `handlePointerAim`,
+    `getMuzzle`, `getTankCenter` и `updateProjectile` тоже используют `root` танка, поэтому
+    попадания по подброшенному/падающему танку работают.
+- Ход (`finishTurn()`): из `RETREAT` отменяет цепочку ИИ, вызывает `turn.finishRetreat()`
+  (`TURN_END`), затем `turn.finishTurn(battleOver)`:
+  - если завершившийся ход был ходом врага и `botFiredThisTurn` — определяет
+    `hit = playerHp < botPlayerHpBeforeShot` и обновляет
+    `botAim = updateAimCorrection(botAim, enemyTank.x, hit)` (попадание → 0, промах → +1 до
+    `AI_ERROR.maxMissStreak`, смена позиции > `positionResetDistance` сбрасывает базу);
   - при `playerHp <= 0 || enemyHp <= 0` → `BATTLE_END` → `endBattle(playerWon)`;
   - иначе автомат меняет `activeSide` (`player ↔ enemy`), увеличивает `turnNumber` и
     переходит в `TURN_START` → снова `beginTurn()`;
-  - перед/после перехода (с запомненным номером завершающегося хода) истёкшие утилиты
-    удаляются через `expireUtilities`, HUD утилит обновляется.
-- Конец боя и рестарт:
-  - `endBattle(playerWon)` вызывается только в `BATTLE_END`, идемпотентен (повторно не
-    показывает результат и не шлёт событие), сбрасывает флаги движения, показывает слой
-    результата и отправляет `battle_end`;
-  - `restartBattle()` отправляет `battle_restart` и вызывает `this.scene.restart()`
-    (`create()` заново создаёт объекты, сбрасывает состояние/ветер/топливо/боезапас, выбор
-    оружия, ящики `crates` и утилиты `playerUtilities`, пересоздаёт карточки оружия и текстуру
-    рельефа; слушатели снимаются в `onShutdown`; `beginTurn()` хода 1 заново спавнит ящик).
-- HUD (обновляется по изменениям, не каждый кадр): HP-бары (как раньше); ветер — подпись
-  «ВЕТЕР ±N →/←» и двусторонняя шкала по центру под HP-барами (перерисовка только в
-  `beginTurn()`/`create()`); строка утилит `utilityText` слева под HP-баром (x = 24, y = 66,
-  14 px, цвет `#12303a`): `УТИЛИТЫ: ×2 УРОН · ЛАЗЕР · НИЗКАЯ ГРАВ.` или пусто (обновление в
+  - перед/после перехода (с запомненным номером завершающегося хода) истёкшие утилиты обеих
+    сторон удаляются через `expireUtilities`, HUD утилит игрока обновляется.
+- Конец боя, кампания и рестарт:
+  - `endBattle(playerWon)` вызывается только в `BATTLE_END`, идемпотентен (guard
+    `resultLayer.visible`), отменяет цепочку ИИ, сбрасывает флаги движения, при победе
+    увеличивает `campaign.wins += 1` один раз, отправляет `level_win`/`level_fail` и
+    `battle_end` (`{ result, level_id, phase }`), показывает слой результата:
+    * победа на уровне 1–3: `УРОВЕНЬ ПРОЙДЕН!`, подзаголовок со следующим уровнем (на
+      переходе 3→4 добавляется ` · ФАЗА 2`), кнопка `ДАЛЬШЕ (R)`, `resultAction = 'next'`;
+    * победа на 4-м уровне: `КАМПАНИЯ ПРОЙДЕНА!`, подзаголовок про все 4 уровня и фазу 2,
+      кнопка `ЗАНОВО (R)`, `resultAction = 'reset'`;
+    * поражение: `ПОРАЖЕНИЕ`, подзаголовок «Ваш танк уничтожен.», кнопка `ПОВТОРИТЬ (R)`,
+      `resultAction = 'retry'` (wins/phase не меняются);
+  - `continueFromResult()` (R или кнопка результата) отправляет `battle_restart`, применяет
+    действие (`next` → `levelIndex + 1`, `reset` → `levelIndex = 0, wins = 0`, `retry` — без
+    изменений) и вызывает `scene.restart()`; `create()` заново читает уровень/фазу из
+    кампании, создаёт объекты, сбрасывает состояние/ветер/топливо/боезапас обеих сторон, выбор
+    оружия, ящики `crates`, утилиты `playerUtilities`/`enemyUtilities`, `botAim`/`botTurn`,
+    пересоздаёт карточки оружия и текстуру рельефа; слушатели и объекты ИИ чистятся в
+    `onShutdown`; `beginTurn()` хода 1 заново спавнит ящик (если есть флаг `crates`).
+- HUD (обновляется по изменениям, не каждый кадр): HP-бары (как раньше); строка уровня/фазы
+  `levelText` по центру между HP-барами (x = 480, y = 40, 13 px bold, `#12303a`; в фазе 2 —
+  `#b23a1f`): `УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N` (обновление в `create()`/`updateLevelHud()`);
+  ветер — подпись «ВЕТЕР ±N →/←» и двусторонняя шкала по центру под HP-барами (перерисовка
+  только в `beginTurn()`/`create()`; без механики ветра — `ВЕТЕР 0`); строка утилит
+  `utilityText` слева под HP-баром (x = 24, y = 66, 14 px, цвет `#12303a`):
+  `УТИЛИТЫ: ×2 УРОН · ЛАЗЕР · НИЗКАЯ ГРАВ.` или пусто — только утилиты игрока (обновление в
   `create()`, `beginTurn()`, при подборе утилиты, в `finishTurn()` при истечении); топливо —
   подпись «ТОПЛИВО N» и полоса внизу слева (обновление при изменении топлива/начале хода);
   кнопки движения `◀`/`▶` слева от «ОГОНЬ!»; карточки оружия справа от «ОГОНЬ!» (обновление
   только при выборе/выстреле/начале хода/подборе оружейного ящика/`create()`); нижняя
   подсказка по управлению. В простое `update()` HUD не перерисовывается.
 - Ограничения текущего кода: кислота внизу карты убивает при падении (ring-out), но урона от
-  нахождения/подъёма кислоты и Sudden Death пока нет; ИИ стреляет только базукой, не двигается
-  и не подбирает/не использует ящики (ящики подбирает только танк игрока); нет ботов-профилей,
-  мин, огня от бочек, таймера хода; утилиты «двойное время хода»/«ускорение движения» и
-  супер-прыжки (прыжка ещё нет; `low_gravity` влияет на гравитацию снарядов и предпросмотра
-  игрока) не реализованы; тайминги фаз хода — в `TURN` (`constants.ts`), а сами переходы — в
-  `TurnStateMachine`.
+  нахождения/подъёма кислоты и Sudden Death пока нет; мины, огонь от бочек, боссы/1v2/1v3 не
+  реализованы; все 4 уровня кампании используют текущий рельеф (`mapType` хранится в
+  конфиге, но геометрия карт по архетипам не строится); состояние кампании — только в памяти
+  сцены (не сохраняется между перезагрузками страницы); таймера хода, паузы, настроек и звука
+  нет; утилиты «двойное время хода»/«ускорение движения» и супер-прыжки (прыжка ещё нет;
+  `low_gravity` влияет на гравитацию снарядов и предпросмотра/планирования) не реализованы;
+  тайминги фаз хода — в `TURN` (`constants.ts`), а сами переходы — в `TurnStateMachine`.
 
 **Урон и физика (`src/game/core/damage.ts` + `damage.test.mjs`, срез 6)**
 
@@ -439,7 +521,8 @@ flowchart TD
   ring-out (границы и реальные `TERRAIN.acidTopY`/`GAME.height`); поиск и цепочка бочек
   (радиус, живые/мёртвые, цикл без повторов, BFS-порядок, профиль `BARREL` и пара 330/390).
   на срезе 6 `npm run test` запускал пять наборов: `terrainMask`, `turnState`, `ballistics`,
-  `weapons`, `damage` (54 теста); срез 7 добавил шестой набор `crates` (всего 72 теста).
+  `weapons`, `damage` (54 теста); срез 7 добавил шестой набор `crates`; срез 8 — седьмой
+  набор `bot` (всего 89 тестов; 72 теста срезов 1–7 зелёные).
 
 **Ящики и утилиты (`src/game/core/crates.ts` + `crates.test.mjs`, срез 7)**
 
@@ -492,8 +575,88 @@ landed }`):
   expiry в свой ход/ход противника, продление без дублей, активность/истечение,
   множитель урона и гравитация, `findCrateAt`/`findCratesInBlast`/`collectCrateChain`
   (радиус, живые/мёртвые, цикл, линейная цепочка, вход не мутируется), согласованность
-  конфига `CRATE`. `npm run test` запускает шесть наборов (`terrainMask`, `turnState`,
-  `ballistics`, `weapons`, `damage`, `crates`) — всего 72 теста.
+  конфига `CRATE`. Срез 8 добавил седьмой набор `bot`: `npm run test` запускает
+  `terrainMask`, `turnState`, `ballistics`, `weapons`, `damage`, `crates`, `bot` — всего
+  89 тестов.
+
+**ИИ (`src/game/core/bot.ts` + `bot.test.mjs`, срез 8)**
+
+Чистая детерминированная логика без Phaser/DOM/таймеров/случайности (случайность — параметр
+`random`; импортирует `constants.ts`, `ballistics.ts`, `weapons.ts` с `.ts`, типы — `import
+type`; не мутирует рельеф, бочки, ящики и профили):
+- фаза и профиль: `getAiPhase(wins)` — `2` при `wins >= AI_PHASE.winsForPhaseTwo (3)`, иначе
+  `1` (отрицательные/NaN → 1); `getPhaseProfile(profile, phase)` — копия профиля, в фазе 2
+  только `accuracyError *= AI_PHASE.phaseTwoAccuracyErrorScale (0.65)`; `getPhaseDamageMultiplier(phase)`
+  — `1` / `AI_PHASE.phaseTwoDamageMultiplier (1.3)`; ровно два меняемых параметра ИИ в фазе 2;
+- ошибка и пристрелка: `getAimErrorScale(profile, missStreak)` =
+  `(1 - aimCorrectionRate) ^ min(max(0, missStreak), AI_ERROR.maxMissStreak (4))` (0→1, 1→0.5,
+  2→0.25, cap, защита от NaN/отрицательных); `applyAimError(bestAngle, bestPower, profile,
+  missStreak, { weapon, random })` — амплитуды `AI_ERROR.maxAngleErrorDeg (20) * accuracyError
+  * errorScale` и `AI_ERROR.maxPowerError (18) * accuracyError * errorScale`, шум
+  `(random()*2 - 1) * амплитуда`, округление угла/силы до целых, clamp угла (hitscan —
+  `AIM.minAngleHitscan..AIM.maxAngle`, остальные — `AI.minAngle..AI.maxAngle`) и силы
+  (`AI.minPower..AI.maxPower`), при `accuracyError = 0`/`errorScale = 0` ошибка 0 и `random`
+  не вызывается; результат `{ angle, power, errorScale, angleError, powerError }`;
+  `AimCorrectionState { missStreak, lastShotX }`, `createAimCorrectionState()`,
+  `updateAimCorrection(state, shotX, hit)` (новая копия: смена позиции > `AI_ERROR.
+  positionResetDistance (6)` сбрасывает базу в 0, попадание → 0, промах → `min(cap, base + 1)`,
+  `lastShotX = shotX`; граница ровно 6 не сбрасывает), `getEffectiveMissStreak(state,
+  currentX)` (0, если позиция изменилась);
+- выбор оружия: `chooseBotWeapon(profile, weapons, ammo, ownTurn)` — идёт по
+  `AI.weaponPreferences[profile.archetype]` (sniper `['shotgun','bazooka','grenade']`,
+  demolitionist `['bazooka','grenade','shotgun']`, loot_hunter `['bazooka','shotgun','grenade']`,
+  aggressor `['shotgun','bazooka','grenade']`) и берёт первое доступное через `canUseWeapon`;
+  если из списка ничего нет — первое доступное из `weapons`; пустой список → `undefined`;
+- движение: `planBotMove(params)` → `{ targetX, distance, reason }` (`reason`: `'loot' |
+  'sniper' | 'aggressor' | 'hold' | 'airborne' | 'no_fuel'`), параметры — профиль,
+  `botX/botY` (фактические `root`), `playerX/playerY`, `crates`, `surfaceYAt(x)`, `airborne`,
+  `maxDistance` (по умолчанию `MOVEMENT.maxFuel / MOVEMENT.fuelPerPixel` = 150 px), `minX/maxX`:
+  loot_hunter идёт к ближайшему живому приземлённому ящику в пределах топлива, останавливаясь
+  внутри радиуса подбора (`AI_BEHAVIOR.lootStopOffset = 18`), без ящиков — `hold`; sniper
+  сканирует позиции в пределах топлива с шагом `moveScanStep (6)` и максимизирует
+  `surfaceYAt`-высоту (`sniperHeightWeight = 1`) и дистанцию до игрока
+  (`sniperDistanceWeight = 0.35`), двигается только при выигрыше > `sniperMinGain (16)`;
+  aggressor сокращает дистанцию, не подходя ближе `aggressorStopDistance (130)` и не проезжая
+  игрока; demolitionist — `hold`; в воздухе (`airborne` или `botY` выше поверхности больше
+  `airborneTolerance = 2`) — `'airborne'`, при нулевом/NaN топливе — `'no_fuel'`;
+- выстрел: `getBotMuzzlePoint(side, tankX, tankY, angleDeg)` — точка дула, совпадает с
+  `getMuzzle` сцены (пивот `tankY - TANK.turretPivotY`, длина `TANK.barrelLength +
+  TANK.barrelTipOffset (4)`, поворот `-angle` для player, `Math.PI + angle` для enemy);
+  `planBotShot(params)` — перебор сетки `AI.angleStep = 3`/`AI.powerStep = 5` (21 угол 15..75 ×
+  16 сил 25..100; для hitscan углы от `AIM.minAngleHitscan` шагом 3 до `AI.maxAngle` и
+  фиксированная сила `AI_BEHAVIOR.hitscanPower = AIM.defaultPower`) с ранним выходом при
+  максимальном уроне и переиспользуемыми `motion`/`outcome`-объектами (без массивов в шаге
+  симуляции): симуляция шагом `AI_BEHAVIOR.simStepSec = 0.04` до `simMaxSteps = 140` (≈5.6 с):
+  * баллистика — `computeLaunchVelocity`, `stepProjectile`, `windAcceleration(wind,
+    weapon.affectedByWind)`, `gravity` владельца (с учётом `low_gravity`), взрыв при попадании
+    в танк (`TANK.hitRadius`)/бочку/ящик/рельеф или вылете за карту (`-40..width+40`,
+    `height+200`);
+  * граната (`bounces && fuseTime > 0`) — без ветра по конфигу, отскок
+    `reflectVelocity(vx, vy, WEAPON_FX.grenadeRestitution)` от твёрдого рельефа с возвратом на
+    предыдущую точку, отсчёт `fuseTime`, взрыв по таймеру или прямом попадании;
+  * хитскан — лучи из дула `getSpreadAngles(side === 'player' ? -angle : 180 + angle,
+    projectilesCount, WEAPON_FX.shotgunSpreadDeg)` шагом `WEAPON_FX.hitscanStep` до первого
+    попадания: танк → бочка → ящик → рельеф → край экрана (порядок как у `traceHitscanRay`);
+  оценка урона — `getDirectDamage`/`computeSplashDamage` (для бочки — профиль `BARREL`, для
+  ящика — `CRATE`); выбор цели: танк игрока с весом `profile.aggressionWeight` или живая
+  бочка в радиусе поражения игрока (`computeSplashDamage(BARREL, distance) > 0`) с весом
+  `profile.hazardTargetWeight`; при отсутствии попаданий по танку берётся план с ближайшей к
+  цели точкой падения; к лучшему плану применяется `applyAimError`; результат `BotShotPlan`
+  (`angle`, `power`, `baseAngle`, `basePower`, `targetKind: 'tank' | 'barrel'`, `targetX/Y`,
+  `targetBarrelIndex`, `impactX/Y`, `expectedScore`, `expectedDamage`, `errorScale`,
+  `angleError`, `powerError`);
+- unit-тесты `bot.test.mjs` (`node --test`, 17 тестов, ~0.03–0.16 с): фаза/профиль/множитель;
+  шкала ошибки; `applyAimError` (нулевая ошибка без вызова random, границы амплитуд random
+  0/1, детерминизм, clamp hitscan/баллистики, округление, пристрелка и фаза 2 уменьшают
+  разброс); `updateAimCorrection`/`getEffectiveMissStreak` (серия, cap, сброс по позиции,
+  граница `positionResetDistance`, попадание, без мутации); `chooseBotWeapon` (порядок
+  предпочтений, боезапас, Turn Delay, fallback, пустой список); `getBotMuzzlePoint`; `planBotShot`
+  (базука на реальной `TerrainMask`, ветер, граната под навесом против баллистики без
+  отскока, хитскан с отрицательным углом, выбор бочки подрывником и танка снайпером,
+  ошибка/фаза 2/пристрелка, отсутствие мутации рельефа/бочек/ящиков, время < 50 мс); `planBotMove`
+  (все архетипы, границы/топливо, воздух, отсутствие мутации). Замер на реальной `TerrainMask`
+  с 3 бочками и 2 ящиками: первый вызов 0.21–1.78 мс, медиана 0.015–0.16 мс, p95 ≤ 0.19 мс,
+  максимум 0.83 мс (бюджет ≤ 5 мс).
 
 **Оружие (`src/game/core/weapons.ts` + `weapons.test.mjs`, срез 5)**
 
@@ -536,8 +699,8 @@ landed }`):
   `consumeWeaponAmmo` (2→1→0→0, бесконечный −1, списание за атаку), `isWeaponUnlocked`/
   `canUseWeapon` (turnDelay 0/2, нулевой/бесконечный запас, комбинации), урон базуки 45/32→8/72
   и монотонность, урон гранаты/дробовика из конфига, контракт полей `WEAPONS`/`getWeaponConfig`,
-  `getSpreadAngles`. Срез 7 добавил шестой набор `crates`: `npm run test` запускает
-  `terrainMask`, `turnState`, `ballistics`, `weapons`, `damage`, `crates` (72 теста).
+  `getSpreadAngles`. Срез 8 добавил седьмой набор `bot`: `npm run test` запускает
+  `terrainMask`, `turnState`, `ballistics`, `weapons`, `damage`, `crates`, `bot` (89 тестов).
 
 **Рельеф (`src/game/core/terrainMask.ts` + `src/game/view/TerrainRenderer.ts`)**
 
@@ -616,18 +779,20 @@ landed }`):
   при переданном `random`, без циклов и лишних вызовов `random()`;
 - unit-тесты `ballistics.test.mjs` (`node --test`): ветер, запуск, шаг/парабола/отклонение
   ветром (±10 → ~40–80 px за типичный полёт), рикошет, генерация ветра (диапазон,
-  анти-повтор, край карты, детерминированность). Срез 7 добавил шестой набор
-  `crates.test.mjs`: `npm run test` запускает `terrainMask`, `turnState`, `ballistics`,
-  `weapons`, `damage`, `crates` (72 теста).
+  анти-повтор, край карты, детерминированность). Срез 8 добавил седьмой набор
+  `bot.test.mjs`: `npm run test` запускает `terrainMask`, `turnState`, `ballistics`,
+  `weapons`, `damage`, `crates`, `bot` (89 тестов).
 
 **Константы (`src/game/constants.ts`)**
 - `GAME`, `COLORS` (включая цвета грунта, камня, кислоты, с среза 5 — `grenadeProjectile` и
   `tracer`, с среза 6 — `barrel`, `barrelDark`, `barrelBand`, с среза 7 — `crateBody`,
   `crateDark`, `crateBand`, `crateCanopy`, `crateCanopyLight`, `crateRope`, `crateMedkit`,
-  `crateWeapon`, `crateUtility`, `crateSymbol`, `laserSight`), `TERRAIN` (2D-сетка, форма
+  `crateWeapon`, `crateUtility`, `crateSymbol`, `laserSight`, с среза 8 — `botBadge`,
+  `botPower`, `botPowerBack`), `TERRAIN` (2D-сетка, форма
   карты, `rockTopY`/`acidTopY`, `craterRadius` — остаётся для тестов маски, сцена использует
   `weapon.craterRadius`), `TERRAIN_RENDER` (ключ текстуры, depth, толщины кромок/ватерлинии),
-  `TANK` (стартовые `playerX`/`enemyX`, `maxHp` и т.д.), `AIM` (`minAngle: 5`,
+  `TANK` (стартовые `playerX`/`enemyX`, `maxHp`, с среза 8 — `barrelTipOffset: 4`), `AIM`
+  (`minAngle: 5`,
   `minAngleHitscan: -15`, `maxAngle: 85`, сила/скорости), `PROJECTILE` (`gravity: 520`,
   `minSpeed: 360`, `maxSpeed: 760`, `radius: 6`; дублирующие урон/радиус удалены — они теперь в
   `WeaponConfig`), `WEAPON_FX` (`grenadeRestitution: 0.55`, `shotgunSpreadDeg: 3`,
@@ -635,7 +800,18 @@ landed }`):
   `previewSteps: 30`, `hitscanPreviewDotEvery: 10`), `WEAPON_HUD` (раскладка карточек оружия:
   112×54, gap 8, rightMargin 20, centerY 583), `WIND` (`min: -10`, `max: 10`,
   `accelPerUnit: 4`, `edgeMargin: 140`, `edgeCenterBiasChance: 0.65`), `MOVEMENT`
-  (`maxFuel: 150`, `speed: 110`, `fuelPerPixel: 1`, `minX: 36`, `maxX: 924`), `AI`, `TURN`
+  (`maxFuel: 150`, `speed: 110`, `fuelPerPixel: 1`, `minX: 36`, `maxX: 924`), `AI` (тайминги
+  читаемой цепочки `thinkMs: 650`, `weaponShowMs: 600`, `aimTurnMs: 520`, `powerChargeMs: 560`,
+  `moveEpsilon: 2`, сетка `minAngle: 15`/`maxAngle: 75`/`minPower: 25`/`maxPower: 100`/
+  `angleStep: 3`/`powerStep: 5`, `weaponPreferences` по 4 архетипам; старые `accuracy`/
+  `turnDelayMs`/`shotDelayMs` удалены), `AI_PHASE` (`winsForPhaseTwo: 3`,
+  `phaseTwoAccuracyErrorScale: 0.65`, `phaseTwoDamageMultiplier: 1.3`), `AI_ERROR`
+  (`maxAngleErrorDeg: 20`, `maxPowerError: 18`, `maxMissStreak: 4`, `positionResetDistance: 6`),
+  `AI_BEHAVIOR` (симуляция `simStepSec: 0.04`/`simMaxSteps: 140`, `hitscanPower: 50`,
+  `moveScanStep: 6`, `airborneTolerance: 2`, `sniperHeightWeight: 1`,
+  `sniperDistanceWeight: 0.35`, `sniperMinGain: 16`, `aggressorStopDistance: 130`,
+  `lootStopOffset: 18`, `defaultMoveDistance: 150`), `BOT_FX` (бейдж 128×30 со смещением 112,
+  шкала силы 104×26 со смещением 78, depth 12), `TURN`
   (`retreatMs: 3000`, `battleEndDelayMs: 650`), `KNOCKBACK` (`gravity: 1000`,
   `velocityScale: 0.9`, `liftScale: 0.5`, `maxSpeed: 520`), `FALL_DAMAGE` (`minDistance: 90`,
   `damagePerPixel: 0.15`, `minDamage: 5`, `maxDamage: 40`), `BARREL` (`radius: 15`,
@@ -670,26 +846,38 @@ landed }`):
     (`{ side, source, force, vx, vy }`), `fall_damage` (`{ side, damage, fallDistance }`),
     `ring_out` (`{ side }`);
   - срез 7: `crate_spawned` (`{ kind, turn, x, wind }`), `crate_picked` (`{ kind: 'medkit',
-    side: 'player', heal }` / `{ kind: 'weapon', side: 'player', weapon_id, ammo }` /
-    `{ kind: 'utility', side: 'player', utility_id, expiresAfterTurn }`), `crate_destroyed`
+    side, heal }` / `{ kind: 'weapon', side, weapon_id, ammo }` / `{ kind: 'utility', side,
+    utility_id, expiresAfterTurn }`, с среза 8 `side: 'player' | 'enemy'`), `crate_destroyed`
     (`{ kind, x, y, owner }`); `projectile_hit` с `direct: false` отправляется и при
-    попадании снаряда/луча в ящик (урон оружия не начисляется, взрыв — по профилю `CRATE`).
+    попадании снаряда/луча в ящик (урон оружия не начисляется, взрыв — по профилю `CRATE`);
+  - срез 8: `level_start` (`{ level_id, index, phase, bot_profile }`) при `create()`,
+    `level_win`/`level_fail` (`{ level_id, phase }`) и `bot_aim_corrected` (`{ level_id,
+    miss_streak, error_scale }`) при планировании с пристрелкой; в `battle_start`
+    (`{ level_id, phase }`), `battle_end` (`{ result, level_id, phase }`) и `turn_start`
+    (`{ side, turn, wind, level_id, phase }`) добавлены поля уровня/фазы при сохранении
+    прежних; `battle_restart` отправляется из `continueFromResult()` при перезапуске с экрана
+    результата.
   Новых имён событий нет — используются уже зарегистрированные в `core/events.ts`.
 
 **Платформа (`src/game/platform/PlatformAdapter.ts`)**
 - интерфейс `PlatformAdapter` (`name`, `init`, `load`, `save`) и `MockPlatformAdapter` на
   `localStorage`; создаётся в `main.ts`, для будущего VK-адаптера.
 
-**Конфиги (`src/game/configs/`, срезы 1 и 5)**
+**Конфиги (`src/game/configs/`, срезы 1, 5, 8)**
 - `src/game/configs/types.ts` — union-типы и `WeaponConfig` (с полями `splashMaxDamage`,
   `splashMinDamage`, `craterRadius`), `LevelConfig`, `BotProfile`;
 - `src/game/configs/weapons.ts` — `WEAPONS` (базука, дробовик, граната) и `getWeaponConfig`;
   с срез 5 все три оружия подключены к `GameScene.ts` через `core/weapons.ts`;
-- `src/game/configs/bots.ts`, `levels.ts`, `index.ts` — seed-данные, в сцену пока не
-  импортируются;
+- `src/game/configs/bots.ts` — `BOT_PROFILES` (4 архетипа: sniper, demolitionist, loot_hunter,
+  aggressor) и `getBotProfile`; с срез 8 подключены к сцене (профиль уровня → фаза);
+- `src/game/configs/levels.ts` — `LEVELS` (4 уровня этапов 1–2: `level_1` sniper, `level_2`
+  sniper, `level_3` loot_hunter, `level_4` demolitionist; у 1–2 только `movement_fuel` +
+  `acid_zone`, у 3–4 добавлены `wind`, `barrels`, `crates`, `knockback`) и `getLevelConfig`;
+  с срез 8 подключены к сцене (кампания подряд, флаги `enabledMechanics`);
+- `src/game/configs/index.ts` — реэкспорт типов/конфигов (сцена импортирует напрямую);
 - `src/game/core/events.ts` — `ANALYTICS_EVENTS`, `AnalyticsEvent`, `AnalyticsParams`.
 
-## 2. Целевая структура (план ДЗ2; часть реализована срезами 1–7)
+## 2. Целевая структура (план ДЗ2; часть реализована срезами 1–8)
 
 ### 2.1. Структура файлов
 
@@ -699,8 +887,8 @@ src/game/
   configs/                # data-driven данные (ГДД §10.2)
     types.ts              # [срез 1 + 5] типы WeaponConfig (splash/crater) / LevelConfig / BotProfile и др.
     weapons.ts            # [срез 1 + 5] WEAPONS (3 оружия) + getWeaponConfig, подключены в GameScene
-    bots.ts               # [срез 1] BotProfile[]
-    levels.ts             # [срез 1] LevelConfig[]
+    bots.ts               # [срез 1 + 8] BotProfile[] + getBotProfile, подключены в GameScene
+    levels.ts             # [срез 1 + 8] LevelConfig[] + getLevelConfig, подключены в GameScene
     index.ts              # [срез 1] реэкспорт
   core/                   # БЕЗ Phaser, детерминированное, проверяется без браузера
     terrainMask.ts        # [срез 2] 2D-маска: грунт/камень/пусто, кратеры, кислота
@@ -715,7 +903,8 @@ src/game/
     damage.test.mjs       # [срез 6] unit-тесты урона/физики (node --test)
     crates.ts             # [срез 7] спавн/падение под ветром, подбор, цепочка, аптечка, утилиты
     crates.test.mjs       # [срез 7] unit-тесты ящиков/утилит (node --test)
-    bot.ts                # [план] ошибка, пристрелка, веса архетипов
+    bot.ts                # [срез 8] фаза 2, ошибка/пристрелка, выбор оружия, план выстрела/движения
+    bot.test.mjs          # [срез 8] unit-тесты ИИ (node --test)
     events.ts             # [срез 1] имена событий аналитики
   view/                   # Phaser: рендер, ввод, HUD, эффекты
     TerrainRenderer.ts    # [срез 2] отрисовка 2D-рельефа в CanvasTexture (dirty-redraw)
@@ -783,12 +972,17 @@ ring-out в кислоте и досрочное завершение `RETREAT` 
 подбор танком игрока (аптечка +25, оружие +2 заряда дробовика, утилиты `damage_x2`,
 `laser_sight`, `low_gravity`), расстрел/цепные взрывы ящиков вместе с бочками, HUD утилит,
 истечение утилит в конце следующего хода игрока; события `crate_spawned`, `crate_picked`,
-`crate_destroyed`.
-Оставшееся содержимое `TURN_START`/`TURN_END` (подъём кислоты и Sudden Death), мины, огонь/напалм
-от бочек, подбор ящиков ИИ и выбор оружия ИИ, `bot.ts` (ошибка/пристрелка/профили, фаза 2),
-таймер хода, пауза/настройки/звук, утилиты «двойное время хода»/«ускорение движения»,
-прыжок/джетпак и остальной каталог `view/` ещё не реализованы — это следующие срезы по
-`docs/AGENT_WORKFLOW.md` §7.
+`crate_destroyed`. Срез 8 — готовы `core/bot.ts` (+ unit-тесты), `AI_PHASE`/`AI_ERROR`/
+`AI_BEHAVIOR`/`BOT_FX`/обновлённый `AI`, кампания из 4 уровней и флаги механик, профили ботов
+и фаза 2 (точность ×0.65, урон ×1.3), ошибка/пристрелка/`bot_aim_corrected`, читаемая цепочка
+ИИ (пауза → бейдж оружия → движение → плавный поворот ствола → шкала силы → выстрел),
+движение/выбор оружия/боезапас/подбор ящиков/утилиты ИИ, HUD уровня/фазы, экран результата
+(`ДАЛЬШЕ`/`ПОВТОРИТЬ`/`ЗАНОВО`) и события `level_start`/`level_win`/`level_fail`.
+Оставшееся содержимое `TURN_START`/`TURN_END` (подъём кислоты и Sudden Death), мины,
+огонь/напалм от бочек, боссы/1v2/1v3, разные геометрии карт по `mapType`, сохранение
+кампании между перезагрузками страницы, таймер хода, пауза/настройки/звук, утилиты «двойное
+время хода»/«ускорение движения», прыжок/джетпак и остальной каталог `view/` ещё не
+реализованы — это следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
 
 ## 3. Инварианты
 
@@ -807,18 +1001,25 @@ ring-out в кислоте и досрочное завершение `RETREAT` 
   dirty-область (`CanvasTexture.refresh()`), без полной перерисовки карты каждый кадр.
 - TypeScript strict, `noEmit: true`, `base: './'` в Vite — не менять; новых тяжёлых зависимостей
   нет; `core/terrainMask.ts`, `core/turnState.ts`, `core/ballistics.ts`, `core/weapons.ts`,
-  `core/damage.ts`, `core/crates.ts` и `configs/weapons.ts` (`WEAPONS` + `getWeaponConfig`)
-  подключены к сцене; остальные `core`/`configs` (`bot.ts`, `bots.ts`, `levels.ts`, `index.ts`)
-  не должны попадать в стартовый бандл, пока не подключены.
+  `core/damage.ts`, `core/crates.ts`, `core/bot.ts`, `configs/weapons.ts` (`WEAPONS` +
+  `getWeaponConfig`), `configs/bots.ts` (`BOT_PROFILES` + `getBotProfile`) и
+  `configs/levels.ts` (`LEVELS`) подключены к сцене.
 - Урон/радиус взрыва/кратер/отбрасывание оружия, бочки и ящика берутся из `ExplosionProfile`
   (`WeaponConfig`, `BARREL` или `CRATE`: `damage`, `blastRadius`, `splashMaxDamage`,
   `splashMinDamage`, `craterRadius`, `knockbackForce`), а не из магических чисел сцены;
   параметры ящиков/утилит (ветер, расписание, награды, множители, срок действия) — в `CRATE`;
   коэффициенты физики (гравитация, falloff, подброс, урон от падения, лимит скорости) — в
   `KNOCKBACK`/`FALL_DAMAGE`.
-- Утилиты игрока живут в `playerUtilities` до конца хода `expiresAfterTurn`; срок считается
-  чистой `getUtilityExpiry` (свой ход — `turn + 2`, ход противника — `turn + 1`), истечение —
-  в `finishTurn()` через `expireUtilities`; при рестарте массив пуст.
+- Утилиты обеих сторон живут в `playerUtilities`/`enemyUtilities` до конца хода
+  `expiresAfterTurn`; срок считается чистой `getUtilityExpiry` (свой ход — `turn + 2`, ход
+  противника — `turn + 1`), истечение — в `finishTurn()` через `expireUtilities`; при рестарте
+  оба массива пусты; HUD `УТИЛИТЫ:` показывает только утилиты игрока.
+- Кампания (`campaign.levelIndex`, `campaign.wins`) живёт в памяти сцены и переживает
+  `scene.restart()`, но не перезагрузку страницы; уровень и механики читаются из
+  `configs/levels.ts`, профиль — из `configs/bots.ts`; фаза 2 (`wins >= 3`) меняет ровно 2
+  параметра ИИ — `accuracyError` (×0.65) и множитель урона (×1.3); вся случайность ИИ —
+  через `applyAimError`/`planBotShot` (в сцене `Math.random`, в тестах — детерминированный
+  `random`); цепочка ИИ отменяется в `resetState`/`endBattle`/`finishTurn`/`onShutdown`.
 - Публичная ссылка GitHub Pages остаётся играбельной после каждого среза.
 
 ## 4. Бюджет производительности и загрузки
@@ -827,11 +1028,11 @@ ring-out в кислоте и досрочное завершение `RETREAT` 
 
 | Метрика | Бюджет |
 |---|---|
-| JS/CSS (gzip) | ≤ 450–500 KB (сейчас ≈ 373 KB, почти всё Phaser; ассетов нет) |
+| JS/CSS (gzip) | ≤ 450–500 KB (срез 8: ≈ 379.5 KB, почти всё Phaser; ассетов нет) |
 | Первый запуск | < 2 с на десктопе/4G; повторно с кэшем < 0,5 с |
 | FPS | 60 на десктопе (Chrome/Edge); ≥ 45–60 на iPhone 15 Pro Max (Safari) |
 | JS-время кадра | ≤ 4–6 мс |
-| Расчёт хода ИИ | ≤ 5 мс, один раз в начале хода (не в `update`) |
+| Расчёт хода ИИ | ≤ 5 мс, один раз за ход (срез 8: первый вызов 0.21–1.78 мс, медиана 0.015–0.16 мс, p95 ≤ 0.19 мс, max 0.83 мс; не в `update`) |
 | Память | ≤ 100–150 MB; нет роста после 10 рестартов |
 | 2D-маска рельефа | ячейка 4 px: `240×160 = 38 400` ячеек, `Uint8Array` ≈ 38 KB |
 

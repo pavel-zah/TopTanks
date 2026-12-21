@@ -2,6 +2,170 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Подготовка к ДЗ №2 — срез 8: ИИ, фаза 2 и 4 уровня
+
+**Что сделано:**
+
+- `src/game/core/bot.ts` — чистая детерминированная логика ИИ без Phaser/DOM/таймеров
+  (импорты констант с `.ts`, случайность передаётся `random`; не мутирует рельеф/бочки/ящики):
+  - фаза и профиль: `getAiPhase(wins)` (фаза 2 при `wins >= AI_PHASE.winsForPhaseTwo = 3`,
+    отрицательные/NaN → 1), `getPhaseProfile(profile, phase)` (в фазе 2 только
+    `accuracyError *= 0.65`, копия без мутации), `getPhaseDamageMultiplier(phase)` (1 / 1.3);
+  - ошибка и пристрелка: `getAimErrorScale(profile, missStreak)` →
+    `(1 - aimCorrectionRate) ^ min(max(0, missStreak), AI_ERROR.maxMissStreak)` (0→1, 1→0.5,
+    2→0.25, cap 4, защита от NaN/отрицательных); `applyAimError(bestAngle, bestPower, profile,
+    missStreak, { weapon, random })` — амплитуды `AI_ERROR.maxAngleErrorDeg (20) * accuracy *
+    scale` и `AI_ERROR.maxPowerError (18) * accuracy * scale`, шум `(random()*2-1)*амплитуда`,
+    округление до целых, clamp угла (hitscan `AIM.minAngleHitscan..AIM.maxAngle`, остальные
+    `AI.minAngle..AI.maxAngle`) и силы `AI.minPower..AI.maxPower`, при нулевой ошибке random
+    не вызывается; `AimCorrectionState`, `createAimCorrectionState`, `updateAimCorrection`
+    (попадание → 0, промах → +1 до cap, смена позиции > `AI_ERROR.positionResetDistance = 6`
+    сбрасывает базу в 0, вход не мутируется), `getEffectiveMissStreak(state, currentX)`
+    (0 при смене позиции);
+  - выбор оружия: `chooseBotWeapon(profile, weapons, ammo, ownTurn)` по
+    `AI.weaponPreferences` (sniper `shotgun→bazooka→grenade`, demolitionist
+    `bazooka→grenade→shotgun`, loot_hunter `bazooka→shotgun→grenade`, aggressor
+    `shotgun→bazooka→grenade`) через `canUseWeapon`, fallback — первое доступное из списка,
+    пустой список → `undefined`;
+  - движение: `planBotMove(params)` → `{ targetX, distance, reason }` по архетипу
+    (loot_hunter идёт к ближайшему живому приземлённому ящику в пределах топлива и
+    останавливается внутри радиуса подбора; sniper ищет выше и дальше от игрока в пределах
+    топлива с порогом выигрыша; aggressor сближается, не подходя ближе
+    `AI_BEHAVIOR.aggressorStopDistance`; demolitionist остаётся) с границами карты,
+    топливом `MOVEMENT.maxFuel / MOVEMENT.fuelPerPixel`, проверкой `airborne` и без мутации;
+  - выстрел: `getBotMuzzlePoint(side, tankX, tankY, angleDeg)` (совпадает с `getMuzzle` сцены:
+    пивот `rootY - TANK.turretPivotY`, длина `TANK.barrelLength + TANK.barrelTipOffset (4)`,
+    поворот `-angle` у игрока и `PI + angle` у врага); `planBotShot(params)` — перебор сетки
+    `AI.angleStep=3`/`AI.powerStep=5` (≈21×16; для хитскана углы от `AIM.minAngleHitscan`
+    шагом 3 и фиксированная сила) с ранним выходом при попадании и переиспользуемыми
+    объектами симуляции: баллистика (ветер по `affectedByWind`, гравитация владельца, взрыв о
+    танк/бочку/ящик/рельеф/край), граната (`reflectVelocity` с
+    `WEAPON_FX.grenadeRestitution` и таймер `fuseTime`), хитскан (`getSpreadAngles`, шаг
+    `WEAPON_FX.hitscanStep`, остановка на танке/бочке/ящике/рельефе/краю); выбор цели — танк
+    игрока (вес `aggressionWeight`) или живая бочка в радиусе поражения игрока (вес
+    `hazardTargetWeight`, урон по профилю `BARREL`), при отсутствии попаданий — ближайшая
+    точка падения; к лучшему плану применяется `applyAimError`; результат
+    `{ angle, power, baseAngle, basePower, targetKind, targetX, targetY, targetBarrelIndex,
+    impactX, impactY, expectedScore, expectedDamage, errorScale, angleError, powerError }`.
+- `src/game/core/bot.test.mjs` — 17 unit-тестов на встроенном `node --test` (без
+  зависимостей): фаза/профиль/множитель урона; шкала ошибки; `applyAimError` (нулевая ошибка,
+  границы амплитуд, детерминизм, clamp hitscan/баллистики, округление, пристрелка/фаза 2);
+  `updateAimCorrection`/`getEffectiveMissStreak` (серия, cap, сброс по позиции/границе,
+  попадание, без мутации); `chooseBotWeapon` (предпочтения, боезапас, Turn Delay, fallback,
+  пустой список); `getBotMuzzlePoint`; `planBotShot` (базука на реальной `TerrainMask`, ветер,
+  граната под навесом против баллистики без отскока, хитскан с отрицательным углом, выбор
+  цели подрывником/снайпером, ошибка/фаза 2/пристрелка, отсутствие мутации, время);
+  `planBotMove` (все архетипы, границы/топливо, воздух, отсутствие мутации). В `package.json`
+  script `test` добавлен седьмой набор; всего 89 тестов (72 старых зелёные).
+- `src/game/constants.ts` — `AI_PHASE` (`winsForPhaseTwo: 3`, `phaseTwoAccuracyErrorScale:
+  0.65`, `phaseTwoDamageMultiplier: 1.3`), `AI_ERROR` (`maxAngleErrorDeg: 20`,
+  `maxPowerError: 18`, `maxMissStreak: 4`, `positionResetDistance: 6`), обновлённый `AI`
+  (тайминги читаемой цепочки `thinkMs: 650`, `weaponShowMs: 600`, `aimTurnMs: 520`,
+  `powerChargeMs: 560`, `moveEpsilon: 2`, сетка 15..75/25..100 шаг 3/5, `weaponPreferences`;
+  старые `accuracy`/`turnDelayMs`/`shotDelayMs` удалены), `AI_BEHAVIOR` (шаг/предел симуляции
+  `simStepSec: 0.04`, `simMaxSteps: 140`, `hitscanPower: 50`, сканирование позиций и веса
+  sniper, `aggressorStopDistance: 130`, `lootStopOffset`, `defaultMoveDistance`),
+  `BOT_FX` (бейдж 128×30 на высоте 112, шкала 104×26 на высоте 78, depth 12), `TANK.
+  barrelTipOffset: 4`, цвета `botBadge`, `botPower`, `botPowerBack`.
+- `src/game/GameScene.ts`:
+  - кампания в памяти сцены `campaign = { levelIndex, wins }` (переживает `scene.restart()`,
+    не сбрасывается в `resetState()`): `create()` берёт `LEVELS[levelIndex]`, профиль
+    `getBotProfile(level.botProfiles[0]) ?? sniper`, фазу `getAiPhase(wins)`, эффективный
+    профиль `getPhaseProfile`, множитель урона `getPhaseDamageMultiplier`; механики уровня
+    `enabledMechanics`: без `wind` ветер всегда 0 (HUD `ВЕТЕР 0`), без `barrels` бочки не
+    создаются, без `crates` `spawnCrateIfDue()` не спавнит, без `knockback` `applyKnockback`
+    не отбрасывает (урон/кратер остаются); `fall_damage`/утилиты не гейтятся; `mapType` пока
+    не влияет на рельеф;
+  - HUD: строка `УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N` по центру (x=480, y=40, 13px bold,
+    `#12303a`, в фазе 2 — `#b23a1f`);
+  - читаемая цепочка ИИ (`botTurn` в `update`, без `setTimeout`-логики): пауза
+    `AI.thinkMs` (`ПРОТИВНИК ДУМАЕТ…`, ожидание приземления, если враг в воздухе) → один раз
+    выбор оружия `chooseBotWeapon` по `enemyAmmo`/`getOwnTurnNumber` и план движения
+    `planBotMove`, бейдж оружия над танком (depth 12) и статус `ПРОТИВНИК: <ОРУЖИЕ>` на
+    `AI.weaponShowMs` → плавное движение по рельефу со скоростью `MOVEMENT.speed` к
+    запланированной X (`ПРОТИВНИК ПЕРЕДВИГАЕТСЯ…`, не дальше плана/топлива, не в воздухе) →
+    один раз `planBotShot` с эффективной гравитацией врага (`low_gravity`), ветром,
+    фактическим дулом, танком и бочками/ящиками, `applyAimError` с `getEffectiveMissStreak`
+    и событие `bot_aim_corrected` при пристрелке → плавный поворот ствола за `AI.aimTurnMs`
+    (`ПРОТИВНИК ЦЕЛИТСЯ…`, интерполяция `enemyAngle`/`turret.rotation`) → шкала силы
+    `СИЛА N` + полоса за `AI.powerChargeMs` (`ПРОТИВНИК НАБИРАЕТ СИЛУ…`) → уничтожение
+    бейджа/шкалы и `launchShot('enemy')`; при активной утилите `laser_sight` врага во время
+    прицела/набора силы рисуется его лазерная линия; отмена/очистка в `resetState`/
+    `endBattle`/`onShutdown`/`finishTurn`;
+  - оружие и боезапас ИИ: `enemyAmmo = createWeaponAmmo(WEAPONS)` в `resetState`,
+    `enemyWeapon` из `chooseBotWeapon` (по умолчанию базука), списание заряда врага один раз
+    за атаку в `launchShot`; работают базука/граната/дробовик (хитскан `resolveHitscan` для
+    `owner: 'enemy'`), события `shot_enemy`/`shot_fired` с `weapon_id`, запас `-1` не
+    меняется;
+  - пристрелка: `botAim` сбрасывается в `resetState`; перед выстрелом врага
+    запоминаются `botPlayerHpBeforeShot` и `botFiredThisTurn`; в `finishTurn()` для хода
+    врага `hit = playerHp < botPlayerHpBeforeShot` и `updateAimCorrection(botAim, enemyTank.x,
+    hit)`; при планировании после движения — `getEffectiveMissStreak(botAim, enemyTank.x)`,
+    событие `bot_aim_corrected` `{ level_id, miss_streak, error_scale }` только при реальном
+    сокращении ошибки;
+  - фаза 2 и урон ИИ: `enemyDamageMultiplier = getPhaseDamageMultiplier(phase)` (1 / 1.3) в
+    `applyDamage` для `owner: 'enemy'` вместе с `damage_x2` врага (×2), прямое 45 → 59;
+    в фазе 2 эффективная ошибка ×0.65 (sniper 0.12→0.078, demolitionist 0.2→0.13);
+  - ящики и утилиты обеих сторон: `canPickupCrate(crate, side)`/`pickupCrate(crate, side)` в
+    `updateCrates` для `player` и `enemy` (приземлённый живой ящик, танк не в воздухе, не
+    мёртв); для врага `medkit` лечит `enemyHp` до 100, `weapon` добавляет заряды в
+    `enemyAmmo` (кроме `-1`), `utility` — в `enemyUtilities` с тем же `getUtilityExpiry`/
+    `addUtility`; `crate_picked` с `side: 'player' | 'enemy'`; эффекты утилит врага:
+    `damage_x2` в `applyDamage`, `low_gravity` в `updateProjectile` и планировании
+    `planBotShot`, `laser_sight` — лазер в фазе прицела/силы; истечение утилит обеих сторон
+    в `finishTurn()` по `endedTurnNumber`; HUD `УТИЛИТЫ:` показывает только игрока;
+  - результат и кампания: победа `campaign.wins += 1` один раз; при наличии следующего
+    уровня — `УРОВЕНЬ ПРОЙДЕН!`, подзаголовок со следующим уровнем (при переходе 3→4 —
+    ` · ФАЗА 2`), кнопка `ДАЛЬШЕ (R)`; после 4-го — `КАМПАНИЯ ПРОЙДЕНА!` и `ЗАНОВО (R)` со
+    сбросом кампании на уровень 1/фазу 1; поражение — `ПОРАЖЕНИЕ`/`ПОВТОРИТЬ (R)` тем же
+    уровнем без изменения `wins`; R и кнопка вызывают `continueFromResult()` →
+    `scene.restart()`;
+  - аналитика (только имена из `core/events.ts`): `level_start` `{ level_id, index, phase,
+    bot_profile }`, `level_win`/`level_fail`, `bot_aim_corrected` `{ level_id, miss_streak,
+    error_scale }`; в `battle_start`/`battle_end` добавлены `level_id`/`phase`, в
+    `turn_start` — `level_id`/`phase` (прежние поля сохранены); `battle_restart` при
+    перезапуске с экрана результата; старые события (`shot_player`, `shot_enemy`,
+    `shot_fired`, `weapon_selected`, `projectile_hit`, `hit_tank`, `crate_*`,
+    `barrel_exploded`, `unit_knocked`, `fall_damage`, `ring_out`) сохранены.
+- Обновлены `docs/ARCHITECTURE.md` и `README.md`.
+
+**Проверки:** `npm run test` — 7 наборов, 89 тестов (17 новых в `bot.test.mjs`, все проходят,
+~0.23 с); `npm run typecheck` — без ошибок; `npm run build` — успешно; бандл
+`dist/assets/index-*.js`: 1419.97 → 1440.97 kB (gzip 373.19 → 379.52 kB, +6.33 kB). Замер
+`planBotShot` на реальной `TerrainMask` с 3 бочками и 2 ящиками: первый вызов 0.21–1.78 мс,
+медиана 0.015–0.16 мс, p95 ≤ 0.19 мс, максимум 0.83 мс (бюджет ≤ 5 мс). Smoke в headless
+Chrome (CDP, dev-сервер, временный отладочный хук удалён, 55/55 проверок): старт уровня 1
+(`УРОВЕНЬ 1/4 · ПЕРВЫЕ ДЮНЫ · ФАЗА 1`, ветер 0, нет бочек/ящиков, `level_start`/`battle_start`);
+читаемая цепочка врага на уровне 1 (sniper → дробовик: `ПРОТИВНИК ДУМАЕТ…` ~650 мс → бейдж
+`ПРОТИВНИК: ДРОБОВИК` → `ПРОТИВНИК ЦЕЛИТСЯ…` с плавными углами → `ПРОТИВНИК НАБИРАЕТ СИЛУ…`
+со шкалой `СИЛА N` → выстрел, цепочка ~2.4 с, бейдж/шкала убраны, `shot_fired`/`shot_enemy`
+`weapon_id: 'shotgun'`, заряд 2→1); пристрелка: попадание сбрасывает `missStreak` в 0, отъезд
+за холм (Q в отступлении) → промах дробовиком (заряд 1→0, `missStreak: 1`), на следующем ходу
+`bot_aim_corrected { miss_streak: 1, error_scale: 0.5 }` и стрельба базукой; смена позиции
+врага (+10 px до планирования) сбрасывает пристрелку (события нет, серия с нуля); победа на
+уровне 1 → `УРОВЕНЬ ПРОЙДЕН!`/`ДАЛЬШЕ (R)` → R открывает «Сухое ущелье» (`wins=1`, фаза 1,
+ветер 0, без бочек/ящиков); победа на уровне 2 → уровень 3 «Ветреные плато» (`loot_hunter`,
+ветер −9, 3 бочки, ящик): `loot_hunter` движется 810→778 к ящику и подбирает его
+(`crate_picked side: 'enemy'`, оружейный ящик → `enemyAmmo.shotgun` 2→4), стреляет базукой;
+победа на уровне 3 → подзаголовок «Бочки у обрыва» · ФАЗА 2 → уровень 4: `ФАЗА 2` цветом
+`#b23a1f`, `level_start`/`battle_start`/`turn_start` с `phase: 2`, ошибка прицела 0.2→0.13,
+урон ×1.3 (прямое 45→59 в `hit_tank`, игрок→враг 45), demolitionist стоит и стреляет базукой;
+победа на уровне 4 → `КАМПАНИЯ ПРОЙДЕНА!`/`ЗАНОВО (R)` → сброс на уровень 1 фазу 1;
+поражение → `ПОРАЖЕНИЕ`/`ПОВТОРИТЬ (R)` → тот же уровень 1, `wins` не изменился; 5 рестартов
+с экрана результата — консоль без ошибок/исключений, бейдж/шкала/цепочка очищены. Dev-сервер
+и Chrome остановлены.
+
+**Что не менялось / не входит:** баланс/seed-значения оружия, HP 100, бочки/ящики (кроме
+обобщения подбора на обе стороны), физика отбрасывания/падения/ring-out, рельеф/рендер,
+автомат хода, старые события и их параметры; `core/ballistics.ts`, `core/turnState.ts`,
+`core/terrainMask.ts`, `core/weapons.ts`, `core/damage.ts`, `core/crates.ts`, `core/events.ts`,
+`AnalyticsService`, `PlatformAdapter`, `config.ts`, `style.css`, `index.html`, `configs/*`
+не менялись (`bot.ts` лишь импортирует конфиги/модули). Не добавлялись: Sudden Death/подъём
+кислоты, мины, огонь от бочек, боссы/1v2/1v3, разные геометрии карт по `mapType` (все 4
+уровня используют текущий рельеф), сохранение прогресса кампании между перезагрузками
+страницы (кампания в памяти сцены), пауза/настройки/звук, мета-прогрессия, новые оружия и
+утилиты; новых зависимостей, ассетов и имён событий нет.
+
 ## Подготовка к ДЗ №2 — срез 7: ящики и утилиты
 
 **Что сделано:**
