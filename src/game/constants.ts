@@ -13,8 +13,15 @@ export const COLORS = {
   duneFar: 0x7fc0b3,
   duneMid: 0x5aa99a,
   terrain: 0xd39a5d,
+  terrainLight: 0xe4b77d,
   terrainDark: 0xb87a43,
   terrainEdge: 0x6f4a2f,
+  rock: 0x4d5d66,
+  rockLight: 0x687c85,
+  rockDark: 0x3b4951,
+  acid: 0x3fcf95,
+  acidDark: 0x2b9b72,
+  acidLine: 0xd9ffe9,
   ink: 0x12303a,
   panel: 0x12303a,
   panelLight: 0x1d4a55,
@@ -36,12 +43,36 @@ export const COLORS = {
 } as const;
 
 export const TERRAIN = {
-  cellWidth: 8,
+  cellSize: 4,
   baseline: 505,
   minHeight: 190,
   maxHeight: 610,
   craterRadius: 64,
-  craterDepth: 38,
+  // Ниже rockTopY — неразрушаемый камень, ниже acidTopY — смертельная зона кислоты.
+  rockTopY: 596,
+  acidTopY: 616,
+  // Форма стартового ландшафта: левый/правый холмы, центральная возвышенность и волна.
+  leftHillX: 150,
+  leftHillHeight: 86,
+  leftHillWidth: 135,
+  rightHillX: 810,
+  rightHillHeight: 84,
+  rightHillWidth: 145,
+  middleBumpX: 480,
+  middleBumpHeight: 34,
+  middleBumpWidth: 95,
+  waveAmplitude: 7,
+  waveLength: 70,
+} as const;
+
+// Параметры отрисовки 2D-рельефа (используются только во view/TerrainRenderer.ts).
+export const TERRAIN_RENDER = {
+  textureKey: 'terrain-mask',
+  depth: 1,
+  surfaceEdgeHeight: 1,
+  rockEdgeHeight: 2,
+  waterlineHeight: 3,
+  acidDeepOffset: 12,
 } as const;
 
 export const TANK = {

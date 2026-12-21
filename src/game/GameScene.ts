@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { AI, AIM, COLORS, GAME, PROJECTILE, TANK, TERRAIN } from './constants';
-import { Terrain } from './terrain';
+import { TerrainMask } from './core/terrainMask';
+import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
 
 type ShotOwner = 'player' | 'enemy';
@@ -25,8 +26,8 @@ interface TankView {
  * Основная сцена TopTanks: один бой «игрок против ИИ» на разрушаемом рельефе.
  */
 export class GameScene extends Phaser.Scene {
-  private terrain!: Terrain;
-  private terrainGraphics!: Phaser.GameObjects.Graphics;
+  private terrain!: TerrainMask;
+  private terrainRenderer!: TerrainRenderer;
   private trajectoryGraphics!: Phaser.GameObjects.Graphics;
 
   private playerTank!: TankView;
@@ -70,9 +71,8 @@ export class GameScene extends Phaser.Scene {
 
     this.drawBackground();
 
-    this.terrain = new Terrain();
-    this.terrainGraphics = this.add.graphics().setDepth(1);
-    this.terrain.draw(this.terrainGraphics);
+    this.terrain = new TerrainMask();
+    this.terrainRenderer = new TerrainRenderer(this, this.terrain);
 
     this.playerTank = this.createTankView(TANK.playerX, COLORS.player, COLORS.playerAccent);
     this.enemyTank = this.createTankView(TANK.enemyX, COLORS.enemy, COLORS.enemyAccent);
@@ -175,7 +175,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createTankView(x: number, bodyColor: number, accentColor: number): TankView {
-    const root = this.add.container(x, this.terrain.heightAt(x)).setDepth(3);
+    const root = this.add.container(x, this.terrain.surfaceYAt(x)).setDepth(3);
 
     const hull = this.add.graphics();
     hull.fillStyle(COLORS.ink, 1);
@@ -351,6 +351,7 @@ export class GameScene extends Phaser.Scene {
   private onShutdown(): void {
     this.input.off('pointerdown', this.handlePointerAim, this);
     this.input.off('pointermove', this.handlePointerAim, this);
+    this.terrainRenderer.destroy();
   }
 
   private handlePointerAim(pointer: Phaser.Input.Pointer): void {
@@ -358,7 +359,7 @@ export class GameScene extends Phaser.Scene {
     if (pointer.y > GAME.height - 140) return;
 
     const pivotX = TANK.playerX;
-    const pivotY = this.terrain.heightAt(pivotX) - TANK.turretPivotY;
+    const pivotY = this.terrain.surfaceYAt(pivotX) - TANK.turretPivotY;
     const dx = pointer.x - pivotX;
     const dy = pivotY - pointer.y;
     if (dx <= 20) return;
@@ -425,7 +426,7 @@ export class GameScene extends Phaser.Scene {
       y += vy * step;
 
       if (x < 0 || x > GAME.width || y > GAME.height) break;
-      if (y >= this.terrain.heightAt(x)) {
+      if (this.terrain.isSolid(x, y)) {
         g.fillCircle(x, y, 4);
         break;
       }
@@ -437,7 +438,7 @@ export class GameScene extends Phaser.Scene {
 
   private getMuzzle(owner: ShotOwner, angleDeg: number): { x: number; y: number } {
     const tankX = owner === 'player' ? TANK.playerX : TANK.enemyX;
-    const pivotY = this.terrain.heightAt(tankX) - TANK.turretPivotY;
+    const pivotY = this.terrain.surfaceYAt(tankX) - TANK.turretPivotY;
     const rotation = this.getBarrelRotation(owner, angleDeg);
     const length = TANK.barrelLength + 4;
     return {
@@ -513,7 +514,7 @@ export class GameScene extends Phaser.Scene {
       projectile.y += projectile.vy * h;
 
       const targetX = projectile.owner === 'player' ? TANK.enemyX : TANK.playerX;
-      const targetY = this.terrain.heightAt(targetX) - TANK.hitOffsetY;
+      const targetY = this.terrain.surfaceYAt(targetX) - TANK.hitOffsetY;
       const hitDistance = Phaser.Math.Distance.Between(
         projectile.x,
         projectile.y,
@@ -535,9 +536,8 @@ export class GameScene extends Phaser.Scene {
         return;
       }
 
-      const groundY = this.terrain.heightAt(projectile.x);
-      if (projectile.y >= groundY) {
-        this.resolveExplosion(projectile.x, groundY, false);
+      if (this.terrain.isSolid(projectile.x, projectile.y)) {
+        this.resolveExplosion(projectile.x, projectile.y, false);
         return;
       }
     }
@@ -568,15 +568,21 @@ export class GameScene extends Phaser.Scene {
     this.updateStatus('ВЗРЫВ!');
 
     const centers = {
-      player: { x: TANK.playerX, y: this.terrain.heightAt(TANK.playerX) - TANK.hitOffsetY },
-      enemy: { x: TANK.enemyX, y: this.terrain.heightAt(TANK.enemyX) - TANK.hitOffsetY },
+      player: {
+        x: TANK.playerX,
+        y: this.terrain.surfaceYAt(TANK.playerX) - TANK.hitOffsetY,
+      },
+      enemy: {
+        x: TANK.enemyX,
+        y: this.terrain.surfaceYAt(TANK.enemyX) - TANK.hitOffsetY,
+      },
     };
 
     this.spawnExplosion(x, y);
     this.applyDamage(x, y, owner, directHit, centers);
 
-    this.terrain.destroyAt(x, TERRAIN.craterRadius);
-    this.terrain.draw(this.terrainGraphics);
+    const dirty = this.terrain.destroyAt(x, y, TERRAIN.craterRadius);
+    this.terrainRenderer.redraw(dirty);
     this.syncTankGround();
     this.updateHud();
 
@@ -692,7 +698,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private findEnemyShot(): { angle: number; power: number } {
-    const playerCenterY = this.terrain.heightAt(TANK.playerX) - TANK.hitOffsetY;
+    const playerCenterY = this.terrain.surfaceYAt(TANK.playerX) - TANK.hitOffsetY;
     let best = { angle: 50, power: 65, score: Number.POSITIVE_INFINITY };
 
     for (let angle = AI.minAngle; angle <= AI.maxAngle; angle += AI.angleStep) {
@@ -734,7 +740,8 @@ export class GameScene extends Phaser.Scene {
       x += vx * step;
       y += vy * step;
 
-      const playerCenterY = this.terrain.heightAt(TANK.playerX) - TANK.hitOffsetY;
+      const playerCenterY =
+        this.terrain.surfaceYAt(TANK.playerX) - TANK.hitOffsetY;
       const hitDistance = Phaser.Math.Distance.Between(
         x,
         y,
@@ -743,7 +750,7 @@ export class GameScene extends Phaser.Scene {
       );
       if (hitDistance <= TANK.hitRadius) return { x, y };
       if (x < 0 || x > GAME.width + 40 || y > GAME.height + 200) return { x, y };
-      if (y >= this.terrain.heightAt(x)) return { x, y };
+      if (this.terrain.isSolid(x, y)) return { x, y };
     }
 
     return { x, y };
@@ -800,8 +807,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private syncTankGround(): void {
-    this.playerTank.root.y = this.terrain.heightAt(TANK.playerX);
-    this.enemyTank.root.y = this.terrain.heightAt(TANK.enemyX);
+    this.playerTank.root.y = this.terrain.surfaceYAt(TANK.playerX);
+    this.enemyTank.root.y = this.terrain.surfaceYAt(TANK.enemyX);
   }
 
   private setFireEnabled(enabled: boolean): void {

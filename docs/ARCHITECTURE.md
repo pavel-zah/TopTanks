@@ -1,16 +1,21 @@
 # Архитектура TopTanks
 
-Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас (ДЗ1)** и **целевая
+Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас** и **целевая
 структура ДЗ2** — она пока не реализована и помечена как план.
 
-Статус на срез 1 подготовки к ДЗ2:
-- добавлены только контракты и данные: `src/game/configs/` (типы + seed-конфиги оружия,
+Статус на срез 2 подготовки к ДЗ2:
+- срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
   ботов, уровней) и `src/game/core/events.ts` (реестр событий аналитики);
+- срез 2: 1D-сетка высот заменена 2D-маской рельефа — `src/game/core/terrainMask.ts`
+  (чистая логика: грунт/камень/кислота, кратеры, dirty-регионы), `src/game/view/TerrainRenderer.ts`
+  (CanvasTexture 960×640, перерисовка только dirty-области) и интеграция в `GameScene.ts`;
+  старый `src/game/terrain.ts` удалён;
 - `AnalyticsService` использует типы событий из `core/events.ts`;
-- `GameScene`, `terrain`, `constants`, `config`, `main` не менялись — бой работает как в ДЗ1;
-- новые конфиги и `core/events.ts` (кроме типов в аналитике) к сцене **не подключены**.
+- боевой цикл ДЗ1 (баллистика, урон, ИИ, ходы, рестарт) сохранён; кислота пока только
+  данные/запрос/отрисовка, без урона и ring-out;
+- новые конфиги и события (кроме типов в аналитике) к сцене **не подключены**.
 
-## 1. Как есть сейчас (ДЗ1)
+## 1. Как есть сейчас (ДЗ1 + срезы 1–2)
 
 ### 1.1. Схема
 
@@ -19,8 +24,10 @@ flowchart TD
     Main["main.ts"] --> Platform["createPlatformAdapter()<br/>PlatformAdapter.ts<br/>MockPlatformAdapter (localStorage)"]
     Main --> Config["createGame('game')<br/>config.ts → Phaser.Game"]
     Config --> Scene["GameScene.ts<br/>Phaser.Scene"]
-    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TANK, AIM, PROJECTILE, AI"]
-    Scene --> Terrain["terrain.ts<br/>Terrain: 1D-сетка высот"]
+    Scene --> Constants["constants.ts<br/>GAME, COLORS, TERRAIN, TERRAIN_RENDER, TANK, AIM, PROJECTILE, AI"]
+    Scene --> Mask["core/terrainMask.ts<br/>TerrainMask: 2D-маска 240×160<br/>Uint8Array ≈ 38 KB"]
+    Scene --> Renderer["view/TerrainRenderer.ts<br/>CanvasTexture 960×640<br/>dirty-redraw"]
+    Renderer --> Mask
     Scene --> Analytics["services/AnalyticsService.ts<br/>analytics.track()"]
     Scene --> Phaser["Phaser 4:<br/>ввод, update, графика, твины, таймеры"]
     Analytics --> Events["core/events.ts (срез 1)<br/>типы AnalyticsEvent / AnalyticsParams"]
@@ -47,49 +54,78 @@ flowchart TD
   `BattleState = 'aiming' | 'flying' | 'enemyTurn' | 'resolving' | 'gameOver'`.
   Поля сцены: рельеф, `Graphics`-слои, два `TankView`, HP/углы/сила, точность и множитель
   урона ИИ, HUD, слой результата, клавиши и ссылка на снаряд.
-- `create()`: `resetState()` → фон → `new Terrain()` и отрисовка → танки → HUD → слой
-  результата → `bindInput()` → начальный статус → `analytics.track('battle_start')` →
-  подписка на `SHUTDOWN`.
+- `create()`: `resetState()` → фон → `new TerrainMask()` + `new TerrainRenderer()` → танки →
+  HUD → слой результата → `bindInput()` → начальный статус →
+  `analytics.track('battle_start')` → подписка на `SHUTDOWN` (там снимаются слушатели ввода
+  и освобождается текстура рельефа).
 - `update(time, delta)`: `dt = min(delta / 1000, 0.05)`.
   - в `aiming`: ввод прицела (`handleAimInput`), поворот ствола, текст угла/силы, пунктирная
-    траектория (`drawTrajectory`), `Пробел` → `launchShot('player')`;
+    траектория (`drawTrajectory`, коллизия через `terrain.isSolid(x, y)`), `Пробел` →
+    `launchShot('player')`;
   - в `flying`: `updateProjectile(dt)` (4 подшага, гравитация, проверка попадания в танк,
-    выхода за экран и касания рельефа);
+    выхода за экран и входа в твёрдую ячейку рельефа через `terrain.isSolid(x, y)`);
   - в `gameOver`: `R` → `restartBattle()`.
 - Ввод:
-  - мышь/палец — `pointerdown`/`pointermove` → `handlePointerAim` (только в `aiming`, не по HUD);
+  - мышь/палец — `pointerdown`/`pointermove` → `handlePointerAim` (только в `aiming`, не по HUD;
+    центр ствола считается от `terrain.surfaceYAt(x)`);
   - клавиатура — стрелки и `WASD` меняют угол/силу, `Пробел` — выстрел, `R` — рестарт;
   - кнопка «ОГОНЬ!» и кнопка «ЗАНОВО» — `pointerdown`.
 - Выстрел и урон:
-  - `launchShot(owner)` считает дуло и скорость от угла/силы, переводит сцену в `flying`,
-    создаёт снаряд, отправляет `shot_player`/`shot_enemy`;
-  - `updateProjectile` при попадании/касании земли вызывает `resolveExplosion()`:
+  - `launchShot(owner)` считает дуло (`surfaceYAt`) и скорость от угла/силы, переводит сцену в
+    `flying`, создаёт снаряд, отправляет `shot_player`/`shot_enemy`;
+  - `updateProjectile` при попадании/входе в твёрдую ячейку вызывает `resolveExplosion(x, y, ...)`:
     `spawnExplosion()` (тряска камеры, вспышка, 10 частиц), `applyDamage()` (прямое 45 или
-    сплэш 32→8 в радиусе 72), `terrain.destroyAt(x, 64)`, перерисовка рельефа,
-    `syncTankGround()`, `updateHud()`, затем `endBattle()` или `finishTurn()` по таймеру;
+    сплэш 32→8 в радиусе 72), `terrain.destroyAt(x, y, TERRAIN.craterRadius)` →
+    `terrainRenderer.redraw(dirty)`, `syncTankGround()` (по `surfaceYAt`), `updateHud()`, затем
+    `endBattle()` или `finishTurn()` по таймеру;
   - `applyDamage()` уменьшает HP и отправляет `hit_tank`; `resolveMiss()` ведёт к `finishTurn()`.
 - Ход:
   - `finishTurn()` после выстрела игрока переводит в `enemyTurn`, через `AI.turnDelayMs`
-    вызывает `findEnemyShot()` (перебор углов/сил с симуляцией `simulateEnemyShot()` и шумом
-    по `AI.accuracy`), затем через `AI.shotDelayMs` → `launchShot('enemy')`;
+    вызывает `findEnemyShot()` (перебор углов/сил с симуляцией `simulateEnemyShot()` через
+    `surfaceYAt`/`isSolid` без изменения маски и шумом по `AI.accuracy`), затем через
+    `AI.shotDelayMs` → `launchShot('enemy')`;
   - после выстрела врага возвращает `aiming`.
 - Конец боя и рестарт:
   - `endBattle(playerWon)` показывает слой результата и отправляет `battle_end`;
   - `restartBattle()` отправляет `battle_restart` и вызывает `this.scene.restart()`
-    (`create()` заново создаёт объекты и сбрасывает состояние).
-- Ограничения текущего кода: нет 2D-маски, ветра, движения, топлива, retreat-фазы, оружия из
+    (`create()` заново создаёт объекты, сбрасывает состояние и пересоздаёт текстуру рельефа).
+- Ограничения текущего кода: рельеф уже 2D-маска (грунт/камень/кислота), но кислота пока не
+  наносит урон (ring-out не реализован); нет ветра, движения, топлива, retreat-фазы, оружия из
   конфигов, ботов-профилей, Sudden Death; ходы держатся на локальных `state` и `time.delayedCall`.
 
-**Рельеф (`src/game/terrain.ts`)**
-- `Terrain` хранит массив высот по колонкам (`TERRAIN.cellWidth = 8` px);
-- `heightAt(x)` — высота поверхности в точке;
-- `destroyAt(centerX, radius)` — поднимает высоты (опускает грунт) в пределах радиуса;
-- `draw(graphics)` — рисует грунт и кромку через `Graphics` (импортирует Phaser ради
-  `Phaser.Math.Clamp` и типа `Graphics`);
-- типов грунта (камня/бетона) и кислоты нет.
+**Рельеф (`src/game/core/terrainMask.ts` + `src/game/view/TerrainRenderer.ts`)**
+
+`TerrainMask` — чистая логика без Phaser/DOM (импортирует только `constants.ts`):
+- сетка с ячейкой `TERRAIN.cellSize = 4` px: `240×160 = 38 400` ячеек в `Uint8Array` (≈ 38 KB);
+- типы ячеек — `TERRAIN_CELL = { EMPTY: 0, GROUND: 1, ROCK: 2 }` (обычный объект, не `enum`,
+  чтобы Node 24 запускал модуль напрямую через type stripping);
+- стартовая карта строится по прежней формуле поверхности (холмы у x=150 и x=810, центральная
+  возвышенность, волна — параметры вынесены в `TERRAIN`): выше поверхности `EMPTY`, до
+  `rockTopY` — `GROUND`, от `rockTopY` до `acidTopY` — неразрушаемый `ROCK`, ниже `acidTopY` —
+  зона кислоты (ячейки `EMPTY`, отдельный запрос `isAcidAt`);
+- API: `width/height` (px), `cellSize`, `columns/rows`, `rockTopY`, `acidTopY`,
+  `cellAt(x, y)` / `getCell(col, row)` (вне карты/сетки — `EMPTY`), `isSolid(x, y)`
+  (только `GROUND`/`ROCK`, кислота не solid), `isAcidAt(x, y)` (`y >= acidTopY`),
+  `surfaceYAt(x)` (верх первой твёрдой ячейки сверху; X прижимается к крайнему столбцу,
+  пустая колонка → `height`), `destroyAt(centerX, centerY, radius)` — вырезает круг из
+  `GROUND` в `EMPTY`, `ROCK` не трогает, возвращает плотный `DirtyCells`
+  (`minCol/minRow/maxCol/maxRow` включительно) или `null`, если изменений нет;
+- кислота в этом срезе только хранится/запрашивается/рисуется; урона и ring-out пока нет.
+
+`TerrainRenderer` — Phaser только здесь:
+- один раз рисует маску в `CanvasTexture` 960×640 (`textures.createCanvas`), кладёт `Image` с
+  `origin(0, 0)` и depth 1; цвета — из `COLORS` (`terrain*`, `rock*`, `acid*`), параметры
+  отрисовки — из `TERRAIN_RENDER`;
+- `redraw(dirty)` перерисовывает только dirty-прямоугольник (+1 ячейка на кромку поверхности) и
+  вызывает `texture.refresh()`; полной перерисовки карты при взрыве и работы в `update()` нет;
+- на `SHUTDOWN` сцены (`GameScene.onShutdown`) вызывается `destroy()`: удаляются `Image` и
+  текстура (`textures.remove` с проверкой `exists`), при создании существующий ключ тоже
+  безопасно удаляется — рестарт не плодит текстуры и не сыплет warning.
 
 **Константы (`src/game/constants.ts`)**
-- `GAME`, `COLORS`, `TERRAIN`, `TANK`, `AIM`, `PROJECTILE`, `AI` — все числа и цвета ДЗ1.
+- `GAME`, `COLORS` (включая цвета грунта, камня и кислоты), `TERRAIN` (2D-сетка, форма карты,
+  `rockTopY`/`acidTopY`, `craterRadius`), `TERRAIN_RENDER` (ключ текстуры, depth, толщины
+  кромок/ватерлинии), `TANK`, `AIM`, `PROJECTILE`, `AI`.
 
 **Аналитика (`src/game/services/AnalyticsService.ts`)**
 - `analytics.track(event, params)` — в DEV пишет `console.debug`, при `METRICA_COUNTER_ID > 0`
@@ -121,13 +157,15 @@ src/game/
     levels.ts             # [срез 1] LevelConfig[]
     index.ts              # [срез 1] реэкспорт
   core/                   # БЕЗ Phaser, детерминированное, проверяется без браузера
-    terrainMask.ts        # [план] 2D-маска: грунт/камень/пусто, кратеры, кислота
+    terrainMask.ts        # [срез 2] 2D-маска: грунт/камень/пусто, кратеры, кислота
+    terrainMask.test.mjs  # [срез 2] unit-тесты маски (node --test)
     ballistics.ts         # [план] полёт, избирательный ветер, рикошет, таймер, хитскан
     turnState.ts          # [план] TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END
     damage.ts             # [план] урон, отбрасывание, fall damage, ring-out
     bot.ts                # [план] ошибка, пристрелка, веса архетипов
     events.ts             # [срез 1] имена событий аналитики
-  view/                   # [план] Phaser: рендер, ввод, HUD, эффекты
+  view/                   # Phaser: рендер, ввод, HUD, эффекты
+    TerrainRenderer.ts    # [срез 2] отрисовка 2D-рельефа в CanvasTexture (dirty-redraw)
   services/
     AnalyticsService.ts   # [есть] приём событий из core/events
   platform/
@@ -169,9 +207,11 @@ TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END → (�
 
 Ходы ИИ идут по тому же циклу (без `PLAYER_CONTROL`: ИИ думает, двигается, целится и стреляет).
 
-**Статус реализации:** в срезе 1 созданы только `configs/*` и `core/events.ts`. Модули
-`terrainMask.ts`, `ballistics.ts`, `turnState.ts`, `damage.ts`, `bot.ts`, каталог `view/` и
-интеграция в `GameScene.ts` ещё не написаны — это следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
+**Статус реализации:** срез 1 — созданы `configs/*` и `core/events.ts`. Срез 2 — готовы
+`core/terrainMask.ts` (+ unit-тесты), `view/TerrainRenderer.ts` и интеграция 2D-рельефа в
+`GameScene.ts` (бой ДЗ1 сохранён). Модули `ballistics.ts`, `turnState.ts`, `damage.ts`,
+`bot.ts`, остальной каталог `view/`, интеграция конфигов и новых событий ещё не написаны —
+это следующие срезы по `docs/AGENT_WORKFLOW.md` §7.
 
 ## 3. Инварианты
 
@@ -186,8 +226,11 @@ TURN_START → PLAYER_CONTROL → PROJECTILE_SIM → RETREAT → TURN_END → (�
 - Конфиги — типизированные TS-объекты в коде, без сетевых JSON-загрузок.
 - Один активный снаряд; шаг симуляции ограничен (`dt <= 0.05`); без физического движка.
 - Рестарт/смена уровня очищают таймеры, твины, слушатели и ссылки; сцена переиспользуется.
+- Рельеф меняется только через `TerrainMask.destroyAt`; рендер рельефа обновляет только
+  dirty-область (`CanvasTexture.refresh()`), без полной перерисовки карты каждый кадр.
 - TypeScript strict, `noEmit: true`, `base: './'` в Vite — не менять; новых тяжёлых зависимостей
-  нет; `core`/`configs` не должны попадать в стартовый бандл, пока не подключены.
+  нет; `core/terrainMask.ts` подключён к сцене, остальные `core`/`configs` не должны попадать
+  в стартовый бандл, пока не подключены.
 - Публичная ссылка GitHub Pages остаётся играбельной после каждого среза.
 
 ## 4. Бюджет производительности и загрузки
