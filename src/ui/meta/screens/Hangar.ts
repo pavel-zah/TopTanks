@@ -5,6 +5,7 @@
 
 import {
   ICON_NAMES,
+  animateCountUp,
   clear,
   createButton3D,
   createCurrencyPill,
@@ -15,7 +16,15 @@ import {
   tankSvg,
 } from '../index';
 import type { Button3DHandle, Button3DScheme, IconName } from '../index';
+import { createUpgradeArrow } from '../components/UpgradeArrow';
+import {
+  hangarAchievementsArt,
+  hangarProgressArt,
+  hangarSkillsArt,
+} from '../components/PropArt';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
+import { mountTankDisplayRig } from '../../TankDisplayRig';
+import type { TankDisplayRigHandle } from '../../TankDisplayRig';
 import {
   MAX_TANK_STARS,
   META_WEAPON_MAX_LEVEL,
@@ -36,7 +45,9 @@ import {
   getStarProgress,
   getTankUpgradePreview,
   getWeaponLevel,
+  getWeaponUpgradeCost,
 } from '../../../meta/logic/progression.ts';
+import type { TankStats } from '../../../meta/logic/progression.ts';
 import {
   INITIAL_UNLOCKED_WEAPON_SLOTS,
   isHangarWeaponUnlocked,
@@ -54,6 +65,34 @@ const STAT_ICON_SIZE = 28;
 const POWER_ICON_SIZE = 20;
 const WEAPON_ICON_SIZE = 32;
 const TANK_ART_WIDTH = 160;
+const UPGRADE_COUNT_UP_MS = 720;
+const UPGRADE_CELEBRATION_MS = 950;
+const SPARK_CLEANUP_MS = 1200;
+
+interface SparkSpec {
+  dx: number;
+  dy: number;
+  rot: number;
+  delay: number;
+  dur: number;
+  size: number;
+}
+
+// Детерминированный разлёт золотых искр празднования апгрейда (без Math.random).
+const UPGRADE_SPARKS: readonly SparkSpec[] = [
+  { dx: -108, dy: -62, rot: -120, delay: 0, dur: 0.72, size: 10 },
+  { dx: -78, dy: -104, rot: -60, delay: 40, dur: 0.82, size: 7 },
+  { dx: -42, dy: -128, rot: 20, delay: 0, dur: 0.76, size: 12 },
+  { dx: 0, dy: -142, rot: 140, delay: 30, dur: 0.86, size: 8 },
+  { dx: 46, dy: -126, rot: -30, delay: 10, dur: 0.78, size: 11 },
+  { dx: 82, dy: -102, rot: 90, delay: 50, dur: 0.84, size: 7 },
+  { dx: 112, dy: -60, rot: 160, delay: 0, dur: 0.74, size: 10 },
+  { dx: -132, dy: -18, rot: -90, delay: 70, dur: 0.8, size: 6 },
+  { dx: 134, dy: -14, rot: 70, delay: 60, dur: 0.82, size: 6 },
+  { dx: -66, dy: -34, rot: 200, delay: 90, dur: 0.7, size: 8 },
+  { dx: 68, dy: -30, rot: -160, delay: 80, dur: 0.72, size: 8 },
+  { dx: 14, dy: -96, rot: 260, delay: 100, dur: 0.76, size: 6 },
+];
 
 const HANGAR_CSS = `
 .tt-hangar {
@@ -61,8 +100,8 @@ const HANGAR_CSS = `
   gap: clamp(5px, 1vh, 10px);
 }
 
-/* Иллюстрированный интерьер ангара на весь экран: тёплый пурпурно-вишнёвый градиент,
-   прожектор за танком, балки, полосы предупреждения и пол-платформа. */
+/* Многослойный интерьер ангара на весь экран: тёплый прожектор сверху,
+   потолочные балки, силуэты колонн по краям, стены и пол с полосой. */
 .tt-hangar::before {
   content: "";
   position: fixed;
@@ -70,11 +109,23 @@ const HANGAR_CSS = `
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(46% 54% at 50% 44%, rgba(255, 205, 140, 0.42), rgba(255, 140, 150, 0.16) 46%, transparent 72%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.055) 0 3px, transparent 3px 148px),
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.04) 0 3px, transparent 3px 96px),
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.045) 0 4px, transparent 4px 46px),
-    linear-gradient(180deg, #581c5c 0%, #45164f 48%, #2e1038 100%);
+    /* тёплый прожектор сверху */
+    radial-gradient(46% 40% at 50% 0%, rgba(255, 232, 176, 0.62) 0%, rgba(255, 184, 128, 0.24) 46%, transparent 76%),
+    linear-gradient(180deg, rgba(255, 214, 150, 0.2) 0%, rgba(255, 190, 130, 0.06) 34%, transparent 62%) 50% 0 / 34% 74% no-repeat,
+    /* потолочные фермы и балки */
+    repeating-linear-gradient(90deg, rgba(10, 4, 22, 0.55) 0 22px, transparent 22px 210px) top left / 100% clamp(12px, 2vh, 20px) no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 188px, rgba(10, 4, 22, 0.42) 188px 212px) top left / 100% clamp(26px, 4.2vh, 42px) no-repeat,
+    linear-gradient(180deg, rgba(10, 4, 22, 0.42), transparent) top left / 100% clamp(42px, 7vh, 72px) no-repeat,
+    /* колонны: дальние и ближние, слева и справа */
+    linear-gradient(90deg, rgba(10, 4, 22, 0.62) 0%, rgba(46, 20, 68, 0.42) 62%, rgba(255, 208, 150, 0.2) 88%, transparent 100%) left 17% top 0 / clamp(22px, 2.8vw, 42px) 100% no-repeat,
+    linear-gradient(270deg, rgba(10, 4, 22, 0.62) 0%, rgba(46, 20, 68, 0.42) 62%, rgba(255, 208, 150, 0.2) 88%, transparent 100%) right 17% top 0 / clamp(22px, 2.8vw, 42px) 100% no-repeat,
+    linear-gradient(90deg, rgba(10, 4, 22, 0.85) 0%, rgba(34, 12, 52, 0.62) 58%, rgba(255, 205, 150, 0.24) 86%, transparent 100%) left 3.5% top 0 / clamp(38px, 5.2vw, 76px) 100% no-repeat,
+    linear-gradient(270deg, rgba(10, 4, 22, 0.85) 0%, rgba(34, 12, 52, 0.62) 58%, rgba(255, 205, 150, 0.24) 86%, transparent 100%) right 3.5% top 0 / clamp(38px, 5.2vw, 76px) 100% no-repeat,
+    /* тёплые огни на колоннах */
+    radial-gradient(circle at 50% 28%, rgba(255, 214, 150, 0.55), transparent 70%) left 3.5% top clamp(120px, 24vh, 220px) / clamp(38px, 5.2vw, 76px) 80px no-repeat,
+    radial-gradient(circle at 50% 28%, rgba(255, 214, 150, 0.55), transparent 70%) right 3.5% top clamp(120px, 24vh, 220px) / clamp(38px, 5.2vw, 76px) 80px no-repeat,
+    /* базовые стены ангара */
+    linear-gradient(180deg, #4b1650 0%, #351043 46%, #230b31 100%);
 }
 .tt-hangar::after {
   content: "";
@@ -82,13 +133,17 @@ const HANGAR_CSS = `
   left: 0;
   right: 0;
   bottom: 0;
-  height: 32%;
+  height: 34%;
   z-index: -1;
   pointer-events: none;
   background:
-    repeating-linear-gradient(135deg, rgba(253, 224, 71, 0.34) 0 12px, rgba(30, 14, 38, 0.55) 12px 24px) top left / 100% 7px no-repeat,
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 92px),
-    linear-gradient(180deg, rgba(46, 16, 56, 0) 0%, rgba(40, 14, 50, 0.55) 26%, rgba(22, 9, 30, 0.88) 100%);
+    /* предупреждающая жёлто-чёрная полоса на стыке пола */
+    repeating-linear-gradient(115deg, rgba(253, 224, 71, 0.82) 0 14px, rgba(26, 12, 34, 0.92) 14px 28px) top left / 100% clamp(7px, 1.1vh, 11px) no-repeat,
+    /* блик прожектора на полу */
+    radial-gradient(46% 62% at 50% 14%, rgba(255, 208, 150, 0.34), transparent 74%),
+    /* стыки плит пола */
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 104px),
+    linear-gradient(180deg, rgba(38, 14, 52, 0.15) 0%, rgba(28, 10, 40, 0.72) 40%, rgba(12, 4, 20, 0.96) 100%);
 }
 
 .tt-hangar__topbar {
@@ -114,24 +169,25 @@ const HANGAR_CSS = `
   min-height: 0;
 }
 
-/* Левый столбец: 3 крупные глянцевые голубые квадратные кнопки 96x96 */
+/* Левый столбец: Pop-Out кнопки — крупная многоцветная SVG-иллюстрация выходит
+   за верхнюю границу компактной глянцевой голубой плашки. */
 .tt-hangar__side {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(8px, 1.4vh, 16px);
+  gap: clamp(10px, 1.8vh, 18px);
   flex: 0 0 auto;
   width: 104px;
   min-width: 0;
   min-height: 0;
-  padding-top: 2px;
+  padding-top: 16px;
 }
 .tt-hangar__nav {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
   width: 100%;
   padding: 0;
   border: 0;
@@ -139,61 +195,87 @@ const HANGAR_CSS = `
   color: #ffffff;
   font-family: var(--tt-font);
   cursor: pointer;
+  overflow: visible;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 0.14s ease;
 }
-.tt-hangar__nav-square {
+.tt-hangar__nav-icon {
   position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 96px;
-  height: 96px;
-  border-radius: 22px;
+  width: clamp(80px, 6.8vw, 94px);
+  height: clamp(80px, 6.8vw, 94px);
+  margin-top: -18px; /* иллюстрация выходит за верхнюю границу кнопки */
+  pointer-events: none;
+  filter: drop-shadow(0 6px 8px rgba(8, 3, 28, 0.5));
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 0.16s ease;
+}
+.tt-hangar__nav-icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.tt-hangar__nav-plate {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 38px;
+  margin-top: -12px;
+  padding: 13px 6px 6px;
+  border-radius: 16px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0) 44%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
   box-shadow:
-    0 7px 0 #075985,
-    0 12px 20px rgba(8, 3, 28, 0.45),
-    inset 0 3px 0 rgba(255, 255, 255, 0.48),
-    inset 0 -4px 0 rgba(0, 0, 0, 0.18);
-  transition: transform 0.09s ease, box-shadow 0.09s ease, filter 0.12s ease;
+    0 4px 0 #075985,
+    0 7px 12px rgba(8, 3, 28, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.14s ease,
+    filter 0.14s ease;
 }
-.tt-hangar__nav:hover .tt-hangar__nav-square {
-  filter: brightness(1.08) saturate(1.06);
+@media (hover: hover) {
+  .tt-hangar__nav:hover .tt-hangar__nav-icon {
+    transform: translateY(-4px) scale(1.05);
+    filter: drop-shadow(0 10px 12px rgba(8, 3, 28, 0.55));
+  }
+  .tt-hangar__nav:hover .tt-hangar__nav-plate {
+    filter: brightness(1.08) saturate(1.06);
+  }
 }
-.tt-hangar__nav:active .tt-hangar__nav-square {
-  transform: translateY(5px);
+.tt-hangar__nav:active .tt-hangar__nav-plate {
+  transform: translateY(4px);
   box-shadow:
-    0 2px 0 #075985,
-    0 4px 8px rgba(8, 3, 28, 0.4),
+    0 0 0 #075985,
+    0 3px 6px rgba(8, 3, 28, 0.4),
     inset 0 2px 0 rgba(255, 255, 255, 0.36);
+  transition-duration: 0.06s;
+}
+.tt-hangar__nav:active .tt-hangar__nav-icon {
+  transform: translateY(5px) scale(0.96);
+  transition-duration: 0.06s;
 }
 .tt-hangar__nav:focus-visible {
   outline: none;
 }
-.tt-hangar__nav:focus-visible .tt-hangar__nav-square {
+.tt-hangar__nav:focus-visible .tt-hangar__nav-plate {
   outline: 3px solid #fef08a;
-  outline-offset: 3px;
-}
-.tt-hangar__nav-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 58%;
-  height: 58%;
-  pointer-events: none;
-  filter: drop-shadow(0 3px 2px rgba(8, 3, 28, 0.38));
-}
-.tt-hangar__nav-icon .tt-icon {
-  width: 100%;
-  height: 100%;
-}
-.tt-hangar__nav--progress .tt-hangar__nav-icon .tt-icon {
-  color: #fff7cc;
+  outline-offset: 4px;
 }
 .tt-hangar__nav-label {
   display: block;
@@ -211,9 +293,11 @@ const HANGAR_CSS = `
   white-space: nowrap;
   pointer-events: none;
 }
-.tt-hangar__nav-square .tt-dot {
-  top: -5px;
-  right: -5px;
+.tt-hangar__nav-plate .tt-dot {
+  top: -8px;
+  right: -8px;
+  width: 22px;
+  height: 22px;
 }
 
 /* Центр: звёзды, танк на подиуме с прожектором, полоса оружия */
@@ -298,6 +382,7 @@ const HANGAR_CSS = `
   transform: translateX(-50%);
   pointer-events: none;
 }
+/* Точка монтирования будущего 2.5D-рига танка (Трек A.3): контейнер .tt-hangar__tank-float. */
 .tt-hangar__tank-float {
   position: relative;
   z-index: 1;
@@ -318,6 +403,20 @@ const HANGAR_CSS = `
   max-height: 100%;
   filter: drop-shadow(0 12px 12px rgba(8, 3, 28, 0.55)) drop-shadow(0 0 18px rgba(255, 196, 128, 0.25));
 }
+/* 2.5D-риг живого танка: кликабельный (мышь/тач), без выделения текста при выстреле. */
+.tt-hangar__tank-float svg.tt-rig {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overflow: visible;
+}
+.tt-hangar__tank-float .tt-rig__muzzle,
+.tt-hangar__tank-float .tt-rig__fx,
+.tt-hangar__tank-float .tt-rig__sparkles {
+  pointer-events: none;
+}
 @keyframes tt-hangar-sway {
   0%,
   100% {
@@ -327,7 +426,97 @@ const HANGAR_CSS = `
     transform: rotate(1.1deg) translateY(-3px);
   }
 }
+/* Празднование апгрейда: танк подпрыгивает с squash & stretch. */
+.tt-hangar__tank-float.is-celebrating {
+  animation: tt-hangar-upgrade-jump 0.72s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+@keyframes tt-hangar-upgrade-jump {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(6px) scale(1.08, 0.9);
+  }
+  45% {
+    transform: translateY(-26px) scale(0.94, 1.09);
+  }
+  68% {
+    transform: translateY(0) scale(1.06, 0.93);
+  }
+  84% {
+    transform: translateY(-6px) scale(0.98, 1.03);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+.tt-hangar__podium.is-celebrating::before {
+  animation: tt-hangar-spotlight-flash 0.8s ease-out;
+}
+@keyframes tt-hangar-spotlight-flash {
+  0% {
+    filter: blur(4px) brightness(1);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  35% {
+    filter: blur(4px) brightness(1.55);
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+  100% {
+    filter: blur(4px) brightness(1);
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+/* Контейнер золотых искр при апгрейде. */
+.tt-hangar__sparks {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  z-index: 4;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.tt-hangar__spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--spark-size, 10px);
+  height: var(--spark-size, 10px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fffde7 0%, #fde047 42%, #f59e0b 78%, rgba(180, 83, 9, 0) 100%);
+  box-shadow: 0 0 10px rgba(253, 224, 71, 0.9);
+  opacity: 0;
+  animation: tt-hangar-spark-fly var(--spark-dur, 0.78s) cubic-bezier(0.16, 0.8, 0.4, 1) var(--spark-delay, 0ms) both;
+}
+.tt-hangar__spark::before {
+  content: "";
+  position: absolute;
+  left: -140%;
+  right: -140%;
+  top: 40%;
+  height: 22%;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent, rgba(253, 224, 71, 0.9), transparent);
+  transform: rotate(-45deg);
+  opacity: 0.7;
+}
+@keyframes tt-hangar-spark-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--spark-dx, 0px), var(--spark-dy, -90px)) scale(1) rotate(var(--spark-rot, 120deg));
+  }
+}
 
+/* Полоса оружия: Full-Bleed плитки — яркая иллюстрация с градиентом и лучами
+   заливает 100% квадрата от края до края. */
 .tt-hangar__weapons {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -336,107 +525,161 @@ const HANGAR_CSS = `
   flex: 0 0 auto;
   width: min(100%, 560px);
   max-width: 100%;
-  padding: clamp(5px, 1vh, 9px) clamp(6px, 1vw, 10px);
-  border-radius: 18px;
-  background: rgba(15, 8, 40, 0.62);
-  box-shadow:
-    0 8px 18px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.1);
+  padding: clamp(8px, 1.4vh, 12px) clamp(4px, 0.6vw, 8px) clamp(2px, 0.5vh, 4px);
+  overflow: visible;
 }
 .tt-hangar__weapon {
+  --wp-a: #a855f7;
+  --wp-b: #3b0764;
+  --wp-edge: #2e1065;
+  --wp-glow: rgba(240, 171, 252, 0.55);
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 3px;
+  display: block;
+  width: 100%;
   min-width: 0;
-  padding: clamp(4px, 0.8vh, 7px) 3px clamp(3px, 0.6vh, 5px);
+  aspect-ratio: 1 / 1;
+  padding: 0;
   border: 0;
-  border-radius: 13px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, #5b21b6, #2e1065);
+  border-radius: clamp(10px, 1vw, 15px);
+  background: none;
   color: #ffffff;
   font-family: var(--tt-font);
   cursor: pointer;
-  box-shadow:
-    0 3px 0 #1a0a3a,
-    inset 0 2px 0 rgba(255, 255, 255, 0.2);
-  transition: transform 0.1s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  overflow: visible;
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 0.14s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-.tt-hangar__weapon:hover {
-  filter: brightness(1.1);
-  transform: translateY(-2px);
+.tt-hangar__weapon--ice {
+  --wp-a: #38bdf8;
+  --wp-b: #0c4a6e;
+  --wp-edge: #082f49;
+  --wp-glow: rgba(165, 243, 252, 0.6);
 }
-.tt-hangar__weapon:active {
-  transform: translateY(1px);
+.tt-hangar__weapon--fire {
+  --wp-a: #fb923c;
+  --wp-b: #7f1d1d;
+  --wp-edge: #450a0a;
+  --wp-glow: rgba(254, 240, 138, 0.62);
 }
-.tt-hangar__weapon:focus-visible {
-  outline: 3px solid #fef08a;
-  outline-offset: 2px;
+.tt-hangar__weapon--verdant {
+  --wp-a: #84cc16;
+  --wp-b: #1a2e05;
+  --wp-edge: #142204;
+  --wp-glow: rgba(217, 249, 157, 0.55);
 }
-.tt-hangar__weapon.is-selected {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, #38bdf8, #1d4ed8);
-  box-shadow:
-    0 0 0 3px #fde047,
-    0 0 14px rgba(253, 224, 71, 0.55),
-    0 3px 0 #075985,
-    inset 0 2px 0 rgba(255, 255, 255, 0.4);
+.tt-hangar__weapon--tech {
+  --wp-a: #22d3ee;
+  --wp-b: #1e3a8a;
+  --wp-edge: #172554;
+  --wp-glow: rgba(103, 232, 249, 0.6);
 }
-.tt-hangar__weapon.is-locked {
-  background: linear-gradient(180deg, #3b2468, #1c0d38);
+.tt-hangar__weapon--blast {
+  --wp-a: #a855f7;
+  --wp-b: #3b0764;
+  --wp-edge: #2e1065;
+  --wp-glow: rgba(240, 171, 252, 0.55);
 }
 .tt-hangar__weapon-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  max-width: clamp(30px, 4.4vw, 52px);
-  aspect-ratio: 1 / 1;
-  min-width: 0;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
-}
-.tt-hangar__weapon-icon svg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 46%, var(--wp-glow) 0%, transparent 62%),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.18) 0deg 9deg, transparent 9deg 24deg),
+    linear-gradient(160deg, var(--wp-a) 0%, var(--wp-b) 100%);
+  box-shadow:
+    0 4px 0 var(--wp-edge),
+    0 7px 12px rgba(8, 3, 28, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.22);
+  transition:
+    box-shadow 0.14s ease,
+    filter 0.14s ease,
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.tt-hangar__weapon-icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 3px rgba(8, 3, 28, 0.55));
+}
+.tt-hangar__weapon:hover {
+  transform: translateY(-3px);
+  filter: brightness(1.08) saturate(1.05);
+}
+.tt-hangar__weapon:active {
+  transform: translateY(3px) scale(0.96);
+  transition-duration: 0.06s;
+}
+.tt-hangar__weapon:active .tt-hangar__weapon-icon {
+  box-shadow:
+    0 1px 0 var(--wp-edge),
+    0 2px 4px rgba(8, 3, 28, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.32);
+}
+.tt-hangar__weapon:focus-visible {
+  outline: none;
+}
+.tt-hangar__weapon:focus-visible .tt-hangar__weapon-icon {
+  outline: 3px solid #fef08a;
+  outline-offset: 2px;
+}
+.tt-hangar__weapon.is-selected .tt-hangar__weapon-icon {
+  box-shadow:
+    0 0 0 3px #fde047,
+    0 0 16px rgba(253, 224, 71, 0.7),
+    0 4px 0 var(--wp-edge),
+    inset 0 2px 0 rgba(255, 255, 255, 0.5);
 }
 .tt-hangar__weapon.is-locked .tt-hangar__weapon-icon {
-  opacity: 0.32;
-  filter: grayscale(0.7) brightness(0.7);
+  filter: grayscale(0.55) brightness(0.72) saturate(0.7);
+}
+.tt-hangar__weapon.is-locked .tt-hangar__weapon-icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(12, 6, 32, 0.3);
 }
 .tt-hangar__weapon-lock {
   position: absolute;
-  top: clamp(4px, 0.8vh, 7px);
+  top: 50%;
   left: 50%;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
   color: #ffffff;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.65));
 }
 .tt-hangar__weapon-lock > .tt-icon {
-  width: clamp(20px, 2.6vw, 28px);
-  height: clamp(20px, 2.6vw, 28px);
+  width: clamp(20px, 2.4vw, 28px);
+  height: clamp(20px, 2.4vw, 28px);
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6));
 }
 .tt-hangar__weapon-req {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(10, 4, 30, 0.72);
   color: #ffffff;
-  font-size: clamp(11px, 1.3vw, 14px);
+  font-size: clamp(10px, 1.1vw, 13px);
   font-weight: 900;
-  line-height: 1;
+  line-height: 1.1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
 }
 .tt-hangar__weapon-req .tt-icon {
@@ -444,24 +687,38 @@ const HANGAR_CSS = `
   height: 1em;
 }
 .tt-hangar__weapon-pips {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 8px;
+  height: auto;
+  padding: clamp(5px, 1vh, 8px) 2px clamp(4px, 0.8vh, 6px);
+  border-radius: 0 0 clamp(10px, 1vw, 15px) clamp(10px, 1vw, 15px);
+  background: linear-gradient(180deg, rgba(10, 4, 30, 0) 0%, rgba(10, 4, 30, 0.72) 58%);
   pointer-events: none;
 }
 .tt-hangar__pip {
-  width: clamp(5px, 0.7vw, 8px);
-  height: clamp(5px, 0.7vw, 8px);
+  width: clamp(4px, 0.55vw, 7px);
+  height: clamp(4px, 0.55vw, 7px);
   border-radius: 1.5px;
-  background: rgba(10, 4, 30, 0.75);
-  box-shadow: inset 0 0 0 2px rgba(196, 181, 253, 0.25);
+  background: rgba(10, 4, 30, 0.7);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.42);
   transform: rotate(45deg);
 }
 .tt-hangar__pip.is-filled {
-  background: linear-gradient(135deg, #e9d5ff, #a855f7 55%, #7c3aed);
-  box-shadow: 0 0 6px rgba(168, 85, 247, 0.75);
+  background: linear-gradient(135deg, #fff7c2, #fde047 50%, #f59e0b);
+  box-shadow: 0 0 6px rgba(253, 224, 71, 0.8);
+}
+.tt-hangar__weapon .upgrade-arrow-indicator {
+  top: -9px;
+  right: -7px;
+  width: 26px;
+  height: 30px;
 }
 
 /* Правая панель характеристик: тёмная полупрозрачная карточка без тонкой рамки */
@@ -640,6 +897,40 @@ const HANGAR_CSS = `
 .tt-hangar__stat-delta.is-empty {
   visibility: hidden;
 }
+/* Вспышка строки стата и подскок цифр при успешном апгрейде. */
+.tt-hangar__stat.is-upgraded {
+  animation: tt-hangar-stat-flash 0.85s ease-out;
+}
+.tt-hangar__stat.is-upgraded .tt-hangar__stat-value {
+  color: #bef264;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.35),
+    0 0 14px rgba(163, 230, 53, 0.85);
+  animation: tt-hangar-stat-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes tt-hangar-stat-flash {
+  0% {
+    background: rgba(163, 230, 53, 0.5);
+    box-shadow:
+      0 0 0 2px rgba(163, 230, 53, 0.75),
+      0 0 18px rgba(163, 230, 53, 0.55);
+  }
+  100% {
+    background: rgba(10, 4, 30, 0.36);
+    box-shadow: none;
+  }
+}
+@keyframes tt-hangar-stat-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  45% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
 
 /* Футер панели: цена слева, кнопка справа, без наезда текста */
 .tt-hangar__upgrade {
@@ -680,6 +971,17 @@ const HANGAR_CSS = `
 .tt-hangar__cost.is-max {
   color: #fde047;
 }
+.tt-hangar__upgrade-btn-wrap {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+.tt-hangar__upgrade-btn-wrap .upgrade-arrow-indicator {
+  top: -16px;
+  right: -10px;
+  width: 30px;
+  height: 34px;
+}
 .tt-hangar__upgrade-btn {
   flex: 0 0 auto;
   min-height: clamp(38px, 5.6vh, 54px);
@@ -713,7 +1015,7 @@ const HANGAR_CSS = `
   flex: 0 0 auto;
   width: 100%;
   min-width: 0;
-  padding: 6px 4px 8px;
+  padding: 12px 6px 8px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -751,7 +1053,10 @@ const HANGAR_CSS = `
     0 5px 0 #4c1d95,
     0 10px 18px rgba(8, 3, 28, 0.42),
     inset 0 2px 0 rgba(255, 255, 255, 0.32);
-  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.14s ease,
+    filter 0.14s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
@@ -760,11 +1065,63 @@ const HANGAR_CSS = `
   filter: brightness(1.06) saturate(1.04);
 }
 .tt-hangar__tank-card:active {
-  transform: translateY(0);
+  transform: translateY(3px) scale(0.98);
+  transition-duration: 0.06s;
 }
 .tt-hangar__tank-card:focus-visible {
   outline: 3px solid #fef08a;
   outline-offset: 3px;
+}
+/* Карточка танка, который можно купить: мягкое золотое свечение и вращающиеся лучи. */
+.tt-hangar__tank-card.is-buyable {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(253, 224, 71, 0.35), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(165deg, #8b5cf6 0%, #6366f1 100%);
+  box-shadow:
+    0 0 0 3px rgba(253, 224, 71, 0.85),
+    0 0 18px rgba(253, 224, 71, 0.45),
+    0 5px 0 #4c1d95,
+    0 10px 18px rgba(8, 3, 28, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.32);
+}
+.tt-hangar__card-rays {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tt-hangar__card-rays::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 190%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 251, 235, 0.32) 0deg 11deg,
+    transparent 11deg 24deg
+  );
+  transform: translate(-50%, -50%);
+  animation: tt-sunburst-spin 14s linear infinite;
+}
+.tt-hangar__tank-card > .tt-hangar__tank-art,
+.tt-hangar__tank-card > .tt-hangar__tank-stars,
+.tt-hangar__tank-card > .tt-hangar__tank-action {
+  position: relative;
+  z-index: 1;
+}
+/* Стрелка апгрейда над карточкой: правее значка стихии, чтобы не перекрывать его. */
+.tt-hangar__tank-card .upgrade-arrow-indicator {
+  top: -8px;
+  right: 34px;
+  width: 24px;
+  height: 28px;
+  z-index: 6;
 }
 .tt-hangar__tank-card.is-selected {
   box-shadow:
@@ -949,47 +1306,45 @@ const HANGAR_CSS = `
   }
   .tt-hangar__body { gap: 6px; }
 
-  .tt-hangar__side { width: 66px; gap: 5px; padding-top: 0; }
-  .tt-hangar__nav { gap: 2px; }
-  .tt-hangar__nav-square {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    box-shadow:
-      0 4px 0 #075985,
-      0 6px 10px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.42);
+  .tt-hangar__side { width: 68px; gap: 6px; padding-top: 10px; }
+  .tt-hangar__nav-icon {
+    width: 50px;
+    height: 50px;
+    margin-top: -14px;
   }
-  .tt-hangar__nav-label { font-size: 9px; letter-spacing: 0; line-height: 1.05; }
-  .tt-hangar__nav-square .tt-dot { width: 11px; height: 11px; top: -4px; right: -4px; }
+  .tt-hangar__nav-plate {
+    min-height: 26px;
+    margin-top: -8px;
+    padding: 9px 3px 3px;
+    border-radius: 11px;
+    box-shadow:
+      0 3px 0 #075985,
+      0 5px 8px rgba(8, 3, 28, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+  .tt-hangar__nav-label { font-size: 8.5px; letter-spacing: 0; line-height: 1.05; }
+  .tt-hangar__nav-plate .tt-dot { width: 15px; height: 15px; top: -6px; right: -6px; }
 
   .tt-hangar__center { padding: 2px 4px; gap: 3px; }
   .tt-hangar__stars { gap: 3px; height: 26px; }
   .tt-hangar__star { width: 26px; height: 26px; }
   .tt-hangar__weapons {
     gap: 4px;
-    padding: 5px 6px;
-    border-radius: 14px;
+    padding: 7px 4px 2px;
   }
-  .tt-hangar__weapon {
-    padding: 3px 2px;
-    gap: 2px;
-    border-radius: 10px;
-    box-shadow:
-      0 2px 0 #1a0a3a,
-      inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  }
-  .tt-hangar__weapon.is-selected {
+  .tt-hangar__weapon { border-radius: 10px; }
+  .tt-hangar__weapon.is-selected .tt-hangar__weapon-icon {
     box-shadow:
       0 0 0 2px #fde047,
-      0 2px 0 #075985,
-      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      0 3px 0 var(--wp-edge),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
   }
-  .tt-hangar__weapon-lock { top: 3px; gap: 0; }
-  .tt-hangar__weapon-lock > .tt-icon { width: 18px; height: 18px; }
-  .tt-hangar__weapon-req { font-size: 9px; }
-  .tt-hangar__weapon-pips { gap: 2px; height: 6px; }
-  .tt-hangar__pip { width: 5px; height: 5px; }
+  .tt-hangar__weapon-lock { gap: 0; }
+  .tt-hangar__weapon-lock > .tt-icon { width: 17px; height: 17px; }
+  .tt-hangar__weapon-req { padding: 1px 3px; font-size: 8.5px; }
+  .tt-hangar__weapon-pips { gap: 2px; padding: 4px 2px 3px; border-radius: 0 0 10px 10px; }
+  .tt-hangar__pip { width: 4px; height: 4px; }
+  .tt-hangar__weapon .upgrade-arrow-indicator { top: -7px; right: -5px; width: 20px; height: 24px; }
 
   .tt-hangar__stats {
     width: clamp(210px, 34vw, 236px);
@@ -1055,10 +1410,22 @@ const HANGAR_CSS = `
       0 2px 4px rgba(8, 3, 28, 0.35),
       inset 0 2px 0 rgba(255, 255, 255, 0.28);
   }
+  .tt-hangar__upgrade-btn-wrap .upgrade-arrow-indicator {
+    top: -11px;
+    right: -6px;
+    width: 22px;
+    height: 26px;
+  }
 
   .tt-hangar__carousel {
     gap: 5px;
-    padding: 4px 4px 5px;
+    padding: 8px 4px 5px;
+  }
+  .tt-hangar__tank-card .upgrade-arrow-indicator {
+    top: -5px;
+    right: 27px;
+    width: 19px;
+    height: 22px;
   }
   .tt-hangar__tank-card {
     height: 96px;
@@ -1113,19 +1480,34 @@ const HANGAR_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .tt-hangar__star,
   .tt-hangar__weapon,
+  .tt-hangar__weapon-icon,
   .tt-hangar__tank-card,
   .tt-hangar__tank-action .tt-btn,
   .tt-hangar__toast,
-  .tt-hangar__nav-square {
+  .tt-hangar__nav,
+  .tt-hangar__nav-icon,
+  .tt-hangar__nav-plate,
+  .tt-hangar__upgrade-btn {
     transition: none;
   }
   .tt-hangar__tank-float,
+  .tt-hangar__tank-float.is-celebrating,
+  .tt-hangar__podium.is-celebrating::before,
+  .tt-hangar__spark,
+  .tt-hangar__card-rays::before,
+  .tt-hangar__stat.is-upgraded,
+  .tt-hangar__stat.is-upgraded .tt-hangar__stat-value,
   .tt-hangar__arrow {
     animation: none;
   }
   .tt-hangar__weapon:hover,
+  .tt-hangar__weapon:active,
   .tt-hangar__tank-card:hover,
-  .tt-hangar__nav:hover .tt-hangar__nav-square {
+  .tt-hangar__tank-card:active,
+  .tt-hangar__nav:hover .tt-hangar__nav-icon,
+  .tt-hangar__nav:hover .tt-hangar__nav-plate,
+  .tt-hangar__nav:active .tt-hangar__nav-icon,
+  .tt-hangar__nav:active .tt-hangar__nav-plate {
     transform: none;
     filter: none;
   }
@@ -1200,6 +1582,47 @@ function resolveWeaponIcon(iconKey: string | undefined): IconName {
   return (ICON_NAMES as readonly string[]).includes(candidate)
     ? (candidate as IconName)
     : 'weapon';
+}
+
+// Тема фонового градиента Full-Bleed плитки оружия по типу снаряда/эффекта.
+function resolveWeaponThemeClass(iconKey: string | undefined): string {
+  switch (iconKey) {
+    case 'ice':
+    case 'blizzard':
+      return 'tt-hangar__weapon--ice';
+    case 'fire':
+    case 'firestorm':
+    case 'airstrike':
+    case 'meteor':
+      return 'tt-hangar__weapon--fire';
+    case 'bazooka':
+    case 'mortar':
+    case 'earthquake':
+      return 'tt-hangar__weapon--verdant';
+    case 'laser':
+    case 'homing':
+      return 'tt-hangar__weapon--tech';
+    default:
+      return 'tt-hangar__weapon--blast';
+  }
+}
+
+let hangarArtUidSeq = 0;
+
+function nextHangarArtUid(): string {
+  hangarArtUidSeq += 1;
+  return `tt-hg${hangarArtUidSeq}`;
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  } catch {
+    return false;
+  }
 }
 
 interface TankPurchaseInfo {
@@ -1297,7 +1720,7 @@ function resolveTankPurchase(tankId: string, progress: GameProgress): TankPurcha
 
 interface NavButtonHandle {
   element: HTMLButtonElement;
-  square: HTMLElement;
+  plate: HTMLElement;
   destroy(): void;
 }
 
@@ -1310,6 +1733,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let hintTimer: number | null = null;
   let weaponModal: ScreenHandle | null = null;
   let dynamicButtons: Button3DHandle[] = [];
+  let tankRig: TankDisplayRigHandle | null = null;
+  let celebrationTimers: number[] = [];
+  let countUpCancels: Array<() => void> = [];
 
   // --- Статический каркас: верхняя панель с кнопкой назад и валютами ---------
   const coinsPill = createCurrencyPill({ kind: 'coins', value: lastProgress.coins });
@@ -1348,10 +1774,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     ),
   );
 
-  // --- Левая колонка: 3 крупные квадратные голубые кнопки навигации ---------
+  // --- Левая колонка: Pop-Out кнопки — крупная SVG-иллюстрация выходит сверху
+  //     за границу компактной глянцевой голубой плашки с подписью. -------------
   const createNavButton = (
     label: string,
-    iconName: IconName,
+    artMarkup: string,
     modifier: string,
     onClick: () => void,
   ): NavButtonHandle => {
@@ -1359,11 +1786,17 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: `tt-hangar__nav ${modifier}`,
       attrs: { type: 'button', 'aria-label': label },
     });
-    const square = el('span', { className: 'tt-hangar__nav-square' });
-    const iconWrap = el('span', { className: 'tt-hangar__nav-icon' });
-    iconWrap.append(icon(iconName, 48));
-    square.append(iconWrap);
-    button.append(square, el('span', { className: 'tt-hangar__nav-label', text: label }));
+    const iconWrap = el('span', {
+      className: 'tt-hangar__nav-icon',
+      attrs: { 'aria-hidden': 'true' },
+      html: artMarkup,
+    });
+    const plate = el(
+      'span',
+      { className: 'tt-hangar__nav-plate' },
+      el('span', { className: 'tt-hangar__nav-label', text: label }),
+    );
+    button.append(iconWrap, plate);
     const handleClick = (): void => {
       if (!destroyed) {
         onClick();
@@ -1372,35 +1805,46 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     button.addEventListener('click', handleClick);
     return {
       element: button,
-      square,
+      plate,
       destroy(): void {
         button.removeEventListener('click', handleClick);
       },
     };
   };
 
-  const progressNav = createNavButton('Прогресс', 'progress', 'tt-hangar__nav--progress', () => {
-    ctx.navigate('progress');
-  });
+  const artUid = nextHangarArtUid();
+  const progressNav = createNavButton(
+    'Прогресс',
+    hangarProgressArt(`${artUid}-progress`),
+    'tt-hangar__nav--progress',
+    () => {
+      ctx.navigate('progress');
+    },
+  );
   const progressDot = createNotificationDot({ visible: false });
-  progressNav.square.append(progressDot.element);
+  progressNav.plate.append(progressDot.element);
 
   const achievementsNav = createNavButton(
     'Достижения',
-    'achievement',
+    hangarAchievementsArt(`${artUid}-achievements`),
     'tt-hangar__nav--achievements',
     () => {
       ctx.navigate('achievements');
     },
   );
   const achievementsDot = createNotificationDot({ visible: false });
-  achievementsNav.square.append(achievementsDot.element);
+  achievementsNav.plate.append(achievementsDot.element);
 
-  const skillsNav = createNavButton('Навыки', 'skill', 'tt-hangar__nav--skills', () => {
-    ctx.navigate('skills');
-  });
+  const skillsNav = createNavButton(
+    'Навыки',
+    hangarSkillsArt(`${artUid}-skills`),
+    'tt-hangar__nav--skills',
+    () => {
+      ctx.navigate('skills');
+    },
+  );
   const skillsDot = createNotificationDot({ visible: false });
-  skillsNav.square.append(skillsDot.element);
+  skillsNav.plate.append(skillsDot.element);
 
   const sidebar = el(
     'aside',
@@ -1467,6 +1911,19 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     dynamicButtons = [];
   }
 
+  function destroyTankRig(): void {
+    const handle = tankRig;
+    tankRig = null;
+    if (!handle) {
+      return;
+    }
+    try {
+      handle.destroy();
+    } catch (error) {
+      console.error('[Hangar] tank rig destroy failed', error);
+    }
+  }
+
   function closeWeaponModal(): void {
     const handle = weaponModal;
     weaponModal = null;
@@ -1506,6 +1963,100 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     weaponModal = handle;
   }
 
+  function clearUpgradeCelebration(): void {
+    for (const timer of celebrationTimers) {
+      window.clearTimeout(timer);
+    }
+    celebrationTimers = [];
+    for (const cancel of countUpCancels) {
+      cancel();
+    }
+    countUpCancels = [];
+  }
+
+  // Празднование апгрейда: танк подпрыгивает, вспыхивают золотые искры,
+  // цифры статов накручиваются вверх (count-up) с зелёной вспышкой.
+  function playUpgradeCelebration(before: TankStats, after: TankStats): void {
+    if (destroyed) {
+      return;
+    }
+    clearUpgradeCelebration();
+    const reduced = prefersReducedMotion();
+
+    const statRows = statsPanel.querySelectorAll<HTMLElement>('.tt-hangar__stat');
+    for (const row of statRows) {
+      const statId = row.dataset.stat;
+      if (statId !== 'hp' && statId !== 'damage' && statId !== 'fuel') {
+        continue;
+      }
+      const valueEl = row.querySelector<HTMLElement>('.tt-hangar__stat-value');
+      if (!valueEl) {
+        continue;
+      }
+      const fromValue = before[statId];
+      const toValue = after[statId];
+      if (Math.abs(toValue - fromValue) < 0.01) {
+        continue;
+      }
+      if (reduced) {
+        valueEl.textContent = formatNumber(toValue);
+        continue;
+      }
+      row.classList.remove('is-upgraded');
+      // Принудительный reflow перезапускает CSS-анимацию при повторном апгрейде.
+      void row.offsetWidth;
+      row.classList.add('is-upgraded');
+      countUpCancels.push(
+        animateCountUp(valueEl, fromValue, toValue, UPGRADE_COUNT_UP_MS, formatNumber),
+      );
+      celebrationTimers.push(
+        window.setTimeout(() => {
+          row.classList.remove('is-upgraded');
+          valueEl.textContent = formatNumber(toValue);
+        }, UPGRADE_CELEBRATION_MS),
+      );
+    }
+
+    if (reduced) {
+      return;
+    }
+
+    const tankFloat = centerPanel.querySelector<HTMLElement>('.tt-hangar__tank-float');
+    const podium = centerPanel.querySelector<HTMLElement>('.tt-hangar__podium');
+    if (tankFloat) {
+      tankFloat.classList.remove('is-celebrating');
+      void tankFloat.offsetWidth;
+      tankFloat.classList.add('is-celebrating');
+    }
+    if (podium) {
+      podium.classList.remove('is-celebrating');
+      void podium.offsetWidth;
+      podium.classList.add('is-celebrating');
+      const sparks = el('div', {
+        className: 'tt-hangar__sparks',
+        attrs: { 'aria-hidden': 'true' },
+      });
+      for (const spec of UPGRADE_SPARKS) {
+        const spark = el('span', { className: 'tt-hangar__spark' });
+        spark.style.setProperty('--spark-dx', `${spec.dx}px`);
+        spark.style.setProperty('--spark-dy', `${spec.dy}px`);
+        spark.style.setProperty('--spark-rot', `${spec.rot}deg`);
+        spark.style.setProperty('--spark-delay', `${spec.delay}ms`);
+        spark.style.setProperty('--spark-dur', `${spec.dur}s`);
+        spark.style.setProperty('--spark-size', `${spec.size}px`);
+        sparks.append(spark);
+      }
+      podium.append(sparks);
+      celebrationTimers.push(
+        window.setTimeout(() => {
+          sparks.remove();
+          tankFloat?.classList.remove('is-celebrating');
+          podium.classList.remove('is-celebrating');
+        }, SPARK_CLEANUP_MS),
+      );
+    }
+  }
+
   function handleUpgradeTank(tankId: string): void {
     if (destroyed) {
       return;
@@ -1531,10 +2082,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       );
       return;
     }
+    const beforeStats = calculateTankStats(tankId, progress);
     if (!store.upgradeTank(tankId)) {
       showHint('Не удалось улучшить танк.');
       return;
     }
+    // store.upgradeTank() синхронно перерисовывает экран — запускаем празднование на новых DOM-узлах.
+    const afterStats = calculateTankStats(tankId, store.getState().progress);
+    playUpgradeCelebration(beforeStats, afterStats);
     const power = getPowerRating(tankId, store.getState().progress);
     showHint(`«${config.name}» улучшен! Рейтинг мощи: ${formatNumber(power)}.`);
   }
@@ -1592,8 +2147,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       starRow.append(starWrap);
     }
 
+    // Точка монтирования 2.5D-рига (Трек A.3): пятислойный живой SVG в .tt-hangar__tank-float.
     const tankFloat = el('div', { className: 'tt-hangar__tank-float' });
-    tankFloat.append(tankSvg(tankId, { golden }));
+    try {
+      tankRig = mountTankDisplayRig(tankFloat, { tankId, golden });
+    } catch (error) {
+      console.error('[Hangar] tank rig mount failed', error);
+      tankRig = null;
+      tankFloat.append(tankSvg(tankId, { golden }));
+    }
     const podiumEl = el('div', { className: 'tt-hangar__podium' }, tankFloat);
 
     const strip = el('div', {
@@ -1615,7 +2177,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       const unlockPhrase =
         unlockStar !== undefined ? `при ${unlockStar} звёздах` : 'после повышения звёзд';
 
-      const classes = ['tt-hangar__weapon'];
+      const weaponCost = unlocked ? getWeaponUpgradeCost(tankId, weaponId, progress) : null;
+      const canAffordWeaponUpgrade =
+        unlocked && weaponCost !== null && weaponCost <= progress.parts;
+
+      const classes = ['tt-hangar__weapon', resolveWeaponThemeClass(meta?.icon)];
       if (selected) {
         classes.push('is-selected');
       }
@@ -1666,6 +2232,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         );
       }
       button.append(pips);
+      // Прыгающая жёлтая стрелка апгрейда: хватает шестерёнок на следующее улучшение.
+      if (canAffordWeaponUpgrade) {
+        button.append(createUpgradeArrow());
+      }
       strip.append(button);
     });
 
@@ -1800,6 +2370,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     let costEl: HTMLElement;
     let actionButton: Button3DHandle;
+    let actionArrow: HTMLElement | null = null;
 
     if (!owned) {
       const purchase = resolveTankPurchase(tankId, progress);
@@ -1893,11 +2464,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       if (canUpgrade) {
         const iconWrap = actionButton.element.querySelector<HTMLElement>('.tt-btn__icon');
         iconWrap?.classList.add('tt-hangar__arrow');
+        // Доступная кнопка апгрейда: блик раз в 3s, «дыхание» и прыгающая стрелка над углом.
+        actionButton.element.classList.add('btn-sheen');
+        actionArrow = createUpgradeArrow();
       }
       dynamicButtons.push(actionButton);
     }
 
-    const upgradeRow = el('div', { className: 'tt-hangar__upgrade' }, costEl, actionButton.element);
+    const actionWrap = el(
+      'div',
+      { className: 'tt-hangar__upgrade-btn-wrap' },
+      actionButton.element,
+      actionArrow,
+    );
+    const upgradeRow = el('div', { className: 'tt-hangar__upgrade' }, costEl, actionWrap);
     statsPanel.append(head, starBar, statsList, upgradeRow);
   }
 
@@ -1947,15 +2527,16 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           starsRow.append(starWrap);
         }
 
+        const canUpgradeNow = canUpgradeTank(progress, tankId);
         const card = el(
           'button',
           {
-            className: `tt-hangar__tank-card${selected ? ' is-selected' : ''}`,
+            className: `tt-hangar__tank-card${selected ? ' is-selected' : ''}${canUpgradeNow ? ' is-upgradable' : ''}`,
             attrs: {
               type: 'button',
               'data-tank': tankId,
               'aria-pressed': selected ? 'true' : 'false',
-              'aria-label': `${config.name}, тир ${config.tier}, звёзд: ${stars} из ${MAX_TANK_STARS}, уровень ${level}${selected ? ', выбран для боя' : '. Выбрать танк'}`,
+              'aria-label': `${config.name}, тир ${config.tier}, звёзд: ${stars} из ${MAX_TANK_STARS}, уровень ${level}${selected ? ', выбран для боя' : '. Выбрать танк'}${canUpgradeNow ? '. Доступно улучшение' : ''}`,
             },
             onClick: () => handleSelectTank(tankId),
           },
@@ -1963,12 +2544,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           tierBadge,
           elementBadge,
           starsRow,
+          canUpgradeNow ? createUpgradeArrow() : null,
         );
         cards.push(card);
         continue;
       }
 
       const purchase = resolveTankPurchase(tankId, progress);
+      const buyableNow = canBuyTank(progress, tankId);
       const buyButton = createButton3D({
         label: purchase?.buttonLabel ?? 'КУПИТЬ',
         scheme: purchase?.scheme ?? 'neutral',
@@ -1987,11 +2570,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
       const card = el(
         'div',
-        { className: 'tt-hangar__tank-card is-locked', attrs: { 'data-tank': tankId } },
+        {
+          className: `tt-hangar__tank-card is-locked${buyableNow ? ' is-buyable' : ''}`,
+          attrs: { 'data-tank': tankId },
+        },
+        buyableNow
+          ? el('span', { className: 'tt-hangar__card-rays', attrs: { 'aria-hidden': 'true' } })
+          : null,
         art,
         tierBadge,
         elementBadge,
         el('span', { className: 'tt-hangar__tank-action' }, buyButton.element),
+        buyableNow ? createUpgradeArrow() : null,
       );
       cards.push(card);
     }
@@ -2018,6 +2608,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const prevCarouselScroll = carouselEl.scrollLeft;
 
+    destroyTankRig();
     destroyDynamicButtons();
     clear(centerPanel);
     clear(statsPanel);
@@ -2052,6 +2643,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         window.clearTimeout(hintTimer);
         hintTimer = null;
       }
+      clearUpgradeCelebration();
+      destroyTankRig();
       destroyDynamicButtons();
       progressNav.destroy();
       achievementsNav.destroy();

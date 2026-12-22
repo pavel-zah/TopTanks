@@ -1,7 +1,6 @@
 import './style.css';
 import { createBattleLauncher } from './meta/app/battleBridge.ts';
 import { createMetaApp } from './meta/app/MetaApp.ts';
-import { getWeaponLevel } from './meta/logic/progression.ts';
 import { getStorageService } from './meta/storage/StorageService.ts';
 import { MetaStore } from './meta/store/MetaStore.ts';
 import type { MetaStoreState } from './meta/store/MetaStore.ts';
@@ -69,8 +68,8 @@ async function boot(): Promise<void> {
   const storage = getStorageService();
   const store = new MetaStore({ storage });
   const battle = createBattleLauncher({
-    // Уровень прокачки оружия берём из актуального прогресса store (без правки BattleStartRequest).
-    getWeaponLevel: (tankId, weaponId) => getWeaponLevel(tankId, weaponId, store.getState().progress),
+    // Прогресс для BattleLoadout (основной путь — progressSnapshot в самом запросе боя).
+    getProgress: () => store.getState().progress,
   });
   createMetaApp({ root: resolveUiRoot(), store, battle });
 

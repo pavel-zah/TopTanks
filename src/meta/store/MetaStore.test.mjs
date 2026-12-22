@@ -1215,6 +1215,43 @@ test('бустеры: покупка/экипировка → prepareBattleReque
   assert.equal(r3.modifiers.hpMultiplier, 1);
 });
 
+test('prepareBattleRequest: снимок прогресса и activeBoosterIds до списания', async () => {
+  const now = localDay(2026, 3, 4);
+  const progress = makeTodayProgress(now, {
+    boostersInventory: { armor_plate: 1, super_charge: 1 },
+    equippedBoosters: ['armor_plate', 'super_charge'],
+  });
+  const { store } = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(41),
+  });
+
+  const request = store.prepareBattleRequest();
+  assert.ok(request);
+  assert.deepEqual(request.activeBoosterIds, ['armor_plate', 'super_charge']);
+  assert.ok(request.progressSnapshot);
+  // Снимок содержит состояние ДО списания — из него строится BattleLoadout и HUD бустеров.
+  assert.deepEqual(request.progressSnapshot.meta.equippedBoosters, ['armor_plate', 'super_charge']);
+  assert.equal(request.progressSnapshot.meta.boostersInventory.armor_plate, 1);
+  assert.equal(request.modifiers.hpMultiplier, 1.2);
+  assert.equal(request.modifiers.firstShotDamageMultiplier, 1.5);
+
+  // Store уже списал по 1 шт. и очистил слоты.
+  const after = store.getState().progress;
+  assert.deepEqual(after.meta.equippedBoosters, []);
+  assert.equal(after.meta.boostersInventory.armor_plate, undefined);
+  assert.equal(after.meta.boostersInventory.super_charge, undefined);
+
+  // Повторный бой (retry/next/new scene) без бустеров: баффов и activeBoosterIds нет.
+  const second = store.prepareBattleRequest();
+  assert.ok(second);
+  assert.deepEqual(second.activeBoosterIds, []);
+  assert.equal(second.modifiers.hpMultiplier, 1);
+  assert.equal(second.modifiers.firstShotDamageMultiplier, 1);
+  assert.deepEqual(second.progressSnapshot.meta.equippedBoosters, []);
+});
+
 test('навыки и капитаны: апгрейд навыка, разблокировка и выбор командира', async () => {
   const now = localDay(2026, 3, 2);
   const progress = makeTodayProgress(

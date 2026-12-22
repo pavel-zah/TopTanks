@@ -10,7 +10,11 @@ export interface MetaWeaponConfig {
   description: string;
   /** Строковый ключ иконки для UI (S4/S8 маппят его на SVG). */
   icon: string;
-  /** Существующая боевая пушка; undefined — мета-оружие с fallback на базуку. */
+  /**
+   * Явный маппинг на базовую боевую пушку (bazooka/grenade/shotgun).
+   * У остальных 15 мета-пушек боевой конфиг лежит в configs/weapons.ts под тем же id
+   * (см. getBattleWeaponConfig в battleLoadout/battleBridge), поэтому поле не задано.
+   */
   battleWeaponId?: 'bazooka' | 'grenade' | 'shotgun';
   baseDamage: number;
   baseRadius: number;

@@ -498,3 +498,61 @@ export const BOT_FX = {
   powerBarHeight: 8,
   powerBarOffsetY: 6,
 } as const;
+
+// Уникальные механики нового оружия (ТЗ C.2): авиаудары, лёд, огонь, мины,
+// залп, самонаводка, бункер-бастер, землетрясение, лазер и миномёт.
+// Чистая логика читает эти числа в core/weaponMechanics.ts, сцена — в GameScene.ts.
+export const WEAPON_MECHANICS = {
+  // Вертикальные удары сверху (авиаудар, огненный шторм, метель, метеор, шквал).
+  bombSpawnY: -30,
+  bombFallGravity: 780,
+  bombInitialVy: 60,
+  bombDropIntervalMs: 130,
+  // Шаг между точками падения бомб = радиус взрыва × фактор.
+  bombSpreadFactor: 0.75,
+  bombTargetMinX: 48,
+  bombTargetMaxX: GAME.width - 48,
+  // Симуляция прицела для поиска точки падения авиаудара.
+  bombAimStepSec: 0.04,
+  bombAimMaxSteps: 220,
+  // Проверка потолка пещер над точкой удара.
+  ceilingScanStep: 2,
+  ceilingGapTolerance: 4,
+  ceilingMinGap: 8,
+  // Залп из ракет и самонаводящаяся ракета.
+  salvoSpreadDeg: 8,
+  salvoOuterSpeedScale: 0.94,
+  homingActivationSec: 0.4,
+  homingTurnRateDegPerSec: 150,
+  // Заморозка (лёд): доля топлива на следующий ход замороженной стороны.
+  freezeFuelMultiplier: 0.5,
+  // Горящая зона на земле.
+  fireZoneRadiusFactor: 0.8,
+  fireZoneDamageFactor: 0.32,
+  fireZoneMinDamage: 4,
+  fireZoneFlameSpread: 0.85,
+  fireZoneFlameCount: 7,
+  // Мины (тяжёлая и морозная).
+  mineTriggerRadiusFactor: 0.55,
+  mineTriggerRadiusMin: 40,
+  mineTriggerRadiusMax: 74,
+  mineRestitution: 0.3,
+  mineSettleSpeed: 150,
+  mineMaxBounces: 2,
+  mineLifetimeTurns: 4,
+  mineArmedDelayMs: 350,
+  mineVisualSize: 26,
+  mineVisualOffsetY: 10,
+  // Бункер-бастер, метеор, землетрясение, лазер.
+  bunkerPierceDistance: 46,
+  pierceStepPx: 4,
+  bunkerCraterMultiplier: 1.4,
+  meteorCraterMultiplier: 1.35,
+  earthquakeCraterMultiplier: 1.2,
+  earthquakeCollapseOffsets: [-0.72, -0.38, 0.38, 0.72],
+  earthquakeCollapseRadiusFactor: 0.42,
+  laserCraterMultiplier: 1.7,
+  // Навесной миномёт: круче дуга, меньше горизонтальная скорость.
+  mortarLiftMultiplier: 1.38,
+  mortarForwardMultiplier: 0.78,
+} as const;

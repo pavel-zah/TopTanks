@@ -69,9 +69,14 @@ body {
   touch-action: none;
 }
 
-/* В бою игровое поле занимает всё окно; Phaser Scale.FIT сам сохраняет 3:2. */
+/* В бою игровое поле занимает весь экран (100vw × 100dvh), без полей и скруглений. */
 body[data-app-screen="battle"] #app {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   padding: 0;
+  overflow: hidden;
 }
 
 body[data-app-screen="battle"] #game {
@@ -79,7 +84,19 @@ body[data-app-screen="battle"] #game {
   height: 100%;
   max-width: none;
   max-height: none;
+  margin: 0;
   aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  background: #0b2c3d;
+}
+
+body[data-app-screen="battle"] #game canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0;
   border-radius: 0;
   box-shadow: none;
 }

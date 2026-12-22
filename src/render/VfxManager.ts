@@ -78,6 +78,17 @@ const PARTICLE_COLORS = {
   acidDropLight: toPhaserColor(THEME.colors.actors.acid.light),
   acidRing: toPhaserColor(THEME.colors.actors.acid.main),
   acidRingLight: toPhaserColor(THEME.colors.actors.acid.light),
+  heal: [
+    toPhaserColor('#86efac'),
+    toPhaserColor(THEME.colors.ui.green),
+    toPhaserColor('#dcfce7'),
+  ],
+  iceRing: toPhaserColor('#7dd3fc'),
+  iceShards: [
+    toPhaserColor('#bae6fd'),
+    toPhaserColor('#e0f2fe'),
+    toPhaserColor('#38bdf8'),
+  ],
   tracer: toPhaserColor(THEME.colors.ui.textLight),
 } as const;
 
@@ -287,6 +298,48 @@ const SHAKE = {
 } as const;
 
 // Всплеск кислоты: расширяющееся кольцо (2.6x за 460 мс) + 8 капель по дуге.
+// Ремкомплект: зелёное кольцо и поднимающиеся частицы вокруг танка.
+const REPAIR = {
+  ringStartScale: 0.45,
+  ringEndScale: 1.8,
+  ringLifeMs: 520,
+  ringAlpha: 0.85,
+  ringFinalStrokePx: 2.5,
+  particleCount: 12,
+  particleSpeedMin: 60,
+  particleSpeedMax: 170,
+  particleLifeMinMs: 380,
+  particleLifeMaxMs: 620,
+  particleRadiusMin: 2.4,
+  particleRadiusMax: 4.2,
+  particleAlpha: 0.95,
+  particleFadeStart: 0.45,
+  particleSpreadX: 18,
+  particleGravity: 120,
+  particleDrag: 1.4,
+} as const;
+
+// Заморозка (лёд): голубое кольцо и колючие ледяные частицы вокруг танка.
+const ICE = {
+  ringStartScale: 0.35,
+  ringEndScale: 1.6,
+  ringLifeMs: 460,
+  ringAlpha: 0.8,
+  ringFinalStrokePx: 2.5,
+  particleCount: 12,
+  particleSpeedMin: 40,
+  particleSpeedMax: 130,
+  particleLifeMinMs: 360,
+  particleLifeMaxMs: 580,
+  particleRadiusMin: 2,
+  particleRadiusMax: 3.8,
+  particleAlpha: 0.95,
+  particleFadeStart: 0.4,
+  particleSpreadX: 20,
+  particleGravity: -60,
+  particleDrag: 1.8,
+} as const;
+
 const ACID = {
   ringBaseScale: 0.5, // 24 * 0.5 = 12 px стартовый радиус
   ringScaleMultiplier: 2.6,
@@ -886,6 +939,80 @@ export class VfxManager {
         ACID.dropAlpha,
         ACID.dropFadeStart,
         i % 2 === 0 ? PARTICLE_COLORS.acidDropMain : PARTICLE_COLORS.acidDropLight,
+      );
+    }
+  }
+
+  /** Зелёный всплеск ремонта (Ремкомплект): кольцо + частицы, поднимающиеся вверх. */
+  repairBurst(x: number, y: number): void {
+    if (this.destroyed) return;
+
+    this.emitRing(
+      x,
+      y,
+      REPAIR.ringStartScale,
+      REPAIR.ringEndScale,
+      0,
+      REPAIR.ringLifeMs,
+      REPAIR.ringAlpha,
+      PARTICLE_COLORS.heal[1],
+      REPAIR.ringFinalStrokePx,
+    );
+    for (let i = 0; i < REPAIR.particleCount; i += 1) {
+      const angle = randRange(-Math.PI * 0.95, -Math.PI * 0.05);
+      const speed = randRange(REPAIR.particleSpeedMin, REPAIR.particleSpeedMax);
+      const r0 = randRange(REPAIR.particleRadiusMin, REPAIR.particleRadiusMax);
+      this.emitParticle(
+        x + randRange(-REPAIR.particleSpreadX, REPAIR.particleSpreadX),
+        y + randRange(-6, 6),
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        REPAIR.particleGravity,
+        REPAIR.particleDrag,
+        0,
+        randRange(REPAIR.particleLifeMinMs, REPAIR.particleLifeMaxMs),
+        r0,
+        r0 * 0.45,
+        REPAIR.particleAlpha,
+        REPAIR.particleFadeStart,
+        PARTICLE_COLORS.heal[i % PARTICLE_COLORS.heal.length],
+      );
+    }
+  }
+
+  /** Голубой ледяной всплеск заморозки: кольцо + поднимающиеся снежинки-частицы. */
+  iceBurst(x: number, y: number): void {
+    if (this.destroyed) return;
+
+    this.emitRing(
+      x,
+      y,
+      ICE.ringStartScale,
+      ICE.ringEndScale,
+      0,
+      ICE.ringLifeMs,
+      ICE.ringAlpha,
+      PARTICLE_COLORS.iceRing,
+      ICE.ringFinalStrokePx,
+    );
+    for (let i = 0; i < ICE.particleCount; i += 1) {
+      const angle = randRange(-Math.PI, 0);
+      const speed = randRange(ICE.particleSpeedMin, ICE.particleSpeedMax);
+      const r0 = randRange(ICE.particleRadiusMin, ICE.particleRadiusMax);
+      this.emitParticle(
+        x + randRange(-ICE.particleSpreadX, ICE.particleSpreadX),
+        y + randRange(-8, 8),
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        ICE.particleGravity,
+        ICE.particleDrag,
+        0,
+        randRange(ICE.particleLifeMinMs, ICE.particleLifeMaxMs),
+        r0,
+        r0 * 0.35,
+        ICE.particleAlpha,
+        ICE.particleFadeStart,
+        PARTICLE_COLORS.iceShards[i % PARTICLE_COLORS.iceShards.length],
       );
     }
   }

@@ -48,7 +48,7 @@ import {
 import { claimAchievementTier as claimAchievementTierLogic } from '../logic/achievementsTiers.ts';
 import { applyBattleTrophies } from '../logic/leagues.ts';
 import { buildBattleRequest } from '../logic/battle.ts';
-import { isHangarWeaponUnlocked } from '../logic/selectors.ts';
+import { getEquippedBoosterIds, isHangarWeaponUnlocked } from '../logic/selectors.ts';
 import type { StorageService } from '../storage/StorageService.ts';
 import { normalizeSettings } from '../storage/serialization.ts';
 import { ACHIEVEMENT_TIER_IDS } from '../types.ts';
@@ -544,7 +544,14 @@ export class MetaStore {
       return null;
     }
     const current = this.state.progress;
-    const request = buildBattleRequest(current);
+    const baseRequest = buildBattleRequest(current);
+    // Снимок ДО списания бустеров: из него бой собирает BattleLoadout и HUD активных бустеров.
+    const activeBoosterIds = getEquippedBoosterIds(current);
+    const request: BattleStartRequest = {
+      ...baseRequest,
+      activeBoosterIds,
+      progressSnapshot: current,
+    };
     const consumed = consumeEquippedBoosters(current);
     if (consumed !== current) {
       this.commitProgress(consumed);

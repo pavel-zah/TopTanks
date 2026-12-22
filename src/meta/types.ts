@@ -367,6 +367,16 @@ export interface BattleStartRequest {
   weaponId: string;
   modifiers: BattleModifiers;
   enemyScaling: { hpMultiplier: number; damageMultiplier: number };
+  /**
+   * Фактически активные бустеры, списанные на этот бой (снимок до списания).
+   * Необязательно для обратной совместимости ручных запросов.
+   */
+  activeBoosterIds?: string[];
+  /**
+   * Снимок прогресса до списания бустеров: из него GameScene/battleBridge
+   * собирает BattleLoadout (ростер, уровни оружия, навыки, командир).
+   */
+  progressSnapshot?: GameProgress;
 }
 
 export interface BattleEndPayload {

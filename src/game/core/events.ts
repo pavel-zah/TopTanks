@@ -24,10 +24,17 @@ export const ANALYTICS_EVENTS = [
   'crate_picked',
   'crate_destroyed',
   'barrel_exploded',
+  'mine_placed',
   'mine_triggered',
   'unit_knocked',
   'fall_damage',
   'ring_out',
+
+  // Уникальные механики оружия (ТЗ C.2): лёд, огонь, обвал.
+  'freeze_applied',
+  'fire_zone_spawned',
+  'fire_zone_tick',
+  'quake_collapse',
 
   // Sudden Death и прогресс кампании.
   'sudden_death_start',

@@ -55,6 +55,27 @@ export type BotArchetype =
   | 'aggressor'; // агрессор: сближение и оружие в упор
 
 /**
+ * Особое поведение оружия сверх категории (ТЗ C.2).
+ * 'standard' или отсутствие поля — обычная баллистика/хитскан/рикошет.
+ */
+export type WeaponBehavior =
+  | 'standard'
+  | 'airstrike'
+  | 'mortar'
+  | 'laser'
+  | 'ice_shell'
+  | 'mine'
+  | 'blizzard'
+  | 'napalm'
+  | 'firestorm'
+  | 'meteor'
+  | 'bunker_buster'
+  | 'earthquake'
+  | 'rocket_salvo'
+  | 'homing_rocket'
+  | 'barrage';
+
+/**
  * Конфиг оружия (data-driven, ГДД §10.2).
  * Единицы: радиус — px, урон — HP, время — сек, импульс — условные единицы.
  */
@@ -88,6 +109,16 @@ export interface WeaponConfig {
   turnDelay: number;
   /** Боезапас: -1 — бесконечный, иначе число зарядов на бой. */
   ammo: number;
+  /** Особое поведение снаряда (ТЗ C.2); отсутствие — стандартное. */
+  behavior?: WeaponBehavior;
+  /** Сколько ходов действует заморозка при попадании (метаданные C.2). */
+  freezeTurns?: number;
+  /** Сколько ходов горит огненная зона (метаданные C.2). */
+  fireZoneTurns?: number;
+  /** Пробивает ли снаряд грунт/потолок до взрыва (бункер-бастер). */
+  pierceTerrain?: boolean;
+  /** Доля доворота самонаводящейся ракеты к цели 0..1 (метаданные C.2). */
+  homingStrength?: number;
 }
 
 /**

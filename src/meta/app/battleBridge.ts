@@ -4,13 +4,16 @@
 
 import type Phaser from 'phaser';
 import { audio } from '../../game/view/AudioService';
-import { CAMPAIGN_TOTAL_LEVELS, getMetaWeapon } from '../config/index.ts';
-import { createDefaultSettings } from '../defaults.ts';
+import { buildBattleLoadout } from '../../game/battleLoadout.ts';
+import type { BattleLoadout } from '../../game/battleLoadout.ts';
+import { CAMPAIGN_TOTAL_LEVELS } from '../config/index.ts';
+import { createDefaultProgress, createDefaultSettings } from '../defaults.ts';
 import type {
   BattleEndPayload,
   BattleLauncher,
   BattleProgressEvent,
   BattleStartRequest,
+  GameProgress,
   GameSettings,
 } from '../types.ts';
 import { DEFAULT_CRIT_MULTIPLIER } from '../config/modifiers.ts';
@@ -21,16 +24,20 @@ const MIN_MULTIPLIER = 0.01;
 const SETTINGS_FALLBACK = createDefaultSettings();
 
 export interface BattleLauncherOptions {
-  /** Уровень прокачки оружия (0..5) из мета-прогресса; main.ts внедряет доступ к store. */
+  /** Актуальный прогресс для сборки BattleLoadout (если в запросе нет progressSnapshot). */
+  getProgress?: () => GameProgress;
+  /** Уровень прокачки оружия (0..5) — legacy-fallback, если нет progressSnapshot/getProgress. */
   getWeaponLevel?: (tankId: string, weaponId: string) => number;
 }
 
-/** Сессия мета-боя: запрос из меню + вычисленный боевой скейлинг выбранного оружия. */
+/** Сессия мета-боя: запрос из меню + единый BattleLoadout + совместимые поля стартового оружия. */
 export interface MetaBattleSession {
   readonly request: BattleStartRequest;
-  /** Боевое оружие, которым игрок стартует (battleWeaponId ?? базука). */
+  /** Единый источник правды боя (танк, статы, ростер, бустеры, командир). */
+  readonly loadout: BattleLoadout;
+  /** Боевое оружие, которым игрок стартует (стартовое из ростера). */
   readonly battleWeaponId: string;
-  /** Уровень прокачки выбранного мета-оружия 0..5 (0 — если боевого аналога нет). */
+  /** Уровень прокачки выбранного мета-оружия 0..5. */
   readonly weaponLevel: number;
   readonly weaponDamageMultiplier: number;
   readonly weaponRadiusMultiplier: number;
@@ -95,7 +102,7 @@ function normalizeSettings(settings: GameSettings): GameSettings {
 function cloneRequest(request: BattleStartRequest): BattleStartRequest {
   const modifiers = request.modifiers;
   const scaling = request.enemyScaling;
-  return {
+  const cloned: BattleStartRequest = {
     campaignLevel: normalizeCampaignLevel(request.campaignLevel),
     tankId: request.tankId || 'avanguard',
     weaponId: request.weaponId || FALLBACK_BATTLE_WEAPON_ID,
@@ -131,38 +138,67 @@ function cloneRequest(request: BattleStartRequest): BattleStartRequest {
       damageMultiplier: normalizeMultiplier(scaling?.damageMultiplier ?? 1),
     },
   };
+  if (Array.isArray(request.activeBoosterIds)) {
+    cloned.activeBoosterIds = request.activeBoosterIds.filter(
+      (id): id is string => typeof id === 'string',
+    );
+  }
+  if (request.progressSnapshot) {
+    cloned.progressSnapshot = request.progressSnapshot;
+  }
+  return cloned;
+}
+
+/** Legacy-fallback прогресс, если запрос пришёл без снимка и без доступа к store. */
+function createFallbackProgress(
+  request: BattleStartRequest,
+  options: BattleLauncherOptions,
+): GameProgress {
+  const base = createDefaultProgress();
+  const tank = base.tanks[request.tankId];
+  if (!tank) {
+    return base;
+  }
+  const rawLevel = options.getWeaponLevel?.(request.tankId, request.weaponId) ?? 0;
+  const level = Math.min(5, Math.max(0, Math.floor(normalizeNumber(rawLevel, 0))));
+  const weaponLevels = { ...tank.weaponLevels };
+  if (Object.hasOwn(weaponLevels, request.weaponId)) {
+    weaponLevels[request.weaponId] = level;
+  }
+  return {
+    ...base,
+    selectedTankId: request.tankId,
+    selectedWeaponId: request.weaponId,
+    tanks: {
+      ...base.tanks,
+      [request.tankId]: { ...tank, unlocked: true, weaponLevels },
+    },
+  };
 }
 
 function buildSession(
   request: BattleStartRequest,
   options: BattleLauncherOptions,
 ): MetaBattleSession {
-  const metaWeapon = getMetaWeapon(request.weaponId);
-  const battleWeaponId = metaWeapon?.battleWeaponId ?? FALLBACK_BATTLE_WEAPON_ID;
-
-  let weaponLevel = 0;
-  if (metaWeapon?.battleWeaponId) {
-    const rawLevel = options.getWeaponLevel?.(request.tankId, request.weaponId) ?? 0;
-    weaponLevel = Math.min(
-      metaWeapon.maxLevel,
-      Math.max(0, Math.floor(normalizeNumber(rawLevel, 0))),
-    );
-  }
-  const damageBonus =
-    metaWeapon && metaWeapon.baseDamage > 0
-      ? (metaWeapon.damagePerLevel * weaponLevel) / metaWeapon.baseDamage
-      : 0;
-  const radiusBonus =
-    metaWeapon && metaWeapon.baseRadius > 0
-      ? (metaWeapon.radiusPerLevel * weaponLevel) / metaWeapon.baseRadius
-      : 0;
+  const progress =
+    request.progressSnapshot ??
+    options.getProgress?.() ??
+    createFallbackProgress(request, options);
+  const loadout = buildBattleLoadout(progress, {
+    campaignLevel: request.campaignLevel,
+    tankId: request.tankId,
+    weaponId: request.weaponId,
+    activeBoosterIds: request.activeBoosterIds,
+    modifiers: request.modifiers,
+  });
 
   return {
     request,
-    battleWeaponId,
-    weaponLevel,
-    weaponDamageMultiplier: 1 + damageBonus,
-    weaponRadiusMultiplier: 1 + radiusBonus,
+    loadout,
+    battleWeaponId: loadout.startingWeapon.battleId,
+    weaponLevel: loadout.startingWeapon.level,
+    weaponDamageMultiplier: loadout.startingWeapon.damageMultiplier,
+    weaponRadiusMultiplier: loadout.startingWeapon.radiusMultiplier,
   };
 }
 

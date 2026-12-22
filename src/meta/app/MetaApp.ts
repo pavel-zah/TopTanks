@@ -69,6 +69,8 @@ const CHEST_UNAVAILABLE_MESSAGES: Readonly<Record<ChestKind, string>> = {
 };
 
 const STYLE_ID = 'tt-s6-app-styles';
+/** Длительность неблокирующего тоста о выполненной миссии (ТЗ C.4: ~2.5 с). */
+const MISSION_COMPLETED_TOAST_MS = 2500;
 
 const APP_CSS = `
 .tt-app-gate {
@@ -201,7 +203,10 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     for (const mission of completed) {
       const template = getDailyMissionTemplate(mission.id);
       const title = template?.title ?? mission.id;
-      showToast(`Миссия выполнена: ${title}!`);
+      showToast(`✅ Миссия выполнена: ${title}!`, {
+        durationMs: MISSION_COMPLETED_TOAST_MS,
+        tone: 'success',
+      });
     }
   }
 

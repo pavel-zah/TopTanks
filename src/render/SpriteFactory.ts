@@ -5,6 +5,8 @@
 import type Phaser from 'phaser';
 import { TANK } from '../game/constants';
 import type { CrateKind } from '../game/core/crates';
+import { iconInnerSvg } from '../ui/meta/icons';
+import type { IconName } from '../ui/meta/icons';
 import { DEPTH, THEME } from '../ui/theme';
 
 /** Сторона танка: игрок (золотой) или враг (алый). */
@@ -136,6 +138,7 @@ const KEY = {
   iconGrenade: 'spr-icon-grenade',
   iconShotgun: 'spr-icon-shotgun',
   iconFallback: 'spr-icon-fallback',
+  boosterFallback: 'spr-booster-fallback',
   pickupMedkit: 'spr-pickup-medkit',
   pickupWeapon: 'spr-pickup-weapon',
   pickupUtility: 'spr-pickup-utility',
@@ -159,6 +162,40 @@ const PICKUP_KEYS: Readonly<Record<CrateKind, string>> = {
   medkit: KEY.pickupMedkit,
   weapon: KEY.pickupWeapon,
   utility: KEY.pickupUtility,
+};
+
+// Иконки 18 боевых оружий: многоцветные SVG из ui/meta/icons (viewBox 24×24).
+// Базовые 3 сохраняют собственные прорисованные 40×40-иконки, остальные 15 — отсюда.
+const WEAPON_ICON_NAMES: Readonly<Record<string, IconName>> = {
+  bazooka: 'weapon-bazooka',
+  grenade: 'weapon-grenade',
+  shotgun: 'weapon-shotgun',
+  airstrike: 'weapon-airstrike',
+  mortar: 'weapon-mortar',
+  laser: 'weapon-laser',
+  ice_shell: 'weapon-ice',
+  frost_mine: 'weapon-frost-mine',
+  blizzard: 'weapon-blizzard',
+  napalm: 'weapon-fire',
+  firestorm: 'weapon-firestorm',
+  meteor: 'weapon-meteor',
+  bunker_buster: 'weapon-bunker',
+  heavy_mine: 'weapon-heavy-mine',
+  earthquake: 'weapon-earthquake',
+  rocket_salvo: 'weapon-rocket',
+  homing_rocket: 'weapon-homing',
+  barrage: 'weapon-barrage',
+};
+
+const BASE_WEAPON_ICON_IDS: ReadonlySet<string> = new Set(['bazooka', 'grenade', 'shotgun']);
+
+// Иконки 5 бустеров для HUD боя (те же многоцветные SVG, что в меню).
+const BOOSTER_ICON_NAMES: Readonly<Record<string, IconName>> = {
+  armor_plate: 'booster-armor',
+  double_tank: 'booster-fuel',
+  laser_ballistics: 'booster-aim',
+  super_charge: 'booster-charge',
+  repair_kit: 'booster-repair',
 };
 
 // Смещение купола парашюта относительно центра ящика: низ спрайта строп совпадает с верхом ящика.
@@ -185,6 +222,11 @@ function svgDoc(width: number, height: number, body: string): string {
 }
 
 // Phaser 4 декодирует data:-URI через atob, поэтому SVG кодируем строго в base64.
+// Обёртка многоцветной SVG-иконки (viewBox 24×24) в квадрат нужного размера.
+function iconSvgDoc(iconName: IconName, width: number, height: number, uid: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 24 24" fill="none">${iconInnerSvg(iconName, uid)}</svg>`;
+}
+
 function svgToDataUri(svg: string): string {
   const bytes = new TextEncoder().encode(svg);
   let binary = '';
@@ -1042,8 +1084,28 @@ function buildAssets(): readonly SvgAsset[] {
     { key: KEY.iconGrenade, ...SIZE.weaponIcon, svg: grenadeIconSvg() },
     { key: KEY.iconShotgun, ...SIZE.weaponIcon, svg: shotgunIconSvg() },
     { key: KEY.iconFallback, ...SIZE.weaponIcon, svg: fallbackIconSvg() },
+    {
+      key: KEY.boosterFallback,
+      ...SIZE.weaponIcon,
+      svg: iconSvgDoc('booster', SIZE.weaponIcon.w, SIZE.weaponIcon.h, 'spr-booster-fallback'),
+    },
     { key: KEY.shadow, ...SIZE.shadow, svg: shadowSvg() },
   ];
+  for (const [weaponId, iconName] of Object.entries(WEAPON_ICON_NAMES)) {
+    if (BASE_WEAPON_ICON_IDS.has(weaponId)) continue;
+    assets.push({
+      key: `spr-icon-${weaponId}`,
+      ...SIZE.weaponIcon,
+      svg: iconSvgDoc(iconName, SIZE.weaponIcon.w, SIZE.weaponIcon.h, `spr-icon-${weaponId}`),
+    });
+  }
+  for (const [boosterId, iconName] of Object.entries(BOOSTER_ICON_NAMES)) {
+    assets.push({
+      key: `spr-booster-${boosterId}`,
+      ...SIZE.weaponIcon,
+      svg: iconSvgDoc(iconName, SIZE.weaponIcon.w, SIZE.weaponIcon.h, `spr-booster-${boosterId}`),
+    });
+  }
   for (const kind of ['medkit', 'weapon', 'utility'] as const) {
     assets.push({ key: CRATE_KEYS[kind], ...SIZE.crate, svg: crateSvg(kind) });
     assets.push({ key: PICKUP_KEYS[kind], ...SIZE.pickupIcon, svg: pickupIconSvg(kind) });
@@ -1064,12 +1126,19 @@ function getAssets(): readonly SvgAsset[] {
   return cachedAssets;
 }
 
-// Ключ иконки оружия по id; для неизвестных id — запасная иконка.
+// Ключ иконки оружия по id (все 18 пушек); для неизвестных id — запасная иконка.
 function weaponIconKey(weaponId: string): string {
   if (weaponId === 'bazooka') return KEY.iconBazooka;
   if (weaponId === 'grenade') return KEY.iconGrenade;
   if (weaponId === 'shotgun') return KEY.iconShotgun;
+  if (Object.hasOwn(WEAPON_ICON_NAMES, weaponId)) return `spr-icon-${weaponId}`;
   return KEY.iconFallback;
+}
+
+// Ключ иконки бустера по id; неизвестный id — общая иконка бустера.
+function boosterIconKey(boosterId: string): string {
+  if (Object.hasOwn(BOOSTER_ICON_NAMES, boosterId)) return `spr-booster-${boosterId}`;
+  return KEY.boosterFallback;
 }
 
 /** Фабрика SVG-спрайтов: предзагрузка в preload() и создание игровых объектов. */
@@ -1151,7 +1220,7 @@ export class SpriteFactory {
       .setDepth(DEPTH.PROJECTILE);
   }
 
-  /** Создаёт квадратную иконку оружия (bazooka / grenade / shotgun, иначе fallback). */
+  /** Создаёт квадратную иконку оружия (все 18 пушек, иначе fallback). */
   static createWeaponIcon(
     scene: Phaser.Scene,
     weaponId: string,
@@ -1160,6 +1229,19 @@ export class SpriteFactory {
     const display = size > 0 ? size : WEAPON_ICON_SIZE;
     return scene.add
       .image(0, 0, weaponIconKey(weaponId))
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(display, display);
+  }
+
+  /** Создаёт квадратную иконку бустера (armor_plate / double_tank / ...), иначе fallback. */
+  static createBoosterIcon(
+    scene: Phaser.Scene,
+    boosterId: string,
+    size: number = WEAPON_ICON_SIZE,
+  ): Phaser.GameObjects.Image {
+    const display = size > 0 ? size : WEAPON_ICON_SIZE;
+    return scene.add
+      .image(0, 0, boosterIconKey(boosterId))
       .setOrigin(0.5, 0.5)
       .setDisplaySize(display, display);
   }

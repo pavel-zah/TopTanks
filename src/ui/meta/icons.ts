@@ -61,6 +61,8 @@ export const ICON_NAMES = [
   'weapon-laser',
   'weapon-meteor',
   'weapon-mine',
+  'weapon-frost-mine',
+  'weapon-heavy-mine',
   'weapon-mortar',
   'weapon-rocket',
   'weapon-shotgun',
@@ -104,6 +106,88 @@ function gearPath(teeth: number, outer: number, root: number, hole: number): str
 }
 
 const COG_PATH = gearPath(8, 10.2, 7.7, 3.1);
+
+// Многоцветная мина: стандартная (серая), морозная (голубая) и тяжёлая (бронзово-золотая).
+type MineIconVariant = 'standard' | 'frost' | 'heavy';
+
+const MINE_PALETTES: Readonly<
+  Record<
+    MineIconVariant,
+    { top: string; mid: string; low: string; rim: string; spike: string; coreLight: string; coreMid: string; coreDark: string; outline: string }
+  >
+> = {
+  standard: {
+    top: '#64748b',
+    mid: '#334155',
+    low: '#0f172a',
+    rim: '#94a3b8',
+    spike: '#e2e8f0',
+    coreLight: '#fef08a',
+    coreMid: '#ef4444',
+    coreDark: '#7f1d1d',
+    outline: '#0f172a',
+  },
+  frost: {
+    top: '#e0f2fe',
+    mid: '#7dd3fc',
+    low: '#0369a1',
+    rim: '#bae6fd',
+    spike: '#f0f9ff',
+    coreLight: '#ffffff',
+    coreMid: '#38bdf8',
+    coreDark: '#075985',
+    outline: '#082f49',
+  },
+  heavy: {
+    top: '#fde68a',
+    mid: '#b45309',
+    low: '#431407',
+    rim: '#fbbf24',
+    spike: '#fef3c7',
+    coreLight: '#fffde7',
+    coreMid: '#f97316',
+    coreDark: '#7c2d12',
+    outline: '#431407',
+  },
+};
+
+function mineIconMarkup(u: string, variant: MineIconVariant): string {
+  const p = MINE_PALETTES[variant];
+  return `
+    <defs>
+      <linearGradient id="${u}a" x1="0.25" y1="0" x2="0.75" y2="1">
+        <stop offset="0" stop-color="${p.top}"/>
+        <stop offset="0.5" stop-color="${p.mid}"/>
+        <stop offset="1" stop-color="${p.low}"/>
+      </linearGradient>
+      <linearGradient id="${u}b" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${p.spike}"/>
+        <stop offset="1" stop-color="${p.mid}"/>
+      </linearGradient>
+      <radialGradient id="${u}c" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="${p.coreLight}"/>
+        <stop offset="0.45" stop-color="${p.coreMid}"/>
+        <stop offset="1" stop-color="${p.coreDark}" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <g fill="url(#${u}b)" stroke="${p.outline}" stroke-width="0.7" stroke-linejoin="round">
+      <path d="M10.5 1.6h3l.5 3.4h-4z"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(45 12 12)"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(90 12 12)"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(135 12 12)"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(180 12 12)"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(225 12 12)"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(270 12 12)"/>
+      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(315 12 12)"/>
+    </g>
+    <circle cx="12" cy="12" r="7.4" fill="url(#${u}a)" stroke="${p.outline}" stroke-width="1"/>
+    <circle cx="12" cy="12" r="5.6" fill="none" stroke="${p.rim}" stroke-width="0.9" opacity="0.5"/>
+    <circle cx="12" cy="12" r="4.4" fill="url(#${u}c)"/>
+    <circle cx="12" cy="12" r="2" fill="${p.coreMid}" stroke="${p.coreDark}" stroke-width="0.6"/>
+    <circle cx="11.4" cy="11.4" r="0.6" fill="#ffffff" opacity="0.9"/>
+    <path d="M7.8 8.8c.9-1.2 2.1-1.9 3.5-2.1" fill="none" stroke="${p.spike}" stroke-width="1.1" stroke-linecap="round" opacity="0.65"/>
+  `;
+}
 
 // Ломаная звезда-вспышка для иконок взрывов (чередование внешнего и внутреннего радиуса).
 function burstPath(
@@ -1209,40 +1293,11 @@ const ICON_BUILDERS: Readonly<Record<IconName, IconBuilder>> = {
     <path d="M18.8 3l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" fill="#ffffff" opacity="0.9"/>
   `,
 
-  'weapon-mine': (u) => `
-    <defs>
-      <linearGradient id="${u}a" x1="0.25" y1="0" x2="0.75" y2="1">
-        <stop offset="0" stop-color="#64748b"/>
-        <stop offset="0.5" stop-color="#334155"/>
-        <stop offset="1" stop-color="#0f172a"/>
-      </linearGradient>
-      <linearGradient id="${u}b" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#e2e8f0"/>
-        <stop offset="1" stop-color="#64748b"/>
-      </linearGradient>
-      <radialGradient id="${u}c" cx="0.5" cy="0.5" r="0.5">
-        <stop offset="0" stop-color="#fef08a"/>
-        <stop offset="0.45" stop-color="#ef4444"/>
-        <stop offset="1" stop-color="#7f1d1d" stop-opacity="0"/>
-      </radialGradient>
-    </defs>
-    <g fill="url(#${u}b)" stroke="#0f172a" stroke-width="0.7" stroke-linejoin="round">
-      <path d="M10.5 1.6h3l.5 3.4h-4z"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(45 12 12)"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(90 12 12)"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(135 12 12)"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(180 12 12)"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(225 12 12)"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(270 12 12)"/>
-      <path d="M10.5 1.6h3l.5 3.4h-4z" transform="rotate(315 12 12)"/>
-    </g>
-    <circle cx="12" cy="12" r="7.4" fill="url(#${u}a)" stroke="#020617" stroke-width="1"/>
-    <circle cx="12" cy="12" r="5.6" fill="none" stroke="#94a3b8" stroke-width="0.9" opacity="0.5"/>
-    <circle cx="12" cy="12" r="4.4" fill="url(#${u}c)"/>
-    <circle cx="12" cy="12" r="2" fill="#ef4444" stroke="#7f1d1d" stroke-width="0.6"/>
-    <circle cx="11.4" cy="11.4" r="0.6" fill="#ffffff" opacity="0.9"/>
-    <path d="M7.8 8.8c.9-1.2 2.1-1.9 3.5-2.1" fill="none" stroke="#e2e8f0" stroke-width="1.1" stroke-linecap="round" opacity="0.65"/>
-  `,
+  'weapon-mine': (u) => mineIconMarkup(u, 'standard'),
+
+  'weapon-frost-mine': (u) => mineIconMarkup(u, 'frost'),
+
+  'weapon-heavy-mine': (u) => mineIconMarkup(u, 'heavy'),
 
   'weapon-blizzard': (u) => `
     <defs>
@@ -1569,6 +1624,16 @@ const ICON_BUILDERS: Readonly<Record<IconName, IconBuilder>> = {
  * Возвращает inline-SVG иконку нужного размера.
  * Размер по умолчанию 24px; className добавляется к классам `tt-icon tt-icon--<name>`.
  */
+/**
+ * Внутренняя SVG-разметка иконки (viewBox 0 0 24 24) для растеризации вне DOM
+ * (например, в Phaser-текстуры через SpriteFactory). uid должен быть уникальным
+ * для градиентов внутри одного SVG.
+ */
+export function iconInnerSvg(name: IconName, uid: string = `tt-ic-${name}`): string {
+  const builder = ICON_BUILDERS[name] ?? ICON_BUILDERS.star;
+  return builder(uid);
+}
+
 export function icon(name: IconName, size: number = DEFAULT_ICON_SIZE, className: string = ''): SVGElement {
   const safeSize = Number.isFinite(size) && size > 0 ? size : DEFAULT_ICON_SIZE;
   const builder = ICON_BUILDERS[name] ?? ICON_BUILDERS.star;

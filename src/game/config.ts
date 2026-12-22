@@ -11,8 +11,9 @@ export function createGame(parent: string): Phaser.Game {
     height: GAME.height,
     backgroundColor: THEME.colors.bg.skyTop,
     scale: {
-      mode: Phaser.Scale.FIT,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
+      // Размер canvas подстраивает GameScene под окно (с учётом DPR до 2x):
+      // логический мир остаётся 960×640, а камера масштабирует его на весь экран.
+      mode: Phaser.Scale.NONE,
     },
     scene: [GameScene],
   };

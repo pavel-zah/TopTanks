@@ -12,6 +12,13 @@ import {
   icon,
   tankSvg,
 } from '../index';
+import {
+  dailyGiftArt,
+  hangarWreathArt,
+  missionsTabletArt,
+  rewardChestArt,
+  shopTentArt,
+} from '../components/PropArt';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
 import {
   CAMPAIGN_TOTAL_LEVELS,
@@ -544,9 +551,39 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-tank.is-traveling { animation: none; }
 .tt-map-tank > svg {
+  position: relative;
+  z-index: 1;
   display: block;
   width: ${MAP_TANK_WIDTH}px;
   height: auto;
+}
+/* Пульсирующее кольцо под танком на текущем узле. */
+.tt-map-tank__ring {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  z-index: 0;
+  display: block;
+  width: 76px;
+  height: 24px;
+  margin-left: -38px;
+  border: 3px solid rgba(163, 230, 53, 0.9);
+  border-radius: 50%;
+  box-shadow:
+    0 0 10px rgba(163, 230, 53, 0.75),
+    inset 0 0 6px rgba(163, 230, 53, 0.45);
+  pointer-events: none;
+  animation: tt-map-tank-ring 1.7s ease-out infinite;
+}
+@keyframes tt-map-tank-ring {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  70%, 100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
 }
 .tt-map-tank__arrow {
   position: relative;
@@ -624,7 +661,8 @@ const CAMPAIGN_MAP_CSS = `
   z-index: 8;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
+  padding: 6px 0 2px;
   pointer-events: none;
 }
 .tt-map-left {
@@ -642,226 +680,155 @@ const CAMPAIGN_MAP_CSS = `
   pointer-events: auto;
 }
 
-.tt-map-side-btn {
-  --tile-top: #8b5cf6;
-  --tile-bottom: #6d28d9;
-  --tile-edge: #3f1a8a;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+/* Frameless & Pop-Out кнопки: сама крупная SVG-иллюстрация — кнопка,
+   снизу компактная тёмная полупрозрачная плашка с текстом. */
+.tt-map-side-btn,
+.tt-map-chest,
+.tt-map-hangar-btn {
+  --tt-prop-art-size: clamp(76px, 7vw, 92px);
   width: 100%;
-  margin: 0;
-  padding: 8px 7px 9px;
-  border: 0;
-  border-radius: 18px;
-  font-family: var(--tt-font);
-  color: #ffffff;
-  cursor: pointer;
-  background: linear-gradient(180deg, var(--tile-top) 0%, var(--tile-bottom) 100%);
-  box-shadow:
-    0 6px 0 var(--tile-edge),
-    0 10px 18px rgba(8, 3, 28, 0.45),
-    inset 0 3px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.16);
-  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  min-height: 0;
 }
-.tt-map-side-btn:hover { filter: brightness(1.07); }
-.tt-map-side-btn:active {
-  transform: translateY(4px);
-  box-shadow:
-    0 2px 0 var(--tile-edge),
-    0 4px 8px rgba(8, 3, 28, 0.4),
-    inset 0 3px 0 rgba(255, 255, 255, 0.28);
+.tt-map-side-btn .floating-prop-btn__art,
+.tt-map-chest .floating-prop-btn__art,
+.tt-map-hangar-btn .floating-prop-btn__art {
+  width: var(--tt-prop-art-size);
+  height: var(--tt-prop-art-size);
 }
-.tt-map-side-btn:focus-visible {
-  outline: 3px solid #fef08a;
-  outline-offset: 3px;
+.tt-map-side-btn .tt-dot,
+.tt-map-chest .tt-dot,
+.tt-map-hangar-btn .tt-dot {
+  top: 0;
+  right: 2px;
+  width: 22px;
+  height: 22px;
 }
-.tt-map-side-btn .tt-dot {
-  top: 5px;
-  right: 5px;
-  width: 16px;
-  height: 16px;
+/* Ежедневный подарок мягко парит над картой. */
+.tt-map-daily .floating-prop-btn__art {
+  animation: tt-map-prop-float 3.2s ease-in-out infinite;
 }
-
-.tt-map-daily {
-  --tile-top: #fb7185;
-  --tile-bottom: #be123c;
-  --tile-edge: #7f1d1d;
-  min-height: 98px;
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgba(254, 240, 138, 0.32), transparent 60%),
-    linear-gradient(180deg, var(--tile-top) 0%, var(--tile-bottom) 100%);
+@keyframes tt-map-prop-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -5px; }
 }
-.tt-map-missions {
-  --tile-top: #38bdf8;
-  --tile-bottom: #0284c7;
-  --tile-edge: #075985;
-  min-height: 94px;
-}
-
 .tt-map-shop {
-  --tile-top: #fbbf24;
-  --tile-bottom: #b45309;
-  --tile-edge: #78350f;
-  min-height: 108px;
   margin-top: auto;
-  padding-top: 26px;
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgba(255, 251, 235, 0.28), transparent 62%),
-    linear-gradient(180deg, var(--tile-top) 0%, var(--tile-bottom) 100%);
 }
-.tt-map-shop::before {
-  content: "";
-  position: absolute;
-  top: 6px;
-  left: 5px;
-  right: 5px;
-  height: 18px;
-  border-radius: 9px 9px 12px 12px;
-  background: repeating-linear-gradient(
-    90deg,
-    #fff7e6 0 10px,
-    #ef4444 10px 20px
-  );
+.tt-map-side-btn.is-ready .tt-map-tile__label {
+  color: #fde047;
+}
+.tt-map-side-btn.is-ready .floating-prop-btn__plate {
+  background: rgba(42, 18, 8, 0.86);
   box-shadow:
-    0 3px 0 rgba(0, 0, 0, 0.28),
-    inset 0 2px 0 rgba(255, 255, 255, 0.6);
-  pointer-events: none;
+    0 0 0 2px rgba(253, 224, 71, 0.85),
+    0 0 16px rgba(253, 224, 71, 0.5),
+    0 3px 0 rgba(8, 3, 28, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.tt-map-missions .floating-prop-btn__plate {
+  flex-direction: row;
+  gap: 6px;
+  padding: 3px 7px 3px 10px;
 }
 
-.tt-map-tile__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  flex: 0 0 auto;
-  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.26));
-}
-.tt-map-tile__icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
 .tt-map-tile__label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  font-size: 13px;
+  gap: 0;
+  color: #ffffff;
+  font-size: 12px;
   font-weight: 900;
-  line-height: 1.04;
+  line-height: 1.05;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   text-align: center;
   white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
 }
 .tt-map-tile__label--big {
-  font-size: 17px;
+  font-size: 16px;
   letter-spacing: 0.05em;
 }
 .tt-map-tile__count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 54px;
-  padding: 3px 10px;
+  min-width: 40px;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(12, 6, 32, 0.58);
+  background: rgba(253, 224, 71, 0.14);
   color: #fde047;
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 900;
-  line-height: 1;
+  line-height: 1.05;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.16),
-    0 2px 0 rgba(0, 0, 0, 0.34);
+  box-shadow: inset 0 0 0 1.5px rgba(253, 224, 71, 0.45);
 }
 
+/* «Награда 1/4»: группа из подарка и стопки монет + яркая красная полоска прогресса снизу. */
 .tt-map-chest {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 100%;
-  margin: 0;
-  padding: 8px 8px 9px;
-  border: 0;
-  border-radius: 20px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(165deg, #8b5cf6 0%, #6d28d9 58%, #4c1d95 100%);
-  color: #ffffff;
-  font-family: var(--tt-font);
-  cursor: pointer;
-  box-shadow:
-    0 6px 0 #2e1065,
-    0 10px 18px rgba(8, 3, 28, 0.45),
-    inset 0 3px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.2);
-  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  padding: 0;
 }
-.tt-map-chest:hover { filter: brightness(1.06); }
-.tt-map-chest:active {
-  transform: translateY(4px);
-  box-shadow:
-    0 2px 0 #2e1065,
-    0 4px 8px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28);
+.tt-map-reward__art {
+  isolation: isolate;
 }
-.tt-map-chest:focus-visible {
-  outline: 3px solid #fef08a;
-  outline-offset: 3px;
-}
-.tt-map-chest__icon-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 60px;
-  height: 60px;
-  filter: drop-shadow(0 3px 0 rgba(30, 10, 68, 0.5));
-}
-.tt-map-chest__icon-wrap > svg {
-  display: block;
-  width: 56px;
-  height: 56px;
-}
-.tt-map-chest__coin {
+.tt-map-chest.is-ready .tt-map-reward__art::before {
+  content: "";
   position: absolute;
-  right: -4px;
-  bottom: 0;
-  display: inline-flex;
-  width: 26px;
-  height: 26px;
-  filter: drop-shadow(0 2px 0 rgba(60, 26, 4, 0.5));
+  inset: -16%;
+  z-index: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(253, 224, 71, 0.62) 0deg 10deg,
+    transparent 10deg 24deg
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 30%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 30%, transparent 68%);
+  animation: tt-sunburst-spin 10s linear infinite;
+  pointer-events: none;
 }
-.tt-map-chest__coin svg {
+.tt-map-reward__art > svg {
+  position: relative;
+  z-index: 1;
+}
+.tt-map-reward__bar {
+  position: absolute;
+  left: 11%;
+  right: 11%;
+  bottom: 11%;
+  z-index: 2;
+  height: 11px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(12, 6, 32, 0.84);
+  box-shadow:
+    inset 0 2px 3px rgba(0, 0, 0, 0.6),
+    0 0 0 2px rgba(255, 255, 255, 0.24),
+    0 3px 5px rgba(8, 3, 28, 0.5);
+}
+.tt-map-reward__fill {
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, #fca5a5 0%, #ef4444 45%, #b91c1c 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    0 0 10px rgba(239, 68, 68, 0.8);
+  transition: width 0.3s ease;
 }
 .tt-map-chest__count {
   color: #fde047;
-  font-size: 23px;
+  font-size: 15px;
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 2px 0 rgba(30, 10, 68, 0.6);
 }
 .tt-map-chest__label {
   color: #ffffff;
-  font-size: 15px;
+  font-size: 10px;
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: 0.05em;
@@ -869,56 +836,27 @@ const CAMPAIGN_MAP_CSS = `
   text-shadow: 0 2px 0 rgba(30, 10, 68, 0.55);
   white-space: nowrap;
 }
-.tt-map-chest .tt-progress {
-  width: 100%;
-  height: 10px;
-  margin-top: 3px;
-}
-.tt-map-chest.is-ready {
-  animation: tt-map-chest-pulse 1.25s ease-in-out infinite;
-}
 .tt-map-chest.is-ready .tt-map-chest__label { color: #fde047; }
-@keyframes tt-map-chest-pulse {
+.tt-map-chest.is-ready .floating-prop-btn__art {
+  animation: tt-map-chest-float 1.15s ease-in-out infinite;
+}
+@keyframes tt-map-chest-float {
   0%, 100% {
-    transform: scale(1);
-    box-shadow:
-      0 6px 0 #2e1065,
-      0 10px 18px rgba(8, 3, 28, 0.45),
-      0 0 0 0 rgba(253, 224, 71, 0.55);
+    translate: 0 0;
+    scale: 1;
   }
   50% {
-    transform: scale(1.035);
-    box-shadow:
-      0 6px 0 #2e1065,
-      0 10px 18px rgba(8, 3, 28, 0.45),
-      0 0 0 8px rgba(253, 224, 71, 0);
+    translate: 0 -4px;
+    scale: 1.05;
   }
 }
 
-.tt-map-action {
-  position: relative;
+/* «Ангар»: крупный силуэт танка в золотом лавровом венке. */
+.tt-map-hangar-btn {
   width: 100%;
 }
-.tt-map-action .tt-dot {
-  top: -5px;
-  right: 2px;
-}
-.tt-map-hangar-btn.tt-btn {
-  width: 100%;
-  min-height: 74px;
-  padding: 10px 12px;
-  border-radius: 18px;
-  gap: 8px;
-  font-size: 20px;
-  letter-spacing: 0.04em;
-}
-.tt-map-hangar-btn .tt-btn__icon {
-  color: #a3e635;
-  filter: drop-shadow(0 2px 0 rgba(20, 46, 5, 0.55));
-}
-.tt-map-hangar-btn .tt-btn__icon svg {
-  width: 38px;
-  height: 38px;
+.tt-map-hangar-btn .floating-prop-btn__plate {
+  padding: 3px 12px 5px;
 }
 
 .tt-map-play-wrap {
@@ -1115,7 +1053,7 @@ const CAMPAIGN_MAP_CSS = `
   .tt-xp-badge__star { width: 28px; height: 28px; }
   .tt-xp-badge__level { font-size: 12px; }
   .tt-xp-badge .tt-progress { width: 76px; height: 7px; }
-  .tt-xp-badge .tt-dot { width: 12px; height: 12px; top: -4px; right: 0; }
+  .tt-xp-badge .tt-dot { width: 16px; height: 16px; top: -5px; right: 0; }
 
   .tt-map-currency .tt-currency-pill {
     min-height: 38px;
@@ -1133,44 +1071,31 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-plus svg { width: 13px; height: 13px; }
 
   .tt-map-left,
-  .tt-map-right { gap: 6px; }
-  .tt-map-side-btn {
-    gap: 3px;
-    padding: 5px 6px 6px;
-    border-radius: 14px;
-    box-shadow:
-      0 4px 0 var(--tile-edge),
-      0 7px 12px rgba(8, 3, 28, 0.42),
-      inset 0 2px 0 rgba(255, 255, 255, 0.36);
+  .tt-map-right { gap: 3px; padding: 2px 0 1px; }
+  .tt-map-side-btn,
+  .tt-map-chest,
+  .tt-map-hangar-btn { --tt-prop-art-size: 76px; }
+  .tt-map-side-btn .tt-dot,
+  .tt-map-chest .tt-dot,
+  .tt-map-hangar-btn .tt-dot { width: 16px; height: 16px; top: -1px; right: 1px; }
+  .tt-map-daily .floating-prop-btn__art { animation: none; }
+  .tt-map-side-btn .floating-prop-btn__plate,
+  .tt-map-chest .floating-prop-btn__plate,
+  .tt-map-hangar-btn .floating-prop-btn__plate {
+    margin-top: -11px;
+    padding: 2px 7px 3px;
   }
-  .tt-map-side-btn:active {
-    transform: translateY(3px);
-    box-shadow:
-      0 1px 0 var(--tile-edge),
-      0 3px 6px rgba(8, 3, 28, 0.36),
-      inset 0 2px 0 rgba(255, 255, 255, 0.26);
-  }
-  .tt-map-daily { min-height: 68px; }
-  .tt-map-missions { min-height: 64px; }
-  .tt-map-shop {
-    min-height: 76px;
-    padding-top: 19px;
-  }
-  .tt-map-shop::before {
-    top: 4px;
-    height: 13px;
-    border-radius: 7px 7px 9px 9px;
-    background: repeating-linear-gradient(90deg, #fff7e6 0 8px, #ef4444 8px 16px);
-  }
-  .tt-map-tile__icon { width: 28px; height: 28px; }
-  .tt-map-tile__label { font-size: 10px; }
-  .tt-map-tile__label--big { font-size: 14px; }
+  .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 2px 5px 2px 7px; }
+  .tt-map-tile__label { font-size: 10px; letter-spacing: 0.02em; }
+  .tt-map-tile__label--big { font-size: 12px; }
   .tt-map-tile__count {
-    min-width: 44px;
-    padding: 2px 8px;
-    font-size: 13px;
+    min-width: 30px;
+    padding: 1px 5px;
+    font-size: 11px;
   }
-  .tt-map-side-btn .tt-dot { width: 13px; height: 13px; top: 3px; right: 3px; }
+  .tt-map-reward__bar { bottom: 11%; height: 8px; }
+  .tt-map-chest__count { font-size: 12px; }
+  .tt-map-chest__label { font-size: 9px; }
 
   .tt-map-node { width: 48px; height: 48px; }
   .tt-map-node__num { font-size: 20px; }
@@ -1192,33 +1117,8 @@ const CAMPAIGN_MAP_CSS = `
     bottom: -10px;
   }
   .tt-map-tank > svg { width: 68px; }
+  .tt-map-tank__ring { width: 56px; height: 18px; margin-left: -28px; }
   .tt-map-tank__arrow { width: 22px; margin-bottom: -5px; }
-
-  .tt-map-chest {
-    gap: 1px;
-    padding: 5px 6px 6px;
-    border-radius: 16px;
-    box-shadow:
-      0 4px 0 #2e1065,
-      0 7px 12px rgba(8, 3, 28, 0.42),
-      inset 0 2px 0 rgba(255, 255, 255, 0.32);
-  }
-  .tt-map-chest__icon-wrap { width: 42px; height: 42px; }
-  .tt-map-chest__icon-wrap > svg { width: 38px; height: 38px; }
-  .tt-map-chest__coin { width: 19px; height: 19px; right: -2px; }
-  .tt-map-chest__coin svg { width: 19px; height: 19px; }
-  .tt-map-chest__count { font-size: 17px; }
-  .tt-map-chest__label { font-size: 12px; }
-  .tt-map-chest .tt-progress { height: 7px; margin-top: 2px; }
-
-  .tt-map-hangar-btn.tt-btn {
-    min-height: 56px;
-    padding: 7px 9px;
-    border-radius: 14px;
-    gap: 6px;
-    font-size: 16px;
-  }
-  .tt-map-hangar-btn .tt-btn__icon svg { width: 29px; height: 29px; }
 
   .tt-map-play-wrap { gap: 4px; }
   .tt-map-streak { padding: 2px 8px; font-size: 11px; }
@@ -1274,7 +1174,7 @@ const CAMPAIGN_MAP_CSS = `
     border-radius: 26px;
   }
   .tt-map-left,
-  .tt-map-right { gap: 12px; }
+  .tt-map-right { gap: 12px; padding: 8px 0 4px; }
   .tt-map-settings.tt-btn {
     width: 62px;
     min-height: 62px;
@@ -1300,30 +1200,23 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-plus { width: 38px; height: 38px; margin-left: -12px; }
   .tt-map-plus svg { width: 18px; height: 18px; }
 
-  .tt-map-side-btn { padding: 10px 8px 11px; border-radius: 20px; }
-  .tt-map-daily { min-height: 112px; }
-  .tt-map-missions { min-height: 106px; }
-  .tt-map-shop { min-height: 126px; padding-top: 30px; }
-  .tt-map-tile__icon { width: 48px; height: 48px; }
-  .tt-map-tile__label { font-size: 15px; }
-  .tt-map-tile__label--big { font-size: 20px; }
-  .tt-map-tile__count { font-size: 18px; }
-
-  .tt-map-chest { padding: 10px 10px 12px; }
-  .tt-map-chest__icon-wrap { width: 72px; height: 72px; }
-  .tt-map-chest__icon-wrap > svg { width: 68px; height: 68px; }
-  .tt-map-chest__coin { width: 30px; height: 30px; }
-  .tt-map-chest__coin svg { width: 30px; height: 30px; }
-  .tt-map-chest__count { font-size: 27px; }
-  .tt-map-chest__label { font-size: 18px; }
-  .tt-map-chest .tt-progress { height: 12px; }
-
-  .tt-map-hangar-btn.tt-btn {
-    min-height: 86px;
-    font-size: 24px;
-    border-radius: 20px;
-  }
-  .tt-map-hangar-btn .tt-btn__icon svg { width: 46px; height: 46px; }
+  .tt-map-side-btn,
+  .tt-map-chest,
+  .tt-map-hangar-btn { --tt-prop-art-size: 92px; }
+  .tt-map-side-btn .tt-dot,
+  .tt-map-chest .tt-dot,
+  .tt-map-hangar-btn .tt-dot { width: 24px; height: 24px; }
+  .tt-map-side-btn .floating-prop-btn__plate,
+  .tt-map-chest .floating-prop-btn__plate,
+  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 4px 11px 6px; }
+  .tt-map-missions .floating-prop-btn__plate { gap: 7px; padding: 4px 8px 4px 12px; }
+  .tt-map-tile__label { font-size: 13px; }
+  .tt-map-tile__label--big { font-size: 18px; }
+  .tt-map-tile__count { font-size: 15px; min-width: 44px; }
+  .tt-map-reward__bar { height: 12px; }
+  .tt-map-chest__count { font-size: 18px; }
+  .tt-map-chest__label { font-size: 12px; }
+  .tt-xp-badge .tt-dot { width: 22px; height: 22px; }
   .tt-map-play.tt-btn {
     min-height: 124px;
     font-size: 58px;
@@ -1343,12 +1236,21 @@ const CAMPAIGN_MAP_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .tt-map-tank { animation: none; }
   .tt-map-tank__arrow { animation: none; }
-  .tt-map-chest.is-ready {
+  .tt-map-tank__ring {
     animation: none;
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  .tt-map-daily .floating-prop-btn__art,
+  .tt-map-chest.is-ready .floating-prop-btn__art,
+  .tt-map-chest.is-ready .tt-map-reward__art::before {
+    animation: none;
+  }
+  .tt-map-chest.is-ready .floating-prop-btn__plate {
     box-shadow:
-      0 0 0 4px rgba(253, 224, 71, 0.38),
-      0 6px 0 #2e1065,
-      0 10px 18px rgba(8, 3, 28, 0.45);
+      0 0 0 2px rgba(253, 224, 71, 0.75),
+      0 3px 0 rgba(8, 3, 28, 0.6),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
   .tt-map-hint {
     transition: none;
@@ -1358,7 +1260,8 @@ const CAMPAIGN_MAP_CSS = `
   .tt-xp-badge,
   .tt-map-side-btn,
   .tt-map-chest,
-  .tt-map-plus {
+  .tt-map-plus,
+  .tt-map-reward__fill {
     transition: none;
   }
 }
@@ -1941,8 +1844,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   );
 
   // --- Левый край: ежедневный подарок, миссии, магазин -----------------------
+  // Frameless-кнопки: крупная многоцветная SVG-иллюстрация + тёмная плашка снизу.
 
   const dailyDot = createNotificationDot({ visible: false });
+  const dailyArt = el('span', {
+    className: 'floating-prop-btn__art',
+    attrs: { 'aria-hidden': 'true' },
+    html: dailyGiftArt(`${uid}-gift`),
+  });
+  dailyArt.append(dailyDot.element);
   const dailyLabel = el(
     'span',
     { className: 'tt-map-tile__label' },
@@ -1952,7 +1862,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const dailyButton = el(
     'button',
     {
-      className: 'tt-map-side-btn tt-map-daily tt-has-dot',
+      className: 'tt-map-side-btn tt-map-daily floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
         'aria-label': 'Ежедневный подарок. Открыть календарь входа',
@@ -1964,21 +1874,22 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         }
       },
     },
-    el(
-      'span',
-      { className: 'tt-map-tile__icon', attrs: { 'aria-hidden': 'true' } },
-      icon('gift', 44),
-    ),
-    dailyLabel,
-    dailyDot.element,
+    dailyArt,
+    el('span', { className: 'floating-prop-btn__plate' }, dailyLabel),
   );
 
   const missionsDot = createNotificationDot({ visible: false });
   const missionsCountEl = el('span', { className: 'tt-map-tile__count', text: '0/3' });
+  const missionsArt = el('span', {
+    className: 'floating-prop-btn__art',
+    attrs: { 'aria-hidden': 'true' },
+    html: missionsTabletArt(`${uid}-tablet`),
+  });
+  missionsArt.append(missionsDot.element);
   const missionsButton = el(
     'button',
     {
-      className: 'tt-map-side-btn tt-map-missions tt-has-dot',
+      className: 'tt-map-side-btn tt-map-missions floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
         'aria-label': 'Миссии',
@@ -1990,21 +1901,26 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         }
       },
     },
+    missionsArt,
     el(
       'span',
-      { className: 'tt-map-tile__icon', attrs: { 'aria-hidden': 'true' } },
-      icon('progress', 36),
+      { className: 'floating-prop-btn__plate' },
+      el('span', { className: 'tt-map-tile__label', text: 'Миссии' }),
+      missionsCountEl,
     ),
-    el('span', { className: 'tt-map-tile__label', text: 'Миссии' }),
-    missionsCountEl,
-    missionsDot.element,
   );
 
   const shopDot = createNotificationDot({ visible: false });
+  const shopArt = el('span', {
+    className: 'floating-prop-btn__art',
+    attrs: { 'aria-hidden': 'true' },
+    html: shopTentArt(`${uid}-tent`),
+  });
+  shopArt.append(shopDot.element);
   const shopButton = el(
     'button',
     {
-      className: 'tt-map-side-btn tt-map-shop tt-has-dot',
+      className: 'tt-map-side-btn tt-map-shop floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
         'aria-label': 'Магазин. Открыть витрину карточек',
@@ -2016,13 +1932,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         }
       },
     },
+    shopArt,
     el(
       'span',
-      { className: 'tt-map-tile__icon', attrs: { 'aria-hidden': 'true' } },
-      icon('shop', 42),
+      { className: 'floating-prop-btn__plate' },
+      el('span', { className: 'tt-map-tile__label tt-map-tile__label--big', text: 'Магазин' }),
     ),
-    el('span', { className: 'tt-map-tile__label tt-map-tile__label--big', text: 'Магазин' }),
-    shopDot.element,
   );
 
   const leftRail = el(
@@ -2038,54 +1953,58 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   // --- Правый край: награда, ангар, серия побед и запуск боя ----------------
 
-  const chestIconWrap = el(
-    'span',
-    { className: 'tt-map-chest__icon-wrap', attrs: { 'aria-hidden': 'true' } },
-    icon('chest', 56),
-  );
-  const chestCoinWrap = el(
-    'span',
-    { className: 'tt-map-chest__coin', attrs: { 'aria-hidden': 'true' } },
-    icon('coin', 26),
-  );
-  chestIconWrap.append(chestCoinWrap);
+  // «Награда 1/4»: подарок + стопка монет, красная полоска прогресса поверх низа иллюстрации.
+  const chestFill = el('span', { className: 'tt-map-reward__fill' });
+  const chestBar = el('span', { className: 'tt-map-reward__bar' });
+  chestBar.append(chestFill);
+  const chestArt = el('span', {
+    className: 'floating-prop-btn__art tt-map-reward__art',
+    attrs: { 'aria-hidden': 'true' },
+    html: rewardChestArt(`${uid}-reward`),
+  });
+  chestArt.append(chestBar);
   const chestCountEl = el('span', { className: 'tt-map-chest__count', text: '0/4' });
   const chestLabelEl = el('span', { className: 'tt-map-chest__label', text: 'Награда!' });
-  const chestBar = el('div', { className: 'tt-progress tt-progress--gold' });
-  const chestFill = el('div', { className: 'tt-progress__fill' });
-  chestBar.append(chestFill);
   const chestButton = el(
     'button',
     {
-      className: 'tt-map-chest',
+      className: 'tt-map-chest floating-prop-btn',
       attrs: { type: 'button' },
       onClick: () => handleChestClick(),
     },
-    chestIconWrap,
-    chestCountEl,
-    chestLabelEl,
-    chestBar,
+    chestArt,
+    el('span', { className: 'floating-prop-btn__plate' }, chestCountEl, chestLabelEl),
   );
 
-  const hangarButton = createButton3D({
-    label: 'Ангар',
-    scheme: 'blue',
-    size: 'md',
-    icon: 'tank',
-    className: 'tt-map-hangar-btn',
-    onClick: () => {
-      if (!destroyed) {
-        ctx.navigate('hangar');
-      }
-    },
-  });
-  hangarButton.element.title = 'Ангар: прокачка танка';
+  // «Ангар»: крупный силуэт танка в золотом лавровом венке.
   const hangarDot = createNotificationDot({ visible: false });
-  const hangarWrap = el(
-    'div',
-    { className: 'tt-map-action tt-has-dot' },
-    hangarButton.element,
-    hangarDot.element,
+  const hangarArt = el('span', {
+    className: 'floating-prop-btn__art',
+    attrs: { 'aria-hidden': 'true' },
+    html: hangarWreathArt(`${uid}-hangar`),
+  });
+  hangarArt.append(hangarDot.element);
+  const hangarButton = el(
+    'button',
+    {
+      className: 'tt-map-hangar-btn floating-prop-btn tt-has-dot',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Ангар: прокачка танка',
+        title: 'Ангар: прокачка танка',
+      },
+      onClick: () => {
+        if (!destroyed) {
+          ctx.navigate('hangar');
+        }
+      },
+    },
+    hangarArt,
+    el(
+      'span',
+      { className: 'floating-prop-btn__plate' },
+      el('span', { className: 'tt-map-tile__label tt-map-tile__label--big', text: 'Ангар' }),
+    ),
   );
 
   const streakIconWrap = el(
@@ -2121,7 +2040,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       attrs: { 'aria-label': 'Награды, ангар и запуск боя' },
     },
     chestButton,
-    hangarWrap,
+    hangarButton,
     playWrap,
   );
 
@@ -2409,22 +2328,25 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       ? 'Сундук за победы готов - открыть!'
       : `Сундук за победы: выиграйте ${MAP_CHEST_WINS_REQUIRED} боя`;
 
-    hangarDot.setVisible(shouldShowHangarBadge(progress));
-    hangarButton.element.setAttribute(
+    const hangarReady = shouldShowHangarBadge(progress);
+    hangarDot.setVisible(hangarReady);
+    hangarButton.setAttribute(
       'aria-label',
-      shouldShowHangarBadge(progress) ? 'Ангар: есть доступное улучшение' : 'Ангар: прокачка танка',
+      hangarReady ? 'Ангар: есть доступное улучшение' : 'Ангар: прокачка танка',
     );
 
     if (view.allCompleted) {
       playButton.setDisabled(true);
       playButton.setLabel('Пройдено');
       playButton.element.classList.add('is-complete');
+      playButton.element.classList.remove('btn-sheen');
       playButton.element.title = 'Кампания пройдена';
       playButton.element.setAttribute('aria-label', 'Кампания пройдена');
     } else {
       playButton.setDisabled(false);
       playButton.setLabel(String(view.currentLevel));
       playButton.element.classList.remove('is-complete');
+      playButton.element.classList.add('btn-sheen');
       playButton.element.title = `Начать бой: уровень ${view.currentLevel}`;
       playButton.element.setAttribute('aria-label', `Начать бой: уровень ${view.currentLevel}`);
     }
@@ -2543,12 +2465,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     });
     const arrowWrap = el('div', { className: 'tt-map-tank__arrow' });
     arrowWrap.innerHTML = buildArrowSvg(uid);
+    const ringEl = el('span', { className: 'tt-map-tank__ring' });
     marker.append(
       arrowWrap,
       tankSvg(progress.selectedTankId, {
         width: MAP_TANK_WIDTH,
         golden: resolveGoldenSkin(progress),
       }),
+      ringEl,
     );
     tankMarker = marker;
     nodesLayer.append(marker);
@@ -2797,7 +2721,6 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       dailyDot.destroy();
       missionsDot.destroy();
       shopDot.destroy();
-      hangarButton.destroy();
       hangarDot.destroy();
       playButton.destroy();
       root.remove();

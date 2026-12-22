@@ -1,5 +1,7 @@
 // Inline-SVG силуэты 5 танков мета-игры (Tank Stars style) и золотой скин.
 // Без внешних ассетов: объём рисуется градиентами, гранями и бликами, id уникальны на вызов.
+// Для 2.5D-рига Ангара (src/ui/TankDisplayRig.ts) каждый танк разбит на слои:
+// shadow / tracks / hull / turretBack / barrel / turretFront; tankSvg собирает их обратно.
 
 import { TANK_IDS, type TankId } from '../../meta/types';
 
@@ -27,11 +29,67 @@ interface TankPalette {
   glow: string;
 }
 
+/** Слои рига танка. */
+export type TankLayerKey = 'shadow' | 'tracks' | 'hull' | 'turretBack' | 'barrel' | 'turretFront';
+
+export interface TankLayerMarkup {
+  shadow: string;
+  tracks: string;
+  hull: string;
+  turretBack: string;
+  barrel: string;
+  turretFront: string;
+}
+
+/** Геометрия рига в координатах viewBox (160×96). */
+export interface TankRigGeometry {
+  /** Центр маски пушки — точка вращения ствола (pitch) и перспективного сжатия. */
+  pivot: { x: number; y: number };
+  /** Центр тени на полу — вокруг него «дышит» слой #shadow. */
+  shadow: { x: number; y: number };
+  /** Точка дульного среза для вспышки (у РСЗО — внутри повёрнутой группы установки). */
+  muzzle: { x: number; y: number };
+  /** true — слой ствола рисуется поверх башни (пусковая установка Грозы). */
+  barrelOverTurret: boolean;
+}
+
+export interface TankLayerSet {
+  tankId: TankId;
+  golden: boolean;
+  defs: string;
+  layers: TankLayerMarkup;
+  geometry: TankRigGeometry;
+  /** Золотые искры скина (пустая строка для обычной палитры). */
+  sparkles: string;
+}
+
+export interface BuildTankLayersOptions {
+  /** Вставить в слой ствола скрытую группу дульной вспышки (.tt-rig__muzzle). */
+  muzzleFlash?: boolean;
+}
+
+interface TankMuzzleSpec {
+  x: number;
+  y: number;
+  scale: number;
+  /** Вертикальные смещения стволов относительно точки вспышки (сдвоенная пушка Крио). */
+  barrels: readonly number[];
+}
+
+interface RawTankData {
+  defs: string;
+  layers: TankLayerMarkup;
+  geometry: TankRigGeometry;
+  muzzle: TankMuzzleSpec;
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const VIEWBOX_WIDTH = 160;
 const VIEWBOX_HEIGHT = 96;
 const ASPECT = VIEWBOX_HEIGHT / VIEWBOX_WIDTH;
 const DEFAULT_WIDTH = 160;
+// Метка места для дульной вспышки внутри слоя ствола.
+const MUZZLE_SLOT = '<!--tt-muzzle-->';
 
 const TANK_NAMES: Readonly<Record<TankId, string>> = {
   avanguard: 'Авангард',
@@ -144,13 +202,20 @@ const GOLDEN_PALETTE: TankPalette = {
 
 let tankUidSeq = 0;
 
-function nextTankUid(): string {
+/** Уникальный префикс id градиентов для одного инстанса SVG. */
+export function nextTankUid(): string {
   tankUidSeq += 1;
   return `tt-tank${tankUidSeq}`;
 }
 
-function isTankId(value: string): value is TankId {
-  return (TANK_IDS as readonly string[]).includes(value);
+/** Приводит произвольный id к каноническому; неизвестный безопасно падает в Авангард. */
+export function resolveTankId(tankId: string): TankId {
+  return (TANK_IDS as readonly string[]).includes(tankId) ? (tankId as TankId) : 'avanguard';
+}
+
+/** Русское название танка для aria-label/подсказок. */
+export function getTankDisplayName(tankId: string): string {
+  return TANK_NAMES[resolveTankId(tankId)];
 }
 
 function range(start: number, end: number, step: number): number[] {
@@ -286,35 +351,57 @@ function rivetRow(xs: readonly number[], cy: number, p: TankPalette, r = 1.3): s
   return xs.map((x) => rivet(x, cy, p, r)).join('');
 }
 
+// Тёмный силуэт задней (обращённой от зрителя) части башни для 2.5D-параллакса.
+// В нейтральной позе полностью скрыт передней частью башни, при yaw выглядывает сбоку.
+function backSilhouette(turretPath: string, p: TankPalette): string {
+  return `<path d="${turretPath}" fill="${shadeColor(p.deep, -0.28)}"/>`;
+}
+
+function fmtNum(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+// Дульная вспышка: звезда + язык пламени + белое ядро, скрыта до выстрела.
+function muzzleFlashMarkup(p: TankPalette, muzzle: TankMuzzleSpec): string {
+  const s = muzzle.scale;
+  const bursts = muzzle.barrels
+    .map(
+      (dy) => `
+    <g transform="translate(0 ${fmtNum(dy)})">
+      <path d="M0 ${fmtNum(-3.2 * s)} L${fmtNum(5.5 * s)} ${fmtNum(-2.4 * s)} L${fmtNum(17 * s)} 0 L${fmtNum(5.5 * s)} ${fmtNum(2.4 * s)} L0 ${fmtNum(3.2 * s)} L${fmtNum(2.2 * s)} ${fmtNum(7.5 * s)} L${fmtNum(-3.4 * s)} ${fmtNum(5 * s)} L${fmtNum(-6 * s)} 0 L${fmtNum(-3.4 * s)} ${fmtNum(-5 * s)} L${fmtNum(2.2 * s)} ${fmtNum(-7.5 * s)} Z" fill="${p.glow}" opacity="0.92"/>
+      <path d="M${fmtNum(-1.5 * s)} ${fmtNum(-2 * s)} L${fmtNum(11 * s)} 0 L${fmtNum(-1.5 * s)} ${fmtNum(2 * s)} L${fmtNum(-4 * s)} 0 Z" fill="${p.light}" opacity="0.95"/>
+      <circle cx="${fmtNum(1.5 * s)}" r="${fmtNum(2.4 * s)}" fill="#ffffff"/>
+    </g>`,
+    )
+    .join('');
+  return `<g class="tt-rig__muzzle" data-part="muzzle" opacity="0" pointer-events="none" transform="translate(${fmtNum(muzzle.x)} ${fmtNum(muzzle.y)})">${bursts}</g>`;
+}
+
 // --- Авангард: угловатая башня Abrams, командирский пулемёт, длинный ствол с эжектором, шеврон >> ---
 
-function avanguardSvg(p: TankPalette, u: string): string {
+function avanguardData(p: TankPalette, u: string): RawTankData {
   const top = shadeColor(p.main, 0.2);
   const bottom = shadeColor(p.main, -0.25);
-  return `
-  <ellipse cx="80" cy="90" rx="68" ry="5.4" fill="#12071f" opacity="0.34"/>
-  ${baseDefs(p, u)}
-  <!-- длинный ствол с эжектором и дульным тормозом -->
-  <rect x="98" y="25.6" width="51" height="8.4" rx="2.4" fill="url(#${u}-metal)"/>
-  <rect x="100" y="27" width="43" height="2" rx="1" fill="#ffffff" opacity="0.48"/>
-  <rect x="116" y="23.4" width="13" height="12.8" rx="3.2" fill="url(#${u}-hull)"/>
-  <rect x="117.4" y="24.8" width="10.2" height="1.8" rx="0.9" fill="#ffffff" opacity="0.55"/>
-  <path d="M116 34.2 H129" stroke="${p.deep}" stroke-width="1.2" opacity="0.55"/>
-  <rect x="148" y="23" width="9.4" height="13.6" rx="3" fill="url(#${u}-metal)"/>
-  <rect x="150.6" y="25.8" width="3" height="8" rx="1.2" fill="${p.deep}" opacity="0.7"/>
-  <rect x="153.6" y="27.4" width="2.6" height="4.8" rx="1" fill="${p.deep}" opacity="0.55"/>
-  <!-- командирский пулемёт на башне -->
-  <rect x="65" y="14" width="5" height="8" rx="1.8" fill="url(#${u}-metal)"/>
-  <rect x="62.5" y="13" width="16" height="5.2" rx="2.2" fill="url(#${u}-metal)"/>
-  <rect x="78" y="14.2" width="19" height="2.4" rx="1.2" fill="${p.metalDark}"/>
-  <rect x="94.4" y="13.4" width="3.4" height="4" rx="1" fill="${p.deep}"/>
-  <rect x="60.4" y="14.4" width="4.6" height="6.4" rx="1.4" fill="url(#${u}-hull)"/>
-  <path d="M63 15.6 H66" stroke="${p.highlight}" stroke-width="1" opacity="0.6"/>
+  const turretMain = 'M54 42.6 L57.4 29 L66.6 20.8 L94.6 19.8 L105.6 28 L109.6 42.6 Z';
+  return {
+    defs: baseDefs(p, u),
+    geometry: {
+      pivot: { x: 104, y: 31.5 },
+      shadow: { x: 80, y: 90 },
+      muzzle: { x: 158, y: 29.8 },
+      barrelOverTurret: false,
+    },
+    muzzle: { x: 158, y: 29.8, scale: 0.95, barrels: [0] },
+    layers: {
+      shadow: `
+  <ellipse cx="80" cy="90" rx="68" ry="5.4" fill="#12071f" opacity="0.34"/>`,
+      tracks: `
   <!-- гусеничная рама -->
   ${trackBelt(14, 64, 132, 22, p, u)}
   ${roadWheels([30, 54, 78, 102, 126], 74.9, 7.8, p, u)}
   ${treadMarks(range(26, 126, 11), 65.3, 6.4, 2.1, p.trackDark, 0.62)}
-  ${treadMarks(range(26, 126, 11), 82.2, 6.4, 2.1, p.highlight, 0.22)}
+  ${treadMarks(range(26, 126, 11), 82.2, 6.4, 2.1, p.highlight, 0.22)}`,
+      hull: `
   <!-- бронированный корпус -->
   <path d="M18 69 L18 54 Q18 49.6 23 48.2 L45 44 L99 41.6 L123 44.6 L141 52.4 L150 61.8 Q152.4 65 149 69 Z" fill="url(#${u}-hull)"/>
   <path d="M23 48.4 L45 44.2 L99 41.8 L123 44.8 L134 49.2 L96 48.4 L44 51.8 L21 57 Z" fill="${top}" opacity="0.9"/>
@@ -341,10 +428,30 @@ function avanguardSvg(p: TankPalette, u: string): string {
   <path d="M72 45.4 V64 M96 43.4 V64" stroke="${p.deep}" stroke-width="1.2" opacity="0.35"/>
   <rect x="76" y="51.6" width="15" height="8.4" rx="2" fill="${p.deep}" opacity="0.22"/>
   <path d="M78 53.4 H89" stroke="${p.highlight}" stroke-width="1" opacity="0.55"/>
-  <circle cx="30" cy="52" r="1.1" fill="${p.deep}" opacity="0.5"/>
-  <!-- угловатая башня Abrams -->
+  <circle cx="30" cy="52" r="1.1" fill="${p.deep}" opacity="0.5"/>`,
+      turretBack: `
   <ellipse cx="82" cy="42.6" rx="28" ry="4.6" fill="${p.deep}" opacity="0.4"/>
-  <path d="M54 42.6 L57.4 29 L66.6 20.8 L94.6 19.8 L105.6 28 L109.6 42.6 Z" fill="url(#${u}-turret)"/>
+  ${backSilhouette(turretMain, p)}`,
+      barrel: `
+  <!-- длинный ствол с эжектором и дульным тормозом -->
+  <rect x="98" y="25.6" width="51" height="8.4" rx="2.4" fill="url(#${u}-metal)"/>
+  <rect x="100" y="27" width="43" height="2" rx="1" fill="#ffffff" opacity="0.48"/>
+  <rect x="116" y="23.4" width="13" height="12.8" rx="3.2" fill="url(#${u}-hull)"/>
+  <rect x="117.4" y="24.8" width="10.2" height="1.8" rx="0.9" fill="#ffffff" opacity="0.55"/>
+  <path d="M116 34.2 H129" stroke="${p.deep}" stroke-width="1.2" opacity="0.55"/>
+  <rect x="148" y="23" width="9.4" height="13.6" rx="3" fill="url(#${u}-metal)"/>
+  <rect x="150.6" y="25.8" width="3" height="8" rx="1.2" fill="${p.deep}" opacity="0.7"/>
+  <rect x="153.6" y="27.4" width="2.6" height="4.8" rx="1" fill="${p.deep}" opacity="0.55"/>${MUZZLE_SLOT}`,
+      turretFront: `
+  <!-- командирский пулемёт на башне -->
+  <rect x="65" y="14" width="5" height="8" rx="1.8" fill="url(#${u}-metal)"/>
+  <rect x="62.5" y="13" width="16" height="5.2" rx="2.2" fill="url(#${u}-metal)"/>
+  <rect x="78" y="14.2" width="19" height="2.4" rx="1.2" fill="${p.metalDark}"/>
+  <rect x="94.4" y="13.4" width="3.4" height="4" rx="1" fill="${p.deep}"/>
+  <rect x="60.4" y="14.4" width="4.6" height="6.4" rx="1.4" fill="url(#${u}-hull)"/>
+  <path d="M63 15.6 H66" stroke="${p.highlight}" stroke-width="1" opacity="0.6"/>
+  <!-- угловатая башня Abrams -->
+  <path d="${turretMain}" fill="url(#${u}-turret)"/>
   <path d="M66.8 21.4 L94 20.4 L103.4 27.2 L72 28.8 Z" fill="${top}" opacity="0.95"/>
   <path d="M55 41 L108.8 41 L109.6 43.4 L54 43.4 Z" fill="${bottom}" opacity="0.9"/>
   <path d="M62 25.4 L69.4 21.4" fill="none" stroke="${p.highlight}" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
@@ -359,42 +466,43 @@ function avanguardSvg(p: TankPalette, u: string): string {
   <rect x="93" y="31.6" width="5" height="3.2" rx="1" fill="${p.accent}" opacity="0.8"/>
   <!-- антенна -->
   <path d="M60.4 24.4 L57.4 8.6" fill="none" stroke="${p.metalDark}" stroke-width="1.2" stroke-linecap="round"/>
-  <circle cx="57.3" cy="8.2" r="1.2" fill="${p.accent}"/>`;
+  <circle cx="57.3" cy="8.2" r="1.2" fill="${p.accent}"/>`,
+    },
+  };
 }
 
 // --- Крио: сдвоенная футуристичная пушка, кристаллы льда на башне, бело-голубые блики ---
 
-function cryoSvg(p: TankPalette, u: string): string {
+function cryoData(p: TankPalette, u: string): RawTankData {
   const top = shadeColor(p.main, 0.2);
   const bottom = shadeColor(p.main, -0.25);
-  return `
-  <ellipse cx="82" cy="90" rx="66" ry="5.2" fill="#06182b" opacity="0.34"/>
-  ${baseDefs(p, u)}
+  const turretMain = 'M58 43 L62.6 28 L76 21.6 L98 22.6 L108.4 30.4 L112.6 43 Z';
+  return {
+    defs: `${baseDefs(p, u)}
   <defs>
     <linearGradient id="${u}-glow" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ecfeff"/>
       <stop offset="0.5" stop-color="${p.glow}"/>
       <stop offset="1" stop-color="${p.dark}"/>
     </linearGradient>
-  </defs>
-  <!-- сдвоенная футуристичная пушка -->
-  <rect x="102" y="20.8" width="55" height="6.4" rx="2.4" fill="url(#${u}-metal)"/>
-  <rect x="104" y="21.9" width="44" height="1.5" rx="0.8" fill="#ffffff" opacity="0.55"/>
-  <rect x="111" y="23.4" width="36" height="1.4" rx="0.7" fill="${p.glow}" opacity="0.85"/>
-  <rect x="116" y="20.2" width="4" height="7.6" rx="1.2" fill="url(#${u}-hull)"/>
-  <rect x="151" y="19.2" width="6.4" height="9.2" rx="2.2" fill="url(#${u}-metal)"/>
-  <rect x="154.4" y="22" width="2.4" height="4.4" rx="1" fill="${p.deep}" opacity="0.75"/>
-  <rect x="102" y="30.2" width="55" height="6.4" rx="2.4" fill="url(#${u}-metal)"/>
-  <rect x="104" y="31.3" width="44" height="1.5" rx="0.8" fill="#ffffff" opacity="0.55"/>
-  <rect x="111" y="32.8" width="36" height="1.4" rx="0.7" fill="${p.glow}" opacity="0.85"/>
-  <rect x="116" y="29.6" width="4" height="7.6" rx="1.2" fill="url(#${u}-hull)"/>
-  <rect x="151" y="28.8" width="6.4" height="9.2" rx="2.2" fill="url(#${u}-metal)"/>
-  <rect x="154.4" y="31.6" width="2.4" height="4.4" rx="1" fill="${p.deep}" opacity="0.75"/>
+  </defs>`,
+    geometry: {
+      pivot: { x: 103.5, y: 30.1 },
+      shadow: { x: 82, y: 90 },
+      muzzle: { x: 157.8, y: 28.7 },
+      barrelOverTurret: false,
+    },
+    muzzle: { x: 157.8, y: 28.7, scale: 0.72, barrels: [-4.7, 4.7] },
+    layers: {
+      shadow: `
+  <ellipse cx="82" cy="90" rx="66" ry="5.2" fill="#06182b" opacity="0.34"/>`,
+      tracks: `
   <!-- гусеничная рама -->
   ${trackBelt(16, 65, 128, 21, p, u)}
   ${roadWheels([32, 56, 80, 104, 128], 75.1, 7.6, p, u)}
   ${treadMarks(range(28, 124, 11), 66.2, 6.4, 2, p.trackDark, 0.62)}
-  ${treadMarks(range(28, 124, 11), 82.2, 6.4, 2, p.highlight, 0.22)}
+  ${treadMarks(range(28, 124, 11), 82.2, 6.4, 2, p.highlight, 0.22)}`,
+      hull: `
   <!-- бронированный корпус -->
   <path d="M16 69 L20 54 L34 48 L96 42.4 L124 45.4 L141 52.6 L149 61.4 Q151.6 65 148 69 Z" fill="url(#${u}-hull)"/>
   <path d="M20.4 54.2 L34 48.6 L95.6 43 L123.4 46 L135 51 L96 50 L42 55 L18 61 Z" fill="${top}" opacity="0.9"/>
@@ -422,11 +530,28 @@ function cryoSvg(p: TankPalette, u: string): string {
   <g transform="translate(80 56.6)" fill="none" stroke="${p.highlight}" stroke-width="1.7" stroke-linecap="round" opacity="0.92">
     <path d="M-6 0H6M0 -6V6M-4.2 -4.2L4.2 4.2M4.2 -4.2L-4.2 4.2"/>
     <circle cx="0" cy="0" r="2.1" fill="${p.highlight}" stroke="none"/>
-  </g>
-  <!-- гранёная башня -->
+  </g>`,
+      turretBack: `
   <ellipse cx="84" cy="27" rx="27" ry="10" fill="${p.glow}" opacity="0.16"/>
   <ellipse cx="86" cy="43.4" rx="27" ry="4.5" fill="${p.deep}" opacity="0.4"/>
-  <path d="M58 43 L62.6 28 L76 21.6 L98 22.6 L108.4 30.4 L112.6 43 Z" fill="url(#${u}-turret)"/>
+  ${backSilhouette(turretMain, p)}`,
+      barrel: `
+  <!-- сдвоенная футуристичная пушка -->
+  <rect x="102" y="20.8" width="55" height="6.4" rx="2.4" fill="url(#${u}-metal)"/>
+  <rect x="104" y="21.9" width="44" height="1.5" rx="0.8" fill="#ffffff" opacity="0.55"/>
+  <rect x="111" y="23.4" width="36" height="1.4" rx="0.7" fill="${p.glow}" opacity="0.85"/>
+  <rect x="116" y="20.2" width="4" height="7.6" rx="1.2" fill="url(#${u}-hull)"/>
+  <rect x="151" y="19.2" width="6.4" height="9.2" rx="2.2" fill="url(#${u}-metal)"/>
+  <rect x="154.4" y="22" width="2.4" height="4.4" rx="1" fill="${p.deep}" opacity="0.75"/>
+  <rect x="102" y="30.2" width="55" height="6.4" rx="2.4" fill="url(#${u}-metal)"/>
+  <rect x="104" y="31.3" width="44" height="1.5" rx="0.8" fill="#ffffff" opacity="0.55"/>
+  <rect x="111" y="32.8" width="36" height="1.4" rx="0.7" fill="${p.glow}" opacity="0.85"/>
+  <rect x="116" y="29.6" width="4" height="7.6" rx="1.2" fill="url(#${u}-hull)"/>
+  <rect x="151" y="28.8" width="6.4" height="9.2" rx="2.2" fill="url(#${u}-metal)"/>
+  <rect x="154.4" y="31.6" width="2.4" height="4.4" rx="1" fill="${p.deep}" opacity="0.75"/>${MUZZLE_SLOT}`,
+      turretFront: `
+  <!-- гранёная башня -->
+  <path d="${turretMain}" fill="url(#${u}-turret)"/>
   <path d="M76.4 22.2 L97.4 23.2 L105.6 29.4 L78 29 Z" fill="${top}" opacity="0.95"/>
   <path d="M59 41.6 L112 41.6 L112.6 43.6 L58 43.6 Z" fill="${bottom}" opacity="0.9"/>
   <path d="M65 29.4 L75.4 22.6" fill="none" stroke="${p.highlight}" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
@@ -446,21 +571,23 @@ function cryoSvg(p: TankPalette, u: string): string {
   <path d="M97.4 10 L98.6 17.8 L93.6 23 L91 23 L93.8 17.4 Z" fill="${p.highlight}" opacity="0.6"/>
   <path d="M79.6 5 L78 22.2 M79.6 5 L84 22.2 M61.6 13.4 L68 23 M97.4 10 L93.6 23" fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" opacity="0.8"/>
   <path d="M60 10l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8z" fill="#ffffff" opacity="0.85"/>
-  <path d="M101 6l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8z" fill="#ffffff" opacity="0.8"/>`;
+  <path d="M101 6l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8z" fill="#ffffff" opacity="0.8"/>`,
+    },
+  };
 }
 
 // --- Инферно: огромный красный топливный баллон сзади, широкое сопло огнемёта спереди ---
 
-function infernoSvg(p: TankPalette, u: string): string {
+function infernoData(p: TankPalette, u: string): RawTankData {
   const top = shadeColor(p.main, 0.2);
   const bottom = shadeColor(p.main, -0.25);
   const fuelLight = shadeColor(p.accent, 0.36);
   const fuelMid = p.accent;
   const fuelDark = p.accentDark;
   const fuelDeep = shadeColor(p.accentDark, -0.32);
-  return `
-  <ellipse cx="82" cy="90" rx="68" ry="5.5" fill="#1c0703" opacity="0.36"/>
-  ${baseDefs(p, u)}
+  const turretMain = 'M64 44 L72.4 26.6 L94 20.4 L111 30.4 L118 44 Z';
+  return {
+    defs: `${baseDefs(p, u)}
   <defs>
     <linearGradient id="${u}-flame" x1="0.5" y1="0" x2="0.5" y2="1">
       <stop offset="0" stop-color="#fef08a"/>
@@ -478,22 +605,24 @@ function infernoSvg(p: TankPalette, u: string): string {
       <stop offset="0.76" stop-color="${fuelDark}"/>
       <stop offset="1" stop-color="${fuelDeep}"/>
     </linearGradient>
-  </defs>
-  <!-- широкое сопло огнемёта -->
-  <ellipse cx="149" cy="32" rx="10" ry="13" fill="${p.glow}" opacity="0.18"/>
-  <rect x="98" y="27" width="32" height="9.6" rx="2.4" fill="url(#${u}-metal)"/>
-  <rect x="100" y="28.2" width="24" height="2" rx="1" fill="#ffffff" opacity="0.45"/>
-  <path d="M128 26 L153 19.4 Q157.6 18.2 157.6 22.4 L157.6 43 Q157.6 47.2 153 46 L128 39.4 Z" fill="url(#${u}-metal)"/>
-  <path d="M130 26.6 L152.6 20.8" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
-  <path d="M141 23.2 L156 21.2 L156 44.4 L141 41.6 Z" fill="${p.deep}"/>
-  <path d="M145 25.4 L156 23.6 L156 42 L145 40 Z" fill="url(#${u}-flame)" opacity="0.88"/>
-  <rect x="126" y="24" width="7" height="17.6" rx="2.4" fill="url(#${u}-hull)"/>
-  <rect x="127.4" y="25.4" width="4" height="2" rx="1" fill="#ffffff" opacity="0.5"/>
+  </defs>`,
+    geometry: {
+      pivot: { x: 104, y: 31.8 },
+      shadow: { x: 82, y: 90 },
+      muzzle: { x: 158, y: 32.6 },
+      barrelOverTurret: false,
+    },
+    muzzle: { x: 158, y: 32.6, scale: 1.35, barrels: [0] },
+    layers: {
+      shadow: `
+  <ellipse cx="82" cy="90" rx="68" ry="5.5" fill="#1c0703" opacity="0.36"/>`,
+      tracks: `
   <!-- гусеничная рама -->
   ${trackBelt(16, 64, 132, 22, p, u)}
   ${roadWheels([32, 56, 80, 104, 128], 75, 7.9, p, u)}
   ${treadMarks(range(28, 130, 12), 65.3, 6.6, 2.1, p.trackDark, 0.64)}
-  ${treadMarks(range(28, 130, 12), 82.2, 6.6, 2.1, p.highlight, 0.2)}
+  ${treadMarks(range(28, 130, 12), 82.2, 6.6, 2.1, p.highlight, 0.2)}`,
+      hull: `
   <!-- агрессивный клиновидный корпус -->
   <path d="M16 70 L20 55 L34 48.6 L86 42 L128 46 L147 56.6 L154 63.6 Q156 66.4 151 70 Z" fill="url(#${u}-hull)"/>
   <path d="M20.4 55.2 L34 49.2 L85.6 42.6 L127 46.4 L141 53.4 L96 54 L42 58 L18 63 Z" fill="${top}" opacity="0.92"/>
@@ -528,12 +657,26 @@ function infernoSvg(p: TankPalette, u: string): string {
   <rect x="20.4" y="42.8" width="10" height="3.4" rx="1.2" fill="${p.glow}" opacity="0.9"/>
   <path d="M22.4 43.4 V45.6 M25.4 43.4 V45.6 M28.4 43.4 V45.6" stroke="${p.deep}" stroke-width="1" opacity="0.6"/>
   <path d="M25 38.4 C27 40.6 28.6 42 28.6 44.2 C28.6 46.2 27 47.6 25 47.6 C23 47.6 21.4 46.2 21.4 44.2 C21.4 42.8 22.4 41.6 23.2 40.4 C23.6 41.6 24 42 24.4 42.6 C24.6 41 24.6 39.8 25 38.4 Z" fill="#fff7ed" opacity="0.88"/>
-  <!-- шланг к башне -->
-  <path d="M42 39 C49 33 56 35 61 39" fill="none" stroke="${p.metalDark}" stroke-width="3.4" stroke-linecap="round"/>
-  <path d="M42 39 C49 33 56 35 61 39" fill="none" stroke="${p.metal}" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
-  <!-- агрессивная башня с тепловым ядром -->
+  <!-- шланг к башне (конец уходит под башню и не отрывается при yaw) -->
+  <path d="M42 39 C49 33 56 35 64 39 C69 41.5 74 38 80 36" fill="none" stroke="${p.metalDark}" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M42 39 C49 33 56 35 64 39 C69 41.5 74 38 80 36" fill="none" stroke="${p.metal}" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>`,
+      turretBack: `
   <ellipse cx="90" cy="44.4" rx="27" ry="4.6" fill="${p.deep}" opacity="0.4"/>
-  <path d="M64 44 L72.4 26.6 L94 20.4 L111 30.4 L118 44 Z" fill="url(#${u}-turret)"/>
+  ${backSilhouette(turretMain, p)}`,
+      barrel: `
+  <!-- широкое сопло огнемёта -->
+  <ellipse cx="149" cy="32" rx="10" ry="13" fill="${p.glow}" opacity="0.18"/>
+  <rect x="98" y="27" width="32" height="9.6" rx="2.4" fill="url(#${u}-metal)"/>
+  <rect x="100" y="28.2" width="24" height="2" rx="1" fill="#ffffff" opacity="0.45"/>
+  <path d="M128 26 L153 19.4 Q157.6 18.2 157.6 22.4 L157.6 43 Q157.6 47.2 153 46 L128 39.4 Z" fill="url(#${u}-metal)"/>
+  <path d="M130 26.6 L152.6 20.8" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M141 23.2 L156 21.2 L156 44.4 L141 41.6 Z" fill="${p.deep}"/>
+  <path d="M145 25.4 L156 23.6 L156 42 L145 40 Z" fill="url(#${u}-flame)" opacity="0.88"/>
+  <rect x="126" y="24" width="7" height="17.6" rx="2.4" fill="url(#${u}-hull)"/>
+  <rect x="127.4" y="25.4" width="4" height="2" rx="1" fill="#ffffff" opacity="0.5"/>${MUZZLE_SLOT}`,
+      turretFront: `
+  <!-- агрессивная башня с тепловым ядром -->
+  <path d="${turretMain}" fill="url(#${u}-turret)"/>
   <path d="M73 27 L93.4 21.2 L107.4 28.6 L82 34 Z" fill="${top}" opacity="0.95"/>
   <path d="M65 42.6 L117.6 42.6 L118.4 44.6 L64 44.6 Z" fill="${bottom}" opacity="0.9"/>
   <path d="M69 36 L78.6 27.4" fill="none" stroke="${p.highlight}" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
@@ -541,41 +684,45 @@ function infernoSvg(p: TankPalette, u: string): string {
   <path d="M71 38 H80 M71 40.6 H78" stroke="${p.deep}" stroke-width="1.4" stroke-linecap="round" opacity="0.5"/>
   <circle cx="93" cy="33.4" r="6.6" fill="url(#${u}-core)" stroke="${p.deep}" stroke-width="1.2" stroke-opacity="0.55"/>
   <circle cx="91.2" cy="31.4" r="2" fill="#fff7cc" opacity="0.9"/>
-  <path d="M103 25.6l1.4 2.8 2.8 1.4-2.8 1.4-1.4 2.8-1.4-2.8-2.8-1.4 2.8-1.4z" fill="${p.glow}" opacity="0.8"/>`;
+  <path d="M103 25.6l1.4 2.8 2.8 1.4-2.8 1.4-1.4 2.8-1.4-2.8-2.8-1.4 2.8-1.4z" fill="${p.glow}" opacity="0.8"/>`,
+    },
+  };
 }
 
 // --- Титан: массивная тяжёлая башня, короткий толстый мортирный ствол, заклёпки и бронещитки ---
 
-function titanSvg(p: TankPalette, u: string): string {
+function titanData(p: TankPalette, u: string): RawTankData {
   const top = shadeColor(p.main, 0.2);
   const bottom = shadeColor(p.main, -0.25);
   const bronzeLight = shadeColor(p.accent, 0.28);
   const bronzeDark = shadeColor(p.accentDark, -0.18);
-  return `
-  <ellipse cx="80" cy="90" rx="72" ry="5.6" fill="#141a06" opacity="0.36"/>
-  ${baseDefs(p, u)}
+  const turretMain = 'M40 43.4 L44 24 L56 15 L102 14 L118 22.4 L125 34 L124 43.4 Z';
+  return {
+    defs: `${baseDefs(p, u)}
   <defs>
     <linearGradient id="${u}-bronze" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="${bronzeLight}"/>
       <stop offset="0.45" stop-color="${p.accent}"/>
       <stop offset="1" stop-color="${bronzeDark}"/>
     </linearGradient>
-  </defs>
-  <!-- короткий толстый мортирный ствол -->
-  <rect x="114" y="19.6" width="35" height="16.8" rx="3.2" fill="url(#${u}-metal)"/>
-  <rect x="117" y="21.2" width="27" height="2.6" rx="1.3" fill="#ffffff" opacity="0.45"/>
-  <rect x="127" y="18.4" width="5.6" height="19.2" rx="1.6" fill="url(#${u}-bronze)"/>
-  <rect x="143" y="18.4" width="5.6" height="19.2" rx="1.6" fill="url(#${u}-bronze)"/>
-  <rect x="147" y="15.8" width="10.4" height="24.4" rx="4.2" fill="url(#${u}-metal)"/>
-  <ellipse cx="155.4" cy="28" rx="3.4" ry="9.6" fill="${p.deep}"/>
-  <rect x="149" y="17.6" width="6" height="2.4" rx="1.2" fill="#ffffff" opacity="0.45"/>
-  ${rivet(149.4, 21, p, 1)}
-  ${rivet(149.4, 35, p, 1)}
+  </defs>`,
+    geometry: {
+      pivot: { x: 114, y: 28 },
+      shadow: { x: 80, y: 90 },
+      muzzle: { x: 157.4, y: 28 },
+      barrelOverTurret: false,
+    },
+    muzzle: { x: 157.4, y: 28, scale: 1.2, barrels: [0] },
+    layers: {
+      shadow: `
+  <ellipse cx="80" cy="90" rx="72" ry="5.6" fill="#141a06" opacity="0.36"/>`,
+      tracks: `
   <!-- гусеничная рама -->
   ${trackBelt(10, 62, 140, 25, p, u)}
   ${roadWheels([28, 54, 80, 106, 132], 74.5, 9.2, p, u)}
   ${treadMarks(range(22, 134, 14), 63.4, 8, 2.4, p.trackDark, 0.62)}
-  ${treadMarks(range(22, 134, 14), 83.4, 8, 2.4, p.highlight, 0.2)}
+  ${treadMarks(range(22, 134, 14), 83.4, 8, 2.4, p.highlight, 0.2)}`,
+      hull: `
   <!-- тяжёлый корпус -->
   <path d="M12 71 L14 53 Q15.4 41.6 26.6 37.4 L44 33 L104 32 L128 36.4 L145.4 46.4 L153 59 Q156 65 151 71 Z" fill="url(#${u}-hull)"/>
   <path d="M15 52.6 Q16.6 42.6 27.4 38.6 L44 34.2 L103.6 33.2 L127 37.4 L138 43.4 L102 42.4 L44 44.4 L18 55 Z" fill="${top}" opacity="0.9"/>
@@ -610,10 +757,24 @@ function titanSvg(p: TankPalette, u: string): string {
   <!-- декор корпуса: броневая полоса и заклёпки -->
   <path d="M26 52.4 H128" fill="none" stroke="url(#${u}-bronze)" stroke-width="3.4" stroke-linecap="round" opacity="0.88"/>
   ${rivetRow([32, 48, 64, 80, 96, 112, 124], 48.4, p, 1.2)}
-  <path d="M50 55.4 V62 M82 55.4 V62 M114 55.4 V62" stroke="${p.deep}" stroke-width="1.2" opacity="0.35"/>
-  <!-- массивная тяжёлая башня -->
+  <path d="M50 55.4 V62 M82 55.4 V62 M114 55.4 V62" stroke="${p.deep}" stroke-width="1.2" opacity="0.35"/>`,
+      turretBack: `
   <ellipse cx="84" cy="43.4" rx="32" ry="4.8" fill="${p.deep}" opacity="0.42"/>
-  <path d="M40 43.4 L44 24 L56 15 L102 14 L118 22.4 L125 34 L124 43.4 Z" fill="url(#${u}-turret)"/>
+  ${backSilhouette(turretMain, p)}`,
+      barrel: `
+  <!-- короткий толстый мортирный ствол -->
+  <rect x="114" y="19.6" width="35" height="16.8" rx="3.2" fill="url(#${u}-metal)"/>
+  <rect x="117" y="21.2" width="27" height="2.6" rx="1.3" fill="#ffffff" opacity="0.45"/>
+  <rect x="127" y="18.4" width="5.6" height="19.2" rx="1.6" fill="url(#${u}-bronze)"/>
+  <rect x="143" y="18.4" width="5.6" height="19.2" rx="1.6" fill="url(#${u}-bronze)"/>
+  <rect x="147" y="15.8" width="10.4" height="24.4" rx="4.2" fill="url(#${u}-metal)"/>
+  <ellipse cx="155.4" cy="28" rx="3.4" ry="9.6" fill="${p.deep}"/>
+  <rect x="149" y="17.6" width="6" height="2.4" rx="1.2" fill="#ffffff" opacity="0.45"/>
+  ${rivet(149.4, 21, p, 1)}
+  ${rivet(149.4, 35, p, 1)}${MUZZLE_SLOT}`,
+      turretFront: `
+  <!-- массивная тяжёлая башня -->
+  <path d="${turretMain}" fill="url(#${u}-turret)"/>
   <path d="M56.4 15.8 L101.4 15 L114.6 22 L72 24 Z" fill="${top}" opacity="0.95"/>
   <path d="M41 41.8 L124 41.8 L124 43.8 L40 43.8 Z" fill="${bottom}" opacity="0.9"/>
   <path d="M50 30 L58 18.4" fill="none" stroke="${p.highlight}" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
@@ -633,12 +794,14 @@ function titanSvg(p: TankPalette, u: string): string {
   ${rivet(111.5, 21.5, p, 1.1)}
   ${rivet(111.5, 34.5, p, 1.1)}
   ${rivet(117, 21.5, p, 1.1)}
-  ${rivet(117, 34.5, p, 1.1)}`;
+  ${rivet(117, 34.5, p, 1.1)}`,
+    },
+  };
 }
 
 // --- Гроза: крупная квадратная пусковая установка РСЗО на 6 ракет вместо ствола ---
 
-function grozaSvg(p: TankPalette, u: string): string {
+function grozaData(p: TankPalette, u: string): RawTankData {
   const top = shadeColor(p.main, 0.2);
   const bottom = shadeColor(p.main, -0.25);
   const launcherTop = shadeColor(p.metalLight, 0.08);
@@ -655,9 +818,9 @@ function grozaSvg(p: TankPalette, u: string): string {
       ),
     )
     .join('');
-  return `
-  <ellipse cx="82" cy="90" rx="68" ry="5.3" fill="#100620" opacity="0.35"/>
-  ${baseDefs(p, u)}
+  const turretMain = 'M56 45 L62 33.6 L94 31.4 L114 36 L121 45 Z';
+  return {
+    defs: `${baseDefs(p, u)}
   <defs>
     <linearGradient id="${u}-launcher" x1="0.15" y1="0" x2="0.8" y2="1">
       <stop offset="0" stop-color="${launcherTop}"/>
@@ -670,12 +833,24 @@ function grozaSvg(p: TankPalette, u: string): string {
       <stop offset="0.5" stop-color="#fb923c"/>
       <stop offset="1" stop-color="#dc2626"/>
     </linearGradient>
-  </defs>
+  </defs>`,
+    geometry: {
+      pivot: { x: 105, y: 33 },
+      shadow: { x: 82, y: 90 },
+      muzzle: { x: 146, y: 29 },
+      barrelOverTurret: true,
+    },
+    muzzle: { x: 146, y: 29, scale: 0.95, barrels: [-7.5, 7.5] },
+    layers: {
+      shadow: `
+  <ellipse cx="82" cy="90" rx="68" ry="5.3" fill="#100620" opacity="0.35"/>`,
+      tracks: `
   <!-- гусеничная рама -->
   ${trackBelt(16, 65, 128, 21, p, u)}
   ${roadWheels([32, 56, 80, 104, 128], 75.1, 7.6, p, u)}
   ${treadMarks(range(28, 124, 11), 66.2, 6.4, 2, p.trackDark, 0.62)}
-  ${treadMarks(range(28, 124, 11), 82.2, 6.4, 2, p.main, 0.3)}
+  ${treadMarks(range(28, 124, 11), 82.2, 6.4, 2, p.main, 0.3)}`,
+      hull: `
   <!-- бронированный корпус -->
   <path d="M14 70 L18 55 L32 48.4 L84 44 L126 44 L146 51.6 L154 61.6 Q155.4 66 150 70 Z" fill="url(#${u}-hull)"/>
   <path d="M18.4 55.2 L32 49 L83.6 44.6 L125 44.6 L140 50 L96 53 L40 57.6 L16 62.4 Z" fill="${top}" opacity="0.92"/>
@@ -698,10 +873,13 @@ function grozaSvg(p: TankPalette, u: string): string {
   <path d="M54 63 L82 50.6 L87 50.8 L59 63.4 Z" fill="${p.accentDark}" opacity="0.9"/>
   <path d="M38 56l7-3M46 58l7-3" fill="none" stroke="${p.deep}" stroke-width="1.6" stroke-linecap="round" opacity="0.4"/>
   <path d="M98 52.4 L99.6 55.8 L103.4 56.2 L100.6 58.8 L101.4 62.6 L98 60.8 L94.6 62.6 L95.4 58.8 L92.6 56.2 L96.4 55.8 Z" fill="${p.highlight}" opacity="0.9" stroke="${p.deep}" stroke-width="0.6" stroke-opacity="0.35"/>
-  <path d="M112 58.6l12-2.6" fill="none" stroke="${p.accent}" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
-  <!-- низкая башня-основание под пусковую установку -->
+  <path d="M112 58.6l12-2.6" fill="none" stroke="${p.accent}" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>`,
+      turretBack: `
   <ellipse cx="88" cy="45" rx="27" ry="4.6" fill="${p.deep}" opacity="0.4"/>
-  <path d="M56 45 L62 33.6 L94 31.4 L114 36 L121 45 Z" fill="url(#${u}-turret)"/>
+  ${backSilhouette(turretMain, p)}`,
+      turretFront: `
+  <!-- низкая башня-основание под пусковую установку -->
+  <path d="${turretMain}" fill="url(#${u}-turret)"/>
   <path d="M63 34.2 L93.6 32.2 L109.6 36 L76 39 Z" fill="${top}" opacity="0.95"/>
   <path d="M57 43.4 L120.4 43.4 L121 45.6 L56 45.6 Z" fill="${bottom}" opacity="0.9"/>
   <path d="M66 39 L71.6 33.4" fill="none" stroke="${p.highlight}" stroke-width="2" stroke-linecap="round" opacity="0.82"/>
@@ -710,7 +888,8 @@ function grozaSvg(p: TankPalette, u: string): string {
   <!-- поворотный кронштейн установки -->
   <rect x="96" y="25" width="18" height="15" rx="3" fill="url(#${u}-metal)"/>
   <rect x="98" y="26.6" width="13" height="2" rx="1" fill="#ffffff" opacity="0.45"/>
-  <circle cx="105" cy="34" r="2.4" fill="${p.deep}" opacity="0.7"/>
+  <circle cx="105" cy="34" r="2.4" fill="${p.deep}" opacity="0.7"/>`,
+      barrel: `
   <!-- крупная квадратная пусковая установка РСЗО на 6 ракет -->
   <g transform="rotate(-7 108 29)">
     <rect x="74" y="7" width="72" height="44" rx="6" fill="url(#${u}-launcher)" stroke="${p.metalDark}" stroke-width="1.4"/>
@@ -724,17 +903,19 @@ function grozaSvg(p: TankPalette, u: string): string {
     <circle cx="78.6" cy="11.4" r="1.4" fill="${p.deep}" opacity="0.6"/>
     <circle cx="141.4" cy="11.4" r="1.4" fill="${p.deep}" opacity="0.6"/>
     <circle cx="78.6" cy="47" r="1.4" fill="${p.deep}" opacity="0.6"/>
-    <circle cx="141.4" cy="47" r="1.4" fill="${p.deep}" opacity="0.6"/>
+    <circle cx="141.4" cy="47" r="1.4" fill="${p.deep}" opacity="0.6"/>${MUZZLE_SLOT}
   </g>
-  <path d="M151 12l1 2 2 1-2 1-1 2-1-2-2-1 2-1z" fill="#fef08a" opacity="0.85"/>`;
+  <path d="M151 12l1 2 2 1-2 1-1 2-1-2-2-1 2-1z" fill="#fef08a" opacity="0.85"/>`,
+    },
+  };
 }
 
-const TANK_DRAWERS: Readonly<Record<TankId, (palette: TankPalette, uid: string) => string>> = {
-  avanguard: avanguardSvg,
-  cryo: cryoSvg,
-  inferno: infernoSvg,
-  titan: titanSvg,
-  groza: grozaSvg,
+const TANK_DATA_DRAWERS: Readonly<Record<TankId, (palette: TankPalette, uid: string) => RawTankData>> = {
+  avanguard: avanguardData,
+  cryo: cryoData,
+  inferno: infernoData,
+  titan: titanData,
+  groza: grozaData,
 };
 
 function sparklesSvg(): string {
@@ -745,6 +926,34 @@ function sparklesSvg(): string {
     <circle cx="132" cy="17" r="1.4"/>
     <circle cx="27" cy="27" r="1.2"/>
   </g>`;
+}
+
+/**
+ * Собирает разбитые по слоям SVG-фрагменты танка с уникальными id градиентов.
+ * Используется 2.5D-ригом Ангара; tankSvg() склеивает те же слои в обратном порядке
+ * так, чтобы статичная картинка осталась прежней.
+ */
+export function buildTankLayers(
+  tankId: string,
+  golden: boolean,
+  uid: string,
+  opts: BuildTankLayersOptions = {},
+): TankLayerSet {
+  const resolvedId = resolveTankId(tankId);
+  const palette = golden ? GOLDEN_PALETTE : TANK_PALETTES[resolvedId];
+  const raw = TANK_DATA_DRAWERS[resolvedId](palette, uid);
+  const barrel = raw.layers.barrel.replace(
+    MUZZLE_SLOT,
+    opts.muzzleFlash === true ? muzzleFlashMarkup(palette, raw.muzzle) : '',
+  );
+  return {
+    tankId: resolvedId,
+    golden,
+    defs: raw.defs,
+    layers: { ...raw.layers, barrel },
+    geometry: raw.geometry,
+    sparkles: golden ? sparklesSvg() : '',
+  };
 }
 
 function resolveWidth(opts: TankSvgOptions): number {
@@ -774,31 +983,36 @@ function formatSize(value: number): string {
  * golden=true перекрашивает танк в золотой скин, сохраняя силуэт.
  */
 export function tankSvg(tankId: string, opts: TankSvgOptions = {}): SVGElement {
-  const known = isTankId(tankId);
-  const resolvedId: TankId = known ? tankId : 'avanguard';
+  const known = (TANK_IDS as readonly string[]).includes(tankId);
   const golden = opts.golden === true;
-  const palette = golden ? GOLDEN_PALETTE : TANK_PALETTES[resolvedId];
   const uid = nextTankUid();
+  const set = buildTankLayers(tankId, golden, uid);
   const width = resolveWidth(opts);
   const height = resolveHeight(opts, width);
+
+  // Порядок слоёв как в исходной отрисовке: ствол под башней, у РСЗО — поверх неё.
+  const order: readonly TankLayerKey[] = set.geometry.barrelOverTurret
+    ? ['shadow', 'tracks', 'hull', 'turretBack', 'turretFront', 'barrel']
+    : ['shadow', 'tracks', 'hull', 'turretBack', 'barrel', 'turretFront'];
+  const body = order.map((key) => set.layers[key]).join('');
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', `0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`);
   svg.setAttribute('width', formatSize(width));
   svg.setAttribute('height', formatSize(height));
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `${TANK_NAMES[resolvedId]}${golden ? ' (золотой скин)' : ''}`);
+  svg.setAttribute('aria-label', `${TANK_NAMES[set.tankId]}${golden ? ' (золотой скин)' : ''}`);
   const classes = [
     'tt-tank-svg',
-    `tt-tank-svg--${resolvedId}`,
+    `tt-tank-svg--${set.tankId}`,
     known ? '' : 'tt-tank-svg--fallback',
     opts.className ?? '',
   ].filter(Boolean);
   svg.setAttribute('class', classes.join(' '));
-  svg.setAttribute('data-tank', resolvedId);
+  svg.setAttribute('data-tank', set.tankId);
   if (golden) {
     svg.setAttribute('data-golden', 'true');
   }
-  svg.innerHTML = `${TANK_DRAWERS[resolvedId](palette, uid)}${golden ? sparklesSvg() : ''}`;
+  svg.innerHTML = `${set.defs}${body}${set.sparkles}`;
   return svg;
 }
