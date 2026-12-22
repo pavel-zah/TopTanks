@@ -1,7 +1,26 @@
+/* Rubik (variable, 700–800), локальные woff2-сабсеты: кириллица + латиница */
+@font-face {
+  font-family: "Rubik";
+  font-style: normal;
+  font-weight: 700 800;
+  font-display: swap;
+  src: url('./assets/fonts/rubik-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "Rubik";
+  font-style: normal;
+  font-weight: 700 800;
+  font-display: swap;
+  src: url('./assets/fonts/rubik-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #fff4dc;
-  background: #12303a;
+  font-family: "Rubik", "Segoe UI", system-ui, sans-serif;
+  color: #fff7e6;
+  background: #0b2c3d;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -20,13 +39,23 @@ body,
 
 body {
   overflow: hidden;
-  background: #12303a;
+  background: #0b2c3d;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #app {
   display: grid;
   place-items: center;
-  padding: 8px;
+  /* Базовый отступ 8px + вырезы экрана (viewport-fit=cover в index.html). */
+  padding:
+    calc(8px + env(safe-area-inset-top, 0px))
+    calc(8px + env(safe-area-inset-right, 0px))
+    calc(8px + env(safe-area-inset-bottom, 0px))
+    calc(8px + env(safe-area-inset-left, 0px));
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #game {
@@ -37,8 +66,96 @@ body {
   border-radius: 10px;
   overflow: hidden;
   box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
+  touch-action: none;
 }
 
 canvas {
   display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Оверлей поворота экрана: скрыт по умолчанию, показывается только в портрете на узких экранах. */
+#rotate-overlay {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 639px) {
+  #rotate-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding:
+      calc(24px + env(safe-area-inset-top, 0px))
+      calc(24px + env(safe-area-inset-right, 0px))
+      calc(24px + env(safe-area-inset-bottom, 0px))
+      calc(24px + env(safe-area-inset-left, 0px));
+    background:
+      radial-gradient(circle at 50% 35%, rgb(40 112 110 / 55%), transparent 70%),
+      #0b2c3d;
+    color: #fff7e6;
+    font-family: "Rubik", "Segoe UI", system-ui, sans-serif;
+    text-align: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.rotate-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  max-width: 300px;
+  padding: 28px 24px;
+  border-radius: 20px;
+  border: 1px solid rgb(255 247 230 / 12%);
+  background: rgb(34 26 58 / 88%);
+  box-shadow:
+    0 18px 40px rgb(0 0 0 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
+.rotate-icon {
+  width: 64px;
+  height: 64px;
+  color: #fff7e6;
+  animation: rotate-hint 2.6s ease-in-out infinite;
+}
+
+.rotate-card p {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #fff7e6;
+}
+
+@keyframes rotate-hint {
+  0%,
+  15% {
+    transform: rotate(0deg);
+  }
+
+  50%,
+  65% {
+    transform: rotate(-90deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rotate-icon {
+    animation: none;
+    transform: rotate(-90deg);
+  }
 }

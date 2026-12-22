@@ -1,19 +1,115 @@
-// Отрисовка 2D-рельефа TopTanks в CanvasTexture.
-// Phaser используется только здесь: маска рельефа остаётся чистой логикой в core/terrainMask.ts.
+// Отрисовка 2D-рельефа TopTanks в CanvasTexture (Tank Stars style):
+// сглаженный контур холмов, крупные пласты грунта, каменный пояс и обгорелые кратеры.
+// Физическая маска в core/terrainMask.ts не меняется: рендер только читает её.
 
-import Phaser from 'phaser';
-import { COLORS, TERRAIN_RENDER } from '../constants';
+import type Phaser from 'phaser';
+import { TERRAIN_RENDER } from '../constants';
 import { TERRAIN_CELL } from '../core/terrainMask';
 import type { DirtyCells, TerrainCell, TerrainMask } from '../core/terrainMask';
+import { DEPTH, THEME } from '../../ui/theme';
 
-/** Переводит цвет 0xRRGGBB в CSS-строку для 2D-контекста canvas. */
-function toCssColor(color: number): string {
-  return `#${color.toString(16).padStart(6, '0')}`;
+/** Визуальный кратер, накладываемый поверх перерисованной области рельефа. */
+export interface CraterVisual {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/** Все визуальные параметры рельефа (цвета берутся из THEME). */
+const TERRAIN_ART = {
+  // Паттерн грунта: крупные скруглённые пласты без попиксельного шума.
+  groundSeed: 0x51a7c0de,
+  groundPatchCount: 112,
+  groundPatchMinWidth: 40,
+  groundPatchMaxWidth: 140,
+  groundPatchMinHeight: 16,
+  groundPatchMaxHeight: 32,
+  groundPatchMinRadius: 10,
+  groundPatchMaxRadius: 16,
+  groundPatchMinAlpha: 0.88,
+  groundPatchMaxAlpha: 1,
+  groundDarkChance: 0.52,
+  groundSoftSpotCount: 36,
+  groundSoftSpotMinRadius: 2.5,
+  groundSoftSpotMaxRadius: 7,
+  groundSoftSpotMinAlpha: 0.1,
+  groundSoftSpotMaxAlpha: 0.2,
+  // Паттерн камня: угловатые грани, трещины и прожилки.
+  rockSeed: 0x2f6b1a93,
+  rockTileHeight: 64,
+  rockFacetCount: 46,
+  rockFacetMinWidth: 26,
+  rockFacetMaxWidth: 86,
+  rockFacetMinHeight: 10,
+  rockFacetMaxHeight: 24,
+  rockFacetMinAlpha: 0.72,
+  rockFacetMaxAlpha: 1,
+  rockFacetLightChance: 0.56,
+  rockCrackCount: 26,
+  rockCrackMinLength: 10,
+  rockCrackMaxLength: 30,
+  rockCrackMinWidth: 1,
+  rockCrackMaxWidth: 2.2,
+  rockCrackLightChance: 0.3,
+  // Сглаживание массива высот: два прохода скользящего среднего.
+  smoothPasses: 2,
+  // Верхняя кромка грунта: толстая кисть + тонкий блик, обрезанные по области грунта.
+  surfaceBrushWidth: 11,
+  surfaceBrushTopOverlap: 1,
+  surfaceHighlightWidth: 2,
+  groundBottomOverlap: 2,
+  // Dirty-регион: запас на перерисовку кромки и обгорелую зону кратера.
+  dirtyCellMargin: 1,
+  dirtyPixelMargin: 12,
+  // Кратер: обгорелая кромка и неровный вырез.
+  craterScorchExtra: 7,
+  craterEdgeBumps: 3,
+  craterBumpOffsetRatio: 0.94,
+  craterBumpRadiusRatio: 0.14,
+  craterBumpMaxRadius: 6,
+  craterRegionExtra: 2,
+} as const;
+
+// Веса скользящего среднего по колонкам (радиус 2 -> окно 5 колонок = 20 px).
+const SMOOTH_WEIGHTS = [1, 2, 3, 2, 1] as const;
+const SMOOTH_RADIUS = (SMOOTH_WEIGHTS.length - 1) / 2;
+const TAU = Math.PI * 2;
+
+const TERRAIN_COLORS = {
+  groundBase: THEME.colors.terrain.base,
+  patchDark: THEME.colors.terrain.patchDark,
+  patchLight: THEME.colors.terrain.patchLight,
+  surface: THEME.colors.terrain.surface,
+  highlight: THEME.colors.terrain.highlight,
+  rock: THEME.colors.terrain.rock,
+  rockLight: THEME.colors.terrain.rockLight,
+  rockDark: THEME.colors.terrain.rockDark,
+  scorchedOpaque: rgba(THEME.colors.terrain.scorched, 1),
+  scorchedClear: rgba(THEME.colors.terrain.scorched, 0),
+} as const;
+
+interface TerrainRun {
+  start: number;
+  end: number;
+}
+
+/** Сглаженный профиль грунта по колонкам и непрерывные участки, где грунт есть. */
+interface TerrainSurface {
+  heights: Float32Array;
+  runs: TerrainRun[];
+}
+
+interface PixelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /**
- * Рисует рельеф один раз в CanvasTexture размером с карту (960×640).
- * После взрыва перерисовывает только dirty-прямоугольник ячеек, а не всю карту.
+ * Рисует рельеф в CanvasTexture размером с карту (960×640).
+ * При взрыве перерисовывает только расширенный dirty-регион и накладывает кратер
+ * через source-atop / destination-out, не трогая остальную текстуру.
  */
 export class TerrainRenderer {
   private readonly scene: Phaser.Scene;
@@ -21,17 +117,8 @@ export class TerrainRenderer {
   private readonly texture: Phaser.Textures.CanvasTexture;
   private readonly context: CanvasRenderingContext2D;
   private readonly image: Phaser.GameObjects.Image;
-
-  private readonly groundBase = toCssColor(COLORS.terrain);
-  private readonly groundLight = toCssColor(COLORS.terrainLight);
-  private readonly groundDark = toCssColor(COLORS.terrainDark);
-  private readonly groundEdge = toCssColor(COLORS.terrainEdge);
-  private readonly rockBase = toCssColor(COLORS.rock);
-  private readonly rockLight = toCssColor(COLORS.rockLight);
-  private readonly rockDark = toCssColor(COLORS.rockDark);
-  private readonly acidBase = toCssColor(COLORS.acid);
-  private readonly acidDeep = toCssColor(COLORS.acidDark);
-  private readonly acidLine = toCssColor(COLORS.acidLine);
+  private readonly groundPattern: CanvasPattern | null;
+  private readonly rockPattern: CanvasPattern | null;
 
   constructor(scene: Phaser.Scene, mask: TerrainMask) {
     this.scene = scene;
@@ -48,30 +135,40 @@ export class TerrainRenderer {
     this.texture = texture;
     this.context = texture.getContext();
 
+    // Паттерны генерируются один раз при создании и привязаны к координатам канваса,
+    // поэтому частичные перерисовки не дают швов.
+    this.groundPattern = this.context.createPattern(this.createGroundPattern(), 'repeat');
+    this.rockPattern = this.context.createPattern(this.createRockPattern(), 'repeat');
+
     this.image = scene.add
       .image(0, 0, key)
       .setOrigin(0, 0)
-      .setDepth(TERRAIN_RENDER.depth);
+      .setDepth(DEPTH.TERRAIN);
 
-    this.drawRegion(0, 0, mask.columns - 1, mask.rows - 1);
+    const visibleBottom = Math.min(mask.height, Math.max(0, mask.acidTopY));
+    if (visibleBottom > 0) {
+      this.drawRegion({ x: 0, y: 0, width: mask.width, height: visibleBottom });
+    }
     this.texture.refresh();
   }
 
-  /** Перерисовывает только область изменённых ячеек (плюс 1 ячейка на кромку). */
-  redraw(dirty: DirtyCells | null): void {
-    if (!dirty) return;
+  /**
+   * Перерисовывает расширенную область изменённых ячеек и (если передан) кратер.
+   * Кислоту рендер не рисует — за неё отвечает AcidRenderer.
+   */
+  redraw(dirty: DirtyCells | null, crater?: CraterVisual): void {
+    if (!dirty && !crater) return;
+    const region = this.computeDirtyRect(dirty, crater);
+    if (!region) return;
 
-    // Соседние ячейки нужны, чтобы правильно обновить кромку поверхности.
-    const minCol = Math.max(0, dirty.minCol - 1);
-    const minRow = Math.max(0, dirty.minRow - 1);
-    const maxCol = Math.min(this.mask.columns - 1, dirty.maxCol + 1);
-    const maxRow = Math.min(this.mask.rows - 1, dirty.maxRow + 1);
-
-    this.drawRegion(minCol, minRow, maxCol, maxRow);
+    this.drawRegion(region);
+    if (crater) {
+      this.applyCrater(crater, region);
+    }
     this.texture.refresh();
   }
 
-  /** Освобождает текстуру при рестарте/остановке сцены. */
+  /** Освобождает объект и текстуру при рестарте/остановке сцены. */
   destroy(): void {
     this.image.destroy();
     if (this.scene.textures.exists(TERRAIN_RENDER.textureKey)) {
@@ -79,103 +176,570 @@ export class TerrainRenderer {
     }
   }
 
-  private drawRegion(
-    minCol: number,
-    minRow: number,
-    maxCol: number,
-    maxRow: number,
+  /** Границы dirty-региона в пикселях: запас в ячейках, 12 px и область кратера. */
+  private computeDirtyRect(
+    dirty: DirtyCells | null,
+    crater?: CraterVisual,
+  ): PixelRect | null {
+    const mask = this.mask;
+    const cellSize = mask.cellSize;
+    const maxBottom = Math.min(mask.height, Math.max(0, mask.acidTopY));
+    if (maxBottom <= 0) return null;
+
+    let left = mask.width;
+    let top = maxBottom;
+    let right = 0;
+    let bottom = 0;
+
+    if (dirty) {
+      const minCol = clamp(dirty.minCol - TERRAIN_ART.dirtyCellMargin, 0, mask.columns - 1);
+      const maxCol = clamp(dirty.maxCol + TERRAIN_ART.dirtyCellMargin, 0, mask.columns - 1);
+      const minRow = clamp(dirty.minRow - TERRAIN_ART.dirtyCellMargin, 0, mask.rows - 1);
+      const maxRow = clamp(dirty.maxRow + TERRAIN_ART.dirtyCellMargin, 0, mask.rows - 1);
+      left = Math.min(left, minCol * cellSize - TERRAIN_ART.dirtyPixelMargin);
+      top = Math.min(top, minRow * cellSize - TERRAIN_ART.dirtyPixelMargin);
+      right = Math.max(right, (maxCol + 1) * cellSize + TERRAIN_ART.dirtyPixelMargin);
+      bottom = Math.max(bottom, (maxRow + 1) * cellSize + TERRAIN_ART.dirtyPixelMargin);
+    }
+
+    if (crater) {
+      const reach =
+        Math.max(0, crater.radius) +
+        TERRAIN_ART.craterScorchExtra +
+        TERRAIN_ART.craterRegionExtra;
+      left = Math.min(left, crater.x - reach);
+      top = Math.min(top, crater.y - reach);
+      right = Math.max(right, crater.x + reach);
+      bottom = Math.max(bottom, crater.y + reach);
+    }
+
+    const x0 = clamp(Math.floor(left), 0, mask.width);
+    const y0 = clamp(Math.floor(top), 0, maxBottom);
+    const x1 = clamp(Math.ceil(right), 0, mask.width);
+    const y1 = clamp(Math.ceil(bottom), 0, maxBottom);
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
+
+  /** Очищает регион и рисует в нём рельеф, ограниченный clip-прямоугольником. */
+  private drawRegion(region: PixelRect): void {
+    const ctx = this.context;
+    ctx.clearRect(region.x, region.y, region.width, region.height);
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(region.x, region.y, region.width, region.height);
+      ctx.clip();
+      this.drawTerrain(region);
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  /** Грунт по сглаженному контуру, объёмная кромка и каменный пояс. */
+  private drawTerrain(region: PixelRect): void {
+    const ctx = this.context;
+    const mask = this.mask;
+    const cellSize = mask.cellSize;
+    const surface = this.computeSurface();
+
+    const colPad = SMOOTH_RADIUS + 2;
+    const firstCol = clamp(Math.floor(region.x / cellSize) - colPad, 0, mask.columns - 1);
+    const lastCol = clamp(
+      Math.ceil((region.x + region.width) / cellSize) + colPad,
+      0,
+      mask.columns - 1,
+    );
+
+    // Заливка грунта паттерном: область между сглаженным верхом и rockTopY.
+    ctx.fillStyle = this.groundPattern ?? TERRAIN_COLORS.groundBase;
+    for (let i = 0; i < surface.runs.length; i += 1) {
+      const run = surface.runs[i];
+      if (run.end < firstCol || run.start > lastCol) continue;
+      this.traceGroundPath(ctx, surface.heights, run.start, run.end);
+      ctx.fill();
+    }
+
+    // Кромка: толстая кисть со сдвигом внутрь грунта + тонкий блик по верху.
+    // Clip по контуру грунта не даёт кисти вылезти в небо.
+    const brushOffset =
+      TERRAIN_ART.surfaceBrushWidth / 2 - TERRAIN_ART.surfaceBrushTopOverlap;
+    const highlightOffset = TERRAIN_ART.surfaceHighlightWidth / 2;
+    for (let i = 0; i < surface.runs.length; i += 1) {
+      const run = surface.runs[i];
+      if (run.end < firstCol || run.start > lastCol) continue;
+      ctx.save();
+      try {
+        this.traceGroundPath(ctx, surface.heights, run.start, run.end);
+        ctx.clip();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        ctx.strokeStyle = TERRAIN_COLORS.surface;
+        ctx.lineWidth = TERRAIN_ART.surfaceBrushWidth;
+        ctx.beginPath();
+        this.traceTopCurve(ctx, surface.heights, run.start, run.end, brushOffset);
+        ctx.stroke();
+
+        ctx.strokeStyle = TERRAIN_COLORS.highlight;
+        ctx.lineWidth = TERRAIN_ART.surfaceHighlightWidth;
+        ctx.beginPath();
+        this.traceTopCurve(ctx, surface.heights, run.start, run.end, highlightOffset);
+        ctx.stroke();
+      } finally {
+        ctx.restore();
+      }
+    }
+
+    // Камень рисуем последним: он перекрывает нижний стык грунта и не разрушается.
+    this.drawRockBand(region);
+  }
+
+  /** Полоса неразрушаемого камня от rockTopY до acidTopY. */
+  private drawRockBand(region: PixelRect): void {
+    const mask = this.mask;
+    const bandTop = mask.rockTopY;
+    const bandBottom = Math.min(mask.acidTopY, mask.height);
+    const y0 = Math.max(region.y, bandTop);
+    const y1 = Math.min(region.y + region.height, bandBottom);
+    if (y1 <= y0) return;
+    const ctx = this.context;
+    ctx.fillStyle = this.rockPattern ?? TERRAIN_COLORS.rock;
+    ctx.fillRect(region.x, y0, region.width, y1 - y0);
+  }
+
+  /** Замкнутый контур грунта для одного непрерывного участка колонок. */
+  private traceGroundPath(
+    ctx: CanvasRenderingContext2D,
+    heights: Float32Array,
+    startCol: number,
+    endCol: number,
   ): void {
-    const { cellSize } = this.mask;
-    const px = minCol * cellSize;
-    const py = minRow * cellSize;
-    const width = (maxCol - minCol + 1) * cellSize;
-    const height = (maxRow - minRow + 1) * cellSize;
+    const cellSize = this.mask.cellSize;
+    const xLeft = startCol * cellSize;
+    const xRight = (endCol + 1) * cellSize;
+    const bottomY = this.mask.rockTopY + TERRAIN_ART.groundBottomOverlap;
 
-    this.context.clearRect(px, py, width, height);
+    ctx.beginPath();
+    this.traceTopCurve(ctx, heights, startCol, endCol, 0);
+    ctx.lineTo(xRight, bottomY);
+    ctx.lineTo(xLeft, bottomY);
+    ctx.closePath();
+  }
 
-    for (let row = minRow; row <= maxRow; row += 1) {
-      for (let col = minCol; col <= maxCol; col += 1) {
-        const cell = this.mask.getCell(col, row);
+  /**
+   * Плавная кривая поверхности через середины отрезков между центрами колонок
+   * (квадратичные кривые Безье). Вызывающий код сам открывает путь.
+   */
+  private traceTopCurve(
+    ctx: CanvasRenderingContext2D,
+    heights: Float32Array,
+    startCol: number,
+    endCol: number,
+    offsetY: number,
+  ): void {
+    const cellSize = this.mask.cellSize;
+    const centers = endCol - startCol + 1;
+    ctx.moveTo(startCol * cellSize, heights[startCol] + offsetY);
+
+    for (let k = 1; k <= centers; k += 1) {
+      const cx = (startCol + k - 0.5) * cellSize;
+      const cy = heights[startCol + k - 1] + offsetY;
+      const nx = k < centers ? (startCol + k + 0.5) * cellSize : (endCol + 1) * cellSize;
+      const ny =
+        k < centers ? heights[startCol + k] + offsetY : heights[endCol] + offsetY;
+      ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
+    }
+
+    const lastX = (endCol + 1) * cellSize;
+    const lastY = heights[endCol] + offsetY;
+    ctx.quadraticCurveTo(lastX, lastY, lastX, lastY);
+  }
+
+  /**
+   * Высота поверхности по колонкам: верхняя твёрдая ячейка, сглаживание скользящим
+   * средним и разбиение на участки, где есть грунт (колонки с голым камнем исключены).
+   */
+  private computeSurface(): TerrainSurface {
+    const mask = this.mask;
+    const columns = mask.columns;
+    const cellSize = mask.cellSize;
+    const raw = new Float32Array(columns);
+    const grounded = new Uint8Array(columns);
+
+    for (let col = 0; col < columns; col += 1) {
+      let topRow = -1;
+      let topCell: TerrainCell = TERRAIN_CELL.EMPTY;
+      for (let row = 0; row < mask.rows; row += 1) {
+        const cell = mask.getCell(col, row);
         if (cell !== TERRAIN_CELL.EMPTY) {
-          this.drawCell(col, row, cell);
+          topRow = row;
+          topCell = cell;
+          break;
         }
       }
-    }
-
-    this.drawAcid(px, py, width, height);
-  }
-
-  private drawCell(col: number, row: number, cell: TerrainCell): void {
-    const { cellSize } = this.mask;
-    const x = col * cellSize;
-    const y = row * cellSize;
-
-    if (cell === TERRAIN_CELL.GROUND) {
-      this.context.fillStyle = this.groundColor(col, row);
-      this.context.fillRect(x, y, cellSize, cellSize);
-      if (this.mask.getCell(col, row - 1) === TERRAIN_CELL.EMPTY) {
-        this.context.fillStyle = this.groundEdge;
-        this.context.fillRect(x, y, cellSize, TERRAIN_RENDER.surfaceEdgeHeight);
+      if (topCell === TERRAIN_CELL.GROUND && topRow >= 0) {
+        raw[col] = topRow * cellSize;
+        grounded[col] = 1;
+      } else if (topCell === TERRAIN_CELL.ROCK) {
+        raw[col] = mask.rockTopY;
+      } else {
+        raw[col] = mask.height;
       }
-      return;
     }
 
-    this.context.fillStyle = this.rockColor(col, row);
-    this.context.fillRect(x, y, cellSize, cellSize);
-    if (this.mask.getCell(col, row - 1) !== TERRAIN_CELL.ROCK) {
-      this.context.fillStyle = this.rockLight;
-      this.context.fillRect(x, y, cellSize, TERRAIN_RENDER.rockEdgeHeight);
+    let heights: Float32Array = raw;
+    for (let pass = 0; pass < TERRAIN_ART.smoothPasses; pass += 1) {
+      heights = smoothHeights(heights);
     }
-  }
-
-  /** Детерминированные слои и вкрапления песка (без Math.random). */
-  private groundColor(col: number, row: number): string {
-    const grain = (col * 7 + row * 13) % 29;
-    if (grain === 0) return this.groundLight;
-    if (grain === 1) return this.groundDark;
-    if (row % 11 === 6 && (col + row) % 4 !== 0) return this.groundDark;
-    return this.groundBase;
-  }
-
-  /** Детерминированные прожилки сланца. */
-  private rockColor(col: number, row: number): string {
-    const grain = (col * 5 + row * 11) % 23;
-    if (grain === 0) return this.rockLight;
-    if (grain === 1) return this.rockDark;
-    if (row % 4 === 0 && (col + row) % 3 === 0) return this.rockDark;
-    return this.rockBase;
-  }
-
-  /** Кислота: полоса от acidTopY до низа карты с яркой ватерлинией. */
-  private drawAcid(
-    px: number,
-    py: number,
-    width: number,
-    height: number,
-  ): void {
-    const { acidTopY } = this.mask;
-    const rectBottom = Math.min(py + height, this.mask.height);
-    if (rectBottom <= acidTopY) return;
-
-    const acidTop = Math.max(py, acidTopY);
-    this.context.fillStyle = this.acidBase;
-    this.context.fillRect(px, acidTop, width, rectBottom - acidTop);
-
-    const deepTop = acidTopY + TERRAIN_RENDER.acidDeepOffset;
-    if (rectBottom > deepTop) {
-      const y = Math.max(py, deepTop);
-      this.context.fillStyle = this.acidDeep;
-      this.context.fillRect(px, y, width, rectBottom - y);
+    for (let col = 0; col < columns; col += 1) {
+      heights[col] = clamp(heights[col], 0, mask.rockTopY);
     }
 
-    if (py <= acidTopY && acidTopY < py + height) {
-      this.context.fillStyle = this.acidLine;
-      this.context.fillRect(
-        px,
-        acidTopY,
-        width,
-        TERRAIN_RENDER.waterlineHeight,
+    const runs: TerrainRun[] = [];
+    let runStart = -1;
+    for (let col = 0; col <= columns; col += 1) {
+      const hasGround = col < columns && grounded[col] === 1;
+      if (hasGround && runStart < 0) {
+        runStart = col;
+      } else if (!hasGround && runStart >= 0) {
+        runs.push({ start: runStart, end: col - 1 });
+        runStart = -1;
+      }
+    }
+
+    return { heights, runs };
+  }
+
+  /**
+   * Кратер поверх уже перерисованного региона:
+   * 1) source-atop — обгорелая кромка radius + 7 с мягким затуханием (только по грунту);
+   * 2) destination-out — ровный вырез radius + 3 смещённых кружка для неровности;
+   * 3) возврат каменного пояса, так как физически камень не разрушается.
+   */
+  private applyCrater(crater: CraterVisual, region: PixelRect): void {
+    const ctx = this.context;
+    const radius = Math.max(0, crater.radius);
+    const scorchRadius = radius + TERRAIN_ART.craterScorchExtra;
+
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(region.x, region.y, region.width, region.height);
+      ctx.clip();
+
+      ctx.globalCompositeOperation = 'source-atop';
+      const gradientOuter = Math.max(1, scorchRadius);
+      const gradient = ctx.createRadialGradient(
+        crater.x,
+        crater.y,
+        0,
+        crater.x,
+        crater.y,
+        gradientOuter,
       );
+      // Плотная обгорелая кромка до края выреза и мягкое затухание на последних 7 px.
+      const solidStop = clamp(radius / gradientOuter, 0.02, 0.95);
+      gradient.addColorStop(0, TERRAIN_COLORS.scorchedOpaque);
+      gradient.addColorStop(solidStop, TERRAIN_COLORS.scorchedOpaque);
+      gradient.addColorStop(1, TERRAIN_COLORS.scorchedClear);
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(crater.x, crater.y, scorchRadius, 0, TAU);
+      ctx.fill();
+
+      if (radius > 0) {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = '#000000';
+        ctx.beginPath();
+        ctx.arc(crater.x, crater.y, radius, 0, TAU);
+        ctx.fill();
+        this.cutCraterEdgeBumps(ctx, crater, radius);
+      }
+    } finally {
+      ctx.restore();
+    }
+
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(region.x, region.y, region.width, region.height);
+      ctx.clip();
+      this.drawRockBand(region);
+    } finally {
+      ctx.restore();
     }
   }
+
+  /** 2–3 маленьких кружка у края кратера для естественной неровности выреза. */
+  private cutCraterEdgeBumps(
+    ctx: CanvasRenderingContext2D,
+    crater: CraterVisual,
+    radius: number,
+  ): void {
+    const bumpRadius = Math.min(
+      TERRAIN_ART.craterBumpMaxRadius,
+      radius * TERRAIN_ART.craterBumpRadiusRatio,
+    );
+    if (bumpRadius <= 0.5) return;
+
+    const rand = createSeededRandom(hashCrater(crater.x, crater.y, radius));
+    const baseAngle = rand() * TAU;
+    const offset = radius * TERRAIN_ART.craterBumpOffsetRatio;
+    const bumps = TERRAIN_ART.craterEdgeBumps;
+
+    ctx.beginPath();
+    for (let i = 0; i < bumps; i += 1) {
+      const angle = baseAngle + (i / bumps) * TAU + (rand() - 0.5) * 0.8;
+      const bx = crater.x + Math.cos(angle) * offset;
+      const by = crater.y + Math.sin(angle) * offset;
+      const r = bumpRadius * (0.75 + rand() * 0.5);
+      ctx.moveTo(bx + r, by);
+      ctx.arc(bx, by, r, 0, TAU);
+    }
+    ctx.fill();
+  }
+
+  /** Offscreen-паттерн грунта: база + крупные скруглённые пласты + редкие мягкие блики. */
+  private createGroundPattern(): HTMLCanvasElement {
+    const width = this.mask.width;
+    const height = this.mask.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Не удалось получить 2D-контекст для паттерна грунта.');
+    }
+
+    ctx.fillStyle = TERRAIN_COLORS.groundBase;
+    ctx.fillRect(0, 0, width, height);
+
+    const rand = createSeededRandom(TERRAIN_ART.groundSeed);
+    for (let i = 0; i < TERRAIN_ART.groundPatchCount; i += 1) {
+      const patchWidth = randRange(
+        rand,
+        TERRAIN_ART.groundPatchMinWidth,
+        TERRAIN_ART.groundPatchMaxWidth,
+      );
+      const patchHeight = randRange(
+        rand,
+        TERRAIN_ART.groundPatchMinHeight,
+        TERRAIN_ART.groundPatchMaxHeight,
+      );
+      const radius = randRange(
+        rand,
+        TERRAIN_ART.groundPatchMinRadius,
+        TERRAIN_ART.groundPatchMaxRadius,
+      );
+      const x = rand() * (width - patchWidth);
+      const y = rand() * (height - patchHeight);
+      ctx.globalAlpha = randRange(
+        rand,
+        TERRAIN_ART.groundPatchMinAlpha,
+        TERRAIN_ART.groundPatchMaxAlpha,
+      );
+      ctx.fillStyle =
+        rand() < TERRAIN_ART.groundDarkChance
+          ? TERRAIN_COLORS.patchDark
+          : TERRAIN_COLORS.patchLight;
+      fillRoundedRect(ctx, x, y, patchWidth, patchHeight, radius);
+    }
+
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < TERRAIN_ART.groundSoftSpotCount; i += 1) {
+      const x = rand() * width;
+      const y = rand() * height;
+      const radius = randRange(
+        rand,
+        TERRAIN_ART.groundSoftSpotMinRadius,
+        TERRAIN_ART.groundSoftSpotMaxRadius,
+      );
+      const alpha = randRange(
+        rand,
+        TERRAIN_ART.groundSoftSpotMinAlpha,
+        TERRAIN_ART.groundSoftSpotMaxAlpha,
+      );
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      gradient.addColorStop(0, rgba(TERRAIN_COLORS.patchLight, alpha));
+      gradient.addColorStop(1, rgba(TERRAIN_COLORS.patchLight, 0));
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, TAU);
+      ctx.fill();
+    }
+
+    return canvas;
+  }
+
+  /** Offscreen-паттерн камня: угловатые многогранники, трещины и светлые прожилки. */
+  private createRockPattern(): HTMLCanvasElement {
+    const width = this.mask.width;
+    const tileHeight = TERRAIN_ART.rockTileHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = tileHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Не удалось получить 2D-контекст для паттерна камня.');
+    }
+
+    ctx.fillStyle = TERRAIN_COLORS.rock;
+    ctx.fillRect(0, 0, width, tileHeight);
+
+    const rand = createSeededRandom(TERRAIN_ART.rockSeed);
+    for (let i = 0; i < TERRAIN_ART.rockFacetCount; i += 1) {
+      const cx = rand() * width;
+      const cy = randRange(rand, 8, tileHeight - 8);
+      const halfWidth = randRange(
+        rand,
+        TERRAIN_ART.rockFacetMinWidth,
+        TERRAIN_ART.rockFacetMaxWidth,
+      ) / 2;
+      const halfHeight = randRange(
+        rand,
+        TERRAIN_ART.rockFacetMinHeight,
+        TERRAIN_ART.rockFacetMaxHeight,
+      ) / 2;
+      const sides = 4 + Math.floor(rand() * 2);
+      const rotation = rand() * TAU;
+
+      ctx.beginPath();
+      for (let s = 0; s < sides; s += 1) {
+        const angle = rotation + (s / sides) * TAU + (rand() - 0.5) * 0.5;
+        const rx = halfWidth * (0.55 + rand() * 0.45);
+        const ry = halfHeight * (0.55 + rand() * 0.45);
+        const px = cx + Math.cos(angle) * rx;
+        const py = clamp(cy + Math.sin(angle) * ry, 1, tileHeight - 1);
+        if (s === 0) {
+          ctx.moveTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      ctx.closePath();
+      ctx.globalAlpha = randRange(
+        rand,
+        TERRAIN_ART.rockFacetMinAlpha,
+        TERRAIN_ART.rockFacetMaxAlpha,
+      );
+      ctx.fillStyle =
+        rand() < TERRAIN_ART.rockFacetLightChance
+          ? TERRAIN_COLORS.rockLight
+          : TERRAIN_COLORS.rockDark;
+      ctx.fill();
+    }
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < TERRAIN_ART.rockCrackCount; i += 1) {
+      let x = rand() * width;
+      let y = randRange(rand, 4, tileHeight - 4);
+      let angle = rand() * TAU;
+      const segments = 2 + Math.floor(rand() * 2);
+      const length = randRange(
+        rand,
+        TERRAIN_ART.rockCrackMinLength,
+        TERRAIN_ART.rockCrackMaxLength,
+      ) / segments;
+      const isLight = rand() < TERRAIN_ART.rockCrackLightChance;
+
+      ctx.strokeStyle = isLight ? TERRAIN_COLORS.rockLight : TERRAIN_COLORS.rockDark;
+      ctx.globalAlpha = isLight ? 0.72 : 0.9;
+      ctx.lineWidth = randRange(
+        rand,
+        TERRAIN_ART.rockCrackMinWidth,
+        TERRAIN_ART.rockCrackMaxWidth,
+      );
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let s = 0; s < segments; s += 1) {
+        angle += (rand() - 0.5) * 1.1;
+        x += Math.cos(angle) * length;
+        y = clamp(y + Math.sin(angle) * length, 1, tileHeight - 1);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    return canvas;
+  }
+}
+
+/** Один проход взвешенного скользящего среднего по массиву высот. */
+function smoothHeights(input: Float32Array): Float32Array {
+  const count = input.length;
+  const output = new Float32Array(count);
+  const weightSum = SMOOTH_WEIGHTS.reduce((sum, weight) => sum + weight, 0);
+  for (let i = 0; i < count; i += 1) {
+    let sum = 0;
+    for (let k = -SMOOTH_RADIUS; k <= SMOOTH_RADIUS; k += 1) {
+      const index = clamp(i + k, 0, count - 1);
+      sum += input[index] * SMOOTH_WEIGHTS[k + SMOOTH_RADIUS];
+    }
+    output[i] = sum / weightSum;
+  }
+  return output;
+}
+
+/** Детерминированный PRNG (mulberry32): без Math.random, одинаковый паттерн каждый запуск. */
+function createSeededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randRange(rand: () => number, min: number, max: number): number {
+  return min + rand() * (max - min);
+}
+
+/** Скруглённый прямоугольник без зависимости от ctx.roundRect (старые браузеры). */
+function fillRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Детерминированный seed кратера из его координат и радиуса. */
+function hashCrater(x: number, y: number, radius: number): number {
+  const hx = Math.imul(Math.round(x * 13), 73856093);
+  const hy = Math.imul(Math.round(y * 17), 19349663);
+  const hr = Math.imul(Math.round(radius * 19), 83492791);
+  return (hx ^ hy ^ hr) >>> 0;
+}
+
+/** '#rrggbb' -> CSS rgba() с заданной прозрачностью. */
+function rgba(hex: string, alpha: number): string {
+  const value = Number.parseInt(hex.replace('#', ''), 16);
+  const r = (value >> 16) & 0xff;
+  const g = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }

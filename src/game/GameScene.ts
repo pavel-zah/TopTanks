@@ -14,18 +14,14 @@ import {
   MENU_UI,
   MOVEMENT,
   OVERLAY_UI,
-  PAUSE_BUTTON_HUD,
   PAUSE_UI,
-  POWER_GHOST_HUD,
   PROJECTILE,
-  SCREEN_SHAKE,
   SETTINGS,
   SETTINGS_UI,
   TANK,
   TURN,
   TURN_TIMER_HUD,
   WEAPON_FX,
-  WEAPON_HUD,
   WIND,
 } from './constants';
 import { WEAPONS, getWeaponConfig } from './configs/weapons';
@@ -96,6 +92,14 @@ import {
   isWeaponUnlocked,
 } from './core/weapons';
 import type { ExplosionProfile } from './core/weapons';
+import { BackgroundRenderer } from '../render/BackgroundRenderer';
+import { AcidRenderer } from '../render/AcidRenderer';
+import { SpriteFactory } from '../render/SpriteFactory';
+import type { ProjectileKind, TankSide } from '../render/SpriteFactory';
+import { VfxManager } from '../render/VfxManager';
+import { DEPTH, THEME, textStyle, toPhaserColor } from '../ui/theme';
+import { create3DButton, createPill, getHudScale } from '../ui/widgets';
+import type { Button3D } from '../ui/widgets';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import { analytics } from './services/AnalyticsService';
 
@@ -106,21 +110,20 @@ let cachedSettings: GameSettings | null = null;
 type SceneMode = 'menu' | 'playing' | 'paused' | 'settings';
 type SettingsReturnMode = 'menu' | 'paused';
 
-interface UiButton {
-  background: Phaser.GameObjects.Rectangle;
-  label: Phaser.GameObjects.Text;
-}
-
 interface OverlayLayer {
   root: Phaser.GameObjects.Container;
-  buttons: Phaser.GameObjects.Rectangle[];
+  buttons: Button3D[];
+  /** Доп. интерактивные зоны слоя (строки настроек): скрытый слой не ловит клики. */
+  extraInputs: Phaser.GameObjects.Rectangle[];
 }
 
 interface SettingRowView {
   key: SettingKey;
   title: string;
-  background: Phaser.GameObjects.Rectangle;
+  background: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
+  stateText: Phaser.GameObjects.Text;
+  redraw: (enabled: boolean) => void;
 }
 
 interface LastPlayerShot {
@@ -147,6 +150,263 @@ const SETTING_TITLES: Readonly<Record<SettingKey, string>> = {
   shake: 'Тряска экрана',
 };
 
+// Короткие алиасы палитры UI из дизайн-системы (используются в HUD сцены).
+const UI = THEME.colors.ui;
+
+// Вершины звезды с чередованием внешнего и внутреннего радиусов (искры и эмблемы).
+function buildStarPoints(
+  cx: number,
+  cy: number,
+  outerRadius: number,
+  innerRadius: number,
+  points: number,
+  rotation: number = -Math.PI / 2,
+): Phaser.Math.Vector2[] {
+  const vertices: Phaser.Math.Vector2[] = [];
+  const step = Math.PI / points;
+  for (let i = 0; i < points * 2; i += 1) {
+    const radius = i % 2 === 0 ? outerRadius : innerRadius;
+    const angle = rotation + i * step;
+    vertices.push(
+      new Phaser.Math.Vector2(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius),
+    );
+  }
+  return vertices;
+}
+
+// Декоративная четырёхлучевая искра для панелей и карточки результата.
+function drawSparkle(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: number,
+  alpha: number,
+): void {
+  g.fillStyle(color, alpha);
+  g.fillPoints(buildStarPoints(cx, cy, radius, radius * 0.26, 4), true);
+}
+
+// Компоновка боевого HUD (960×640): верхняя панель, таблетки угла/силы, нижняя панель.
+// Интерактивные элементы нижней панели масштабируются через getHudScale() (touchScale).
+const HUD_LAYOUT = {
+  // Верхние HP-полосы и бейджи-щиты.
+  hpBarWidth: 250,
+  hpBarHeight: 24,
+  hpBarTop: 20,
+  hpBarMarginX: 58,
+  hpBarInset: 3,
+  hpBarRadius: 12,
+  hpLagMs: 300,
+  hpBadgeRadius: 18,
+  hpBadgeCenterX: 34,
+  hpBadgeCenterY: 32,
+  hpLabelY: 46,
+  hpLabelSize: 10,
+  utilityY: 62,
+  utilitySize: 12,
+  // Центральная таблетка статуса и уровня.
+  centerPillWidth: 310,
+  centerPillHeight: 54,
+  centerPillY: 37,
+  centerPillRadius: 18,
+  statusOffsetY: -9,
+  statusSize: 17,
+  statusMinSize: 11,
+  statusHorizontalPadding: 34,
+  levelOffsetY: 12,
+  levelSize: 11,
+  // Ветер под таблеткой.
+  windBarY: 72,
+  windBarWidth: 176,
+  windBarHeight: 10,
+  windArrowReserve: 14,
+  windArrowTip: 9,
+  windTextOffsetY: 14,
+  windTextSize: 11,
+  // Таймер хода (справа под HP врага).
+  timerX: 742,
+  timerY: 64,
+  timerWidth: 160,
+  timerHeight: 28,
+  timerTextX: 822,
+  timerTextY: 74,
+  timerTextSize: 12,
+  timerBarInsetX: 12,
+  timerBarWidth: 136,
+  timerBarHeight: 4,
+  timerBarInsetBottom: 4,
+  // Пауза под таймером.
+  pauseRightEdge: 902,
+  pauseTop: 100,
+  pauseWidth: 84,
+  pauseHeight: 30,
+  pauseFontSize: 12,
+  // Таблетки УГОЛ / СИЛА.
+  aimPillWidth: 86,
+  aimPillHeight: 50,
+  aimPillRadius: 14,
+  aimPillCenterY: 536,
+  aimPillLeftX: 20,
+  aimPillGap: 10,
+  aimValueOffsetY: -8,
+  aimValueSize: 22,
+  aimLabelOffsetY: 14,
+  aimLabelSize: 10,
+  powerScaleWidth: 78,
+  powerScaleY: 565,
+  powerScaleHeight: 5,
+  powerScaleInset: 1,
+  powerScaleTickWidth: 3,
+  powerScaleTickOverhang: 2,
+  // Нижняя панель: кнопки движения и капсула топлива слева.
+  bottomRowY: 601,
+  moveSize: 46,
+  moveMarginLeft: 18,
+  moveGap: 8,
+  moveRadius: 14,
+  moveFontSize: 20,
+  fuelWidth: 200,
+  touchFuelWidth: 168,
+  fuelHeight: 28,
+  fuelGap: 14,
+  fuelLabelOffsetY: -29,
+  fuelLabelSize: 10,
+  fuelBarMarginX: 10,
+  fuelBarHeight: 10,
+  // Карточка оружия + кнопка «ОГОНЬ!» по центру низа.
+  cardSize: 62,
+  cardRadius: 14,
+  cardIconSize: 38,
+  cardBadgeRadius: 10,
+  cardBadgeInset: 3,
+  cardBadgeFontSize: 13,
+  cardBorderWidth: 2,
+  fireWidth: 160,
+  fireHeight: 60,
+  fireRadius: 22,
+  fireFontSize: 28,
+  cardFireGap: 14,
+  bottomMargin: 14,
+  touchCenterShift: 16,
+  // Селектор оружия над карточкой/кнопкой.
+  selectorWidth: 336,
+  selectorRowHeight: 42,
+  selectorRowGap: 4,
+  selectorPadding: 8,
+  selectorGap: 12,
+  selectorRadius: 16,
+  selectorRowRadius: 10,
+  selectorIconSize: 28,
+  selectorIconInset: 16,
+  selectorTextGap: 10,
+  selectorStatusInset: 14,
+  selectorNameSize: 14,
+  selectorStatusSize: 13,
+} as const;
+
+// Компоновка экрана результата (960×640): тёмная карточка, иконка, статистика, кнопка.
+const RESULT_UI = {
+  shadeAlpha: 0.78,
+  cardWidth: 580,
+  cardHeight: 400,
+  cardX: GAME.width / 2,
+  cardY: 315,
+  cardRadius: 26,
+  cardEdgeDepth: 6,
+  iconY: -120,
+  iconGlowRadius: 56,
+  titleY: -44,
+  titleFontSize: 42,
+  titleStroke: 7,
+  titleShadowOffsetY: 4,
+  titleShadowBlur: 10,
+  titleGlowY: -46,
+  subtitleY: 8,
+  subtitleFontSize: 17,
+  subtitleWrapWidth: 500,
+  statsY: 86,
+  statWidth: 160,
+  statHeight: 72,
+  statGap: 14,
+  statRadius: 14,
+  statValueY: 78,
+  statValueSize: 26,
+  statLabelY: 106,
+  statLabelSize: 11,
+  buttonY: 157,
+  buttonWidth: 260,
+  buttonHeight: 56,
+  buttonRadius: 22,
+  buttonFontSize: 21,
+  popInScale: 0.92,
+  popInMs: 200,
+} as const;
+
+// Оформление оверлеев меню/паузы/настроек в единой тёмной теме Tank Stars.
+const OVERLAY_LAYOUT = {
+  panelRadius: 24,
+  panelEdgeDepth: 6,
+  panelBorderWidth: 2,
+  titleStroke: 7,
+  titleShadowOffsetY: 4,
+  titleShadowBlur: 10,
+  glowHeight: 120,
+  glowWidthInset: 90,
+  sparkleInsetX: 34,
+  sparkleInsetY: 32,
+  menuPrimaryWidth: 300,
+  menuPrimaryHeight: 56,
+  menuPrimaryRadius: 22,
+  menuSecondaryWidth: 300,
+  menuSecondaryHeight: 46,
+  menuSecondaryRadius: 18,
+  pauseButtonWidth: 300,
+  pauseButtonHeight: 46,
+  pauseButtonRadius: 18,
+  settingsRowRadius: 14,
+  settingsRowEdgeDepth: 4,
+  settingsRowPaddingLeft: 20,
+  settingsRowPaddingRight: 12,
+  settingsPillWidth: 78,
+  settingsPillHeight: 28,
+  settingsPillRadius: 14,
+  settingsPillFontSize: 13,
+  settingsPillOffsetY: -2,
+} as const;
+
+// Визуальные параметры танков и падающих объектов (наклон, падение, отдача, squash).
+const TANK_FX = {
+  shadowOffsetY: 2,
+  slopeSampleHalf: 18,
+  maxSlopeDeg: 35,
+  slopeLerp: 12,
+  airborneRotLerp: 8,
+  dropThreshold: 2,
+  groundRiseLerp: 12,
+  idleAmplitude: 0.8,
+  idleSpeed: 2.2,
+  enemyIdlePhase: 1.7,
+  recoilDecay: 5,
+  recoilBodyOffsetX: -2,
+  recoilBodyTilt: -0.05,
+  recoilBarrelKick: 7,
+  recoilBarrelKickMs: 60,
+  recoilBarrelReturnMs: 180,
+  landSquashScaleX: 1.04,
+  landSquashScaleY: 0.9,
+  landSquashMs: 140,
+  objectSquashScaleX: 1.1,
+  objectSquashScaleY: 0.85,
+  objectSquashMs: 150,
+  turretLerp: 16,
+} as const;
+
+// Визуальные параметры снаряда: граната вращается в полёте (рад/с).
+const PROJECTILE_FX = {
+  grenadeSpinRadPerSec: 9,
+} as const;
+
 interface Projectile {
   x: number;
   y: number;
@@ -155,25 +415,82 @@ interface Projectile {
   owner: TurnSide;
   weapon: WeaponConfig;
   fuseRemaining: number;
-  dot: Phaser.GameObjects.Arc;
+  kind: ProjectileKind;
+  sprite: Phaser.GameObjects.Image;
 }
 
-interface WeaponCardView {
+interface WeaponSelectorRowView {
   weapon: WeaponConfig;
-  background: Phaser.GameObjects.Rectangle;
+  background: Phaser.GameObjects.Graphics;
+  hitArea: Phaser.GameObjects.Rectangle;
+  icon: Phaser.GameObjects.Image;
   nameText: Phaser.GameObjects.Text;
-  ammoText: Phaser.GameObjects.Text;
+  statusText: Phaser.GameObjects.Text;
+  width: number;
+  height: number;
+}
+
+// Вычисленная компоновка боевого HUD под текущий масштаб (desktop=1, touch=1.25).
+interface HudLayout {
+  scale: number;
+  hpLeftX: number;
+  hpRightX: number;
+  hpBarY: number;
+  hpBadgeLeftX: number;
+  hpBadgeRightX: number;
+  anglePillX: number;
+  powerPillX: number;
+  moveLeftX: number;
+  moveRightX: number;
+  moveSize: number;
+  fuelStartX: number;
+  fuelPillX: number;
+  fuelPillWidth: number;
+  cardX: number;
+  cardY: number;
+  cardSize: number;
+  fireX: number;
+  fireY: number;
+  fireWidth: number;
+  fireHeight: number;
+  pauseX: number;
+  pauseY: number;
+  pauseWidth: number;
+  pauseHeight: number;
+  selectorX: number;
+  selectorY: number;
+  selectorWidth: number;
+  selectorHeight: number;
+  selectorRowHeight: number;
+  selectorRowGap: number;
+  selectorPadding: number;
+  selectorRowWidth: number;
+  timerX: number;
+  timerY: number;
+  timerWidth: number;
+  timerHeight: number;
 }
 
 interface TankView {
   root: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Image;
   turret: Phaser.GameObjects.Container;
+  barrel: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
   x: number;
   vx: number;
   vy: number;
   airborne: boolean;
   /** Самая высокая (минимальная по Y) точка полёта — от неё считается fall damage. */
   fallPeakY: number;
+  /** Затухающий импульс отдачи корпуса и башни после выстрела (1 → 0). */
+  recoilKick: number;
+  /** Скорость короткого падения к просевшему грунту (px/s). */
+  dropVelocity: number;
+  /** Y поверхности под танком — цель плавного следования за рельефом. */
+  targetGroundY: number;
+  /** Фаза idle-дыхания корпуса, чтобы танки покачивались не синхронно. */
+  idlePhase: number;
 }
 
 interface BarrelView {
@@ -182,6 +499,9 @@ interface BarrelView {
   radius: number;
   alive: boolean;
   root: Phaser.GameObjects.Container;
+  /** Целевая Y корня после кратера; root.y догоняет её с гравитацией. */
+  visualTargetY: number;
+  dropVelocity: number;
 }
 
 interface CrateView {
@@ -194,7 +514,10 @@ interface CrateView {
   alive: boolean;
   landed: boolean;
   root: Phaser.GameObjects.Container;
-  canopy: Phaser.GameObjects.Graphics;
+  canopy: Phaser.GameObjects.Image;
+  /** Целевая Y корня после кратера; root.y догоняет её с гравитацией. */
+  visualTargetY: number;
+  dropVelocity: number;
 }
 
 interface HitscanHit {
@@ -227,6 +550,9 @@ type ResultAction = 'next' | 'retry' | 'reset';
 export class GameScene extends Phaser.Scene {
   private terrain!: TerrainMask;
   private terrainRenderer!: TerrainRenderer;
+  private acidRenderer!: AcidRenderer;
+  private background!: BackgroundRenderer;
+  private vfx!: VfxManager;
   private trajectoryGraphics!: Phaser.GameObjects.Graphics;
 
   private playerTank!: TankView;
@@ -291,39 +617,60 @@ export class GameScene extends Phaser.Scene {
   private botPowerFill: Phaser.GameObjects.Rectangle | null = null;
   private botPowerText: Phaser.GameObjects.Text | null = null;
 
+  private hud!: HudLayout;
+  private playerHpLag: number = TANK.maxHp;
+  private enemyHpLag: number = TANK.maxHp;
+
   private hpGraphics!: Phaser.GameObjects.Graphics;
   private angleText!: Phaser.GameObjects.Text;
   private powerText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
-  private fireButton!: Phaser.GameObjects.Rectangle;
-  private fireLabel!: Phaser.GameObjects.Text;
+  private fireButton3D!: Button3D;
   private windGraphics!: Phaser.GameObjects.Graphics;
   private windText!: Phaser.GameObjects.Text;
   private levelText!: Phaser.GameObjects.Text;
   private utilityText!: Phaser.GameObjects.Text;
   private fuelGraphics!: Phaser.GameObjects.Graphics;
-  private fuelText!: Phaser.GameObjects.Text;
-  private moveLeftButton!: Phaser.GameObjects.Rectangle;
-  private moveRightButton!: Phaser.GameObjects.Rectangle;
-  private weaponCards: WeaponCardView[] = [];
+  private moveLeftButton!: Button3D;
+  private moveRightButton!: Button3D;
   private turnTimerGraphics!: Phaser.GameObjects.Graphics;
   private turnTimerText!: Phaser.GameObjects.Text;
   private powerGhostGraphics!: Phaser.GameObjects.Graphics;
-  private pauseButton!: Phaser.GameObjects.Rectangle;
+  private weaponCardRoot: Phaser.GameObjects.Container | null = null;
+  private weaponCardGraphics!: Phaser.GameObjects.Graphics;
+  private weaponCardBadgeGraphics!: Phaser.GameObjects.Graphics;
+  private weaponCardIcon: Phaser.GameObjects.Image | null = null;
+  private weaponCardAmmoText!: Phaser.GameObjects.Text;
+  private weaponCardWeaponId = '';
+  private weaponSelectorRoot: Phaser.GameObjects.Container | null = null;
+  private weaponSelectorRows: WeaponSelectorRowView[] = [];
+  private weaponSelectorOpen = false;
 
   private menuOverlay!: OverlayLayer;
   private menuInfoText!: Phaser.GameObjects.Text;
-  private menuRestartButton!: UiButton;
-  private menuSettingsButton!: UiButton;
+  private menuRestartButton!: Button3D;
+  private menuSettingsButton!: Button3D;
   private pauseOverlay!: OverlayLayer;
   private pauseInfoText!: Phaser.GameObjects.Text;
   private settingsOverlay!: OverlayLayer;
   private settingsRows: SettingRowView[] = [];
 
+  // Статистика боя игрока для экрана результата (сбрасывается в resetState/startBattle).
+  private battleStats = { shotsFired: 0, shotsHit: 0, damageDealt: 0 };
+  private shotHitCounted = false;
+
   private resultLayer!: Phaser.GameObjects.Container;
+  private resultCard!: Phaser.GameObjects.Container;
+  private resultCardGraphics!: Phaser.GameObjects.Graphics;
+  private resultGlowGraphics!: Phaser.GameObjects.Graphics;
+  private resultIconGraphics!: Phaser.GameObjects.Graphics;
+  private resultStatsGraphics!: Phaser.GameObjects.Graphics;
   private resultTitle!: Phaser.GameObjects.Text;
   private resultSubtitle!: Phaser.GameObjects.Text;
-  private resultButtonLabel!: Phaser.GameObjects.Text;
+  private resultTurnsText!: Phaser.GameObjects.Text;
+  private resultAccuracyText!: Phaser.GameObjects.Text;
+  private resultDamageText!: Phaser.GameObjects.Text;
+  private resultButton!: Button3D;
   private resultAction: ResultAction = 'retry';
 
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -340,25 +687,33 @@ export class GameScene extends Phaser.Scene {
     super('GameScene');
   }
 
+  /** Предзагрузка SVG-спрайтов: Phaser вызывает preload() до create(). */
+  preload(): void {
+    SpriteFactory.preload(this);
+  }
+
   create(): void {
     this.loadLevelState();
     this.resetState();
 
-    this.drawBackground();
+    this.background = new BackgroundRenderer(this);
 
     this.terrain = new TerrainMask();
     this.terrainRenderer = new TerrainRenderer(this, this.terrain);
+    this.acidRenderer = new AcidRenderer(this, this.terrain.acidTopY);
     if (this.hasMechanic('barrels')) {
       this.createBarrels();
     } else {
       this.barrels = [];
     }
 
-    this.playerTank = this.createTankView(TANK.playerX, COLORS.player, COLORS.playerAccent);
-    this.enemyTank = this.createTankView(TANK.enemyX, COLORS.enemy, COLORS.enemyAccent);
+    this.playerTank = this.createTankView(TANK.playerX, 'player');
+    this.enemyTank = this.createTankView(TANK.enemyX, 'enemy');
     this.updateTurretAngles();
 
-    this.trajectoryGraphics = this.add.graphics().setDepth(4);
+    this.vfx = new VfxManager(this, { isShakeEnabled: () => this.settings.shake });
+
+    this.trajectoryGraphics = this.add.graphics().setDepth(DEPTH.PROJECTILE);
 
     this.createHud();
     this.createOverlays();
@@ -390,9 +745,15 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.handleOverlayHotkeys();
+    this.background.update(delta);
     if (this.mode !== 'playing') return;
 
+    this.updateHpLag(delta);
+    this.acidRenderer.update(delta);
+    this.vfx.update(delta);
     const dt = Math.min(delta / 1000, 0.05);
+    this.updateTankVisuals(dt);
+    this.updateFallingObjects(dt);
 
     if (this.turn.state !== TURN_STATE.BATTLE_END) {
       this.updateAirborneTanks(dt);
@@ -404,7 +765,7 @@ export class GameScene extends Phaser.Scene {
       this.handleWeaponInput();
       this.handleAimInput(dt);
       this.handleMovement(dt);
-      this.updatePlayerTurret();
+      this.updatePlayerTurret(dt);
       this.updateAimText();
       this.drawTrajectory();
 
@@ -436,6 +797,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Запуск боя текущего уровня из меню: аналитика + первый ход. */
   private startBattle(): void {
+    this.resetBattleStats();
     analytics.track('level_start', {
       level_id: this.level.id,
       index: this.campaign.levelIndex + 1,
@@ -485,6 +847,8 @@ export class GameScene extends Phaser.Scene {
     this.projectile = null;
     this.playerHp = TANK.maxHp;
     this.enemyHp = TANK.maxHp;
+    this.playerHpLag = TANK.maxHp;
+    this.enemyHpLag = TANK.maxHp;
     this.playerAngle = AIM.defaultAngle;
     this.playerPower = AIM.defaultPower;
     this.enemyAngle = AIM.defaultAngle;
@@ -509,15 +873,28 @@ export class GameScene extends Phaser.Scene {
     this.botPowerFill = null;
     this.botPowerText = null;
     this.resultAction = 'retry';
+    this.resetBattleStats();
     this.lastPlayerShot = null;
     this.turnTimeLeftMs = 0;
     this.turnTimerUiAccum = 0;
     this.turnTimerFired = false;
     this.aimSuppressedPointerId = null;
+    this.weaponSelectorOpen = false;
+    this.weaponSelectorRows = [];
+    this.weaponCardWeaponId = '';
+    this.weaponCardRoot = null;
+    this.weaponSelectorRoot = null;
+    this.weaponCardIcon = null;
     this.mode = this.campaign.showMenu ? 'menu' : 'playing';
     this.settingsReturnMode = 'menu';
     // Clock и TweenManager переживают shutdown сцены: всегда снимаем паузу при создании.
     this.resumeTimeAndTweens();
+  }
+
+  /** Сброс статистики боя для экрана результата. */
+  private resetBattleStats(): void {
+    this.battleStats = { shotsFired: 0, shotsHit: 0, damageDealt: 0 };
+    this.shotHitCounted = false;
   }
 
   /** Снимает паузу Clock/TweenManager (обязательно перед scene.restart() из паузы). */
@@ -535,126 +912,53 @@ export class GameScene extends Phaser.Scene {
     return weapon;
   }
 
-  private drawBackground(): void {
-    const g = this.add.graphics().setDepth(0);
-    g.fillStyle(COLORS.sky, 1);
-    g.fillRect(0, 0, GAME.width, GAME.height);
-    g.fillStyle(COLORS.skyLight, 0.55);
-    g.fillRect(0, 0, GAME.width, 150);
-    g.fillStyle(COLORS.sun, 0.95);
-    g.fillCircle(790, 100, 54);
-
-    g.fillStyle(COLORS.duneFar, 1);
-    g.fillPoints(
-      [
-        [0, 400],
-        [130, 325],
-        [270, 378],
-        [430, 300],
-        [600, 372],
-        [760, 312],
-        [960, 380],
-        [960, 640],
-        [0, 640],
-      ].map(([x, y]) => new Phaser.Math.Vector2(x, y)),
-      true,
-    );
-
-    g.fillStyle(COLORS.duneMid, 1);
-    g.fillPoints(
-      [
-        [0, 455],
-        [170, 405],
-        [340, 450],
-        [520, 390],
-        [700, 445],
-        [850, 400],
-        [960, 440],
-        [960, 640],
-        [0, 640],
-      ].map(([x, y]) => new Phaser.Math.Vector2(x, y)),
-      true,
-    );
-
-    g.fillStyle(COLORS.white, 0.35);
-    g.fillCircle(180, 110, 34);
-    g.fillCircle(220, 122, 24);
-    g.fillCircle(590, 78, 26);
-    g.fillCircle(624, 88, 18);
-  }
-
-  private createTankView(x: number, bodyColor: number, accentColor: number): TankView {
+  /** Танк из SVG-спрайтов SpriteFactory: корпус, башня, ствол и отдельная контактная тень. */
+  private createTankView(x: number, side: TankSide): TankView {
     const surfaceY = this.terrain.surfaceYAt(x);
-    const root = this.add.container(x, surfaceY).setDepth(3);
-
-    const hull = this.add.graphics();
-    hull.fillStyle(COLORS.ink, 1);
-    hull.fillRoundedRect(-30, -16, 60, 16, 6);
-    hull.fillStyle(0x24454d, 1);
-    hull.fillRoundedRect(-26, -22, 52, 8, 4);
-    hull.fillStyle(bodyColor, 1);
-    hull.fillRoundedRect(-25, -34, 50, 20, 6);
-    hull.fillStyle(accentColor, 1);
-    hull.fillRoundedRect(-17, -31, 16, 6, 3);
-    hull.fillStyle(COLORS.ink, 0.3);
-    for (const wheelX of [-20, -7, 7, 20]) {
-      hull.fillCircle(wheelX, -8, 4);
-    }
-    root.add(hull);
-
-    const turret = this.add.container(0, -TANK.turretPivotY);
-    const gun = this.add.graphics();
-    gun.fillStyle(accentColor, 1);
-    gun.fillCircle(0, 0, 12);
-    gun.fillStyle(COLORS.ink, 1);
-    gun.fillRect(0, -5, TANK.barrelLength, 10);
-    gun.fillStyle(bodyColor, 1);
-    gun.fillRect(4, -3, TANK.barrelLength - 8, 4);
-    gun.fillStyle(accentColor, 1);
-    gun.fillRoundedRect(TANK.barrelLength - 6, -7, 10, 14, 3);
-    turret.add(gun);
-    root.add(turret);
+    const sprites = SpriteFactory.createTank(this, side);
+    sprites.root.setPosition(x, surfaceY);
+    sprites.shadow.setPosition(x, surfaceY + TANK_FX.shadowOffsetY);
+    sprites.root.rotation = this.getSlopeRotation(x);
 
     return {
-      root,
-      turret,
+      root: sprites.root,
+      body: sprites.body,
+      turret: sprites.turret,
+      barrel: sprites.barrel,
+      shadow: sprites.shadow,
       x,
       vx: 0,
       vy: 0,
       airborne: false,
       fallPeakY: surfaceY,
+      recoilKick: 0,
+      dropVelocity: 0,
+      targetGroundY: surfaceY,
+      idlePhase: side === 'player' ? 0 : TANK_FX.enemyIdlePhase,
     };
   }
 
-  /** Стартовые взрывные бочки на поверхности рельефа (визуал процедурный). */
+  /** Стартовые взрывные бочки на поверхности рельефа (SVG-спрайт). */
   private createBarrels(): void {
     this.barrels = [];
     for (const position of BARREL.positions) {
       const x = position.x;
       const y = this.terrain.surfaceYAt(x) - BARREL.height / 2;
       const root = this.createBarrelView(x, y);
-      this.barrels.push({ x, y, radius: BARREL.radius, alive: true, root });
+      this.barrels.push({
+        x,
+        y,
+        radius: BARREL.radius,
+        alive: true,
+        root,
+        visualTargetY: y,
+        dropVelocity: 0,
+      });
     }
   }
 
   private createBarrelView(x: number, y: number): Phaser.GameObjects.Container {
-    const root = this.add.container(x, y).setDepth(2);
-    const g = this.add.graphics();
-    const halfWidth = BARREL.width / 2;
-    const halfHeight = BARREL.height / 2;
-
-    g.fillStyle(COLORS.ink, 1);
-    g.fillRoundedRect(-halfWidth - 2, -halfHeight, BARREL.width + 4, BARREL.height, 5);
-    g.fillStyle(COLORS.barrel, 1);
-    g.fillRoundedRect(-halfWidth, -halfHeight + 2, BARREL.width, BARREL.height - 4, 4);
-    g.fillStyle(COLORS.barrelDark, 1);
-    g.fillRect(-halfWidth, -halfHeight + 6, BARREL.width, 4);
-    g.fillRect(-halfWidth, halfHeight - 10, BARREL.width, 4);
-    g.fillStyle(COLORS.barrelBand, 1);
-    g.fillRect(-halfWidth + 3, -2, BARREL.width - 6, 4);
-
-    root.add(g);
-    return root;
+    return SpriteFactory.createBarrel(this, x, y);
   }
 
   /** Спавн ящика в TURN_START по расписанию (ходы 1, 3, 5, ...) и лимиту активных. */
@@ -678,7 +982,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Процедурный вид ящика: корпус, полоса и символ типа, купол парашюта со стропами. */
+  /** Ящик из SVG-спрайтов SpriteFactory: корпус по типу и купол парашюта со стропами. */
   private createCrateView(
     kind: CrateKind,
     utilityId: UtilityId | null,
@@ -686,70 +990,7 @@ export class GameScene extends Phaser.Scene {
     x: number,
     y: number,
   ): CrateView {
-    const root = this.add.container(x, y).setDepth(CRATE_FX.depth);
-    const g = this.add.graphics();
-    const halfWidth = CRATE.width / 2;
-    const halfHeight = CRATE.height / 2;
-
-    g.fillStyle(COLORS.ink, 1);
-    g.fillRoundedRect(-halfWidth - 2, -halfHeight - 2, CRATE.width + 4, CRATE.height + 4, 5);
-    g.fillStyle(COLORS.crateBody, 1);
-    g.fillRoundedRect(-halfWidth, -halfHeight, CRATE.width, CRATE.height, 4);
-    g.fillStyle(COLORS.crateDark, 1);
-    g.fillRect(-halfWidth, -halfHeight + 3, CRATE.width, 4);
-    g.fillRect(-halfWidth, halfHeight - 7, CRATE.width, 4);
-    g.fillStyle(COLORS.crateBand, 0.9);
-    g.fillRect(-halfWidth, -1, CRATE.width, 2);
-
-    const accent =
-      kind === 'medkit'
-        ? COLORS.crateMedkit
-        : kind === 'weapon'
-          ? COLORS.crateWeapon
-          : COLORS.crateUtility;
-    g.fillStyle(accent, 1);
-    g.fillCircle(0, 0, 8);
-    g.fillStyle(COLORS.crateSymbol, 1);
-    if (kind === 'medkit') {
-      g.fillRect(-5, -1.5, 10, 3);
-      g.fillRect(-1.5, -5, 3, 10);
-    } else if (kind === 'weapon') {
-      g.fillRect(-2.5, -5, 5, 7);
-      g.fillTriangle(-2.5, 2, 2.5, 2, 0, 6);
-    } else {
-      g.fillTriangle(0, -5, 4, 0, 0, 5);
-      g.fillTriangle(0, -5, -4, 0, 0, 5);
-    }
-    root.add(g);
-
-    const canopy = this.add.graphics();
-    const canopyHalf = CRATE_FX.canopyWidth / 2;
-    const canopyBottom = CRATE_FX.canopyY + CRATE_FX.canopyHeight / 2;
-    canopy.lineStyle(CRATE_FX.ropeWidth, COLORS.crateRope, 1);
-    canopy.lineBetween(
-      -halfWidth + 3,
-      -halfHeight,
-      -canopyHalf + CRATE_FX.ropeInset,
-      canopyBottom,
-    );
-    canopy.lineBetween(
-      halfWidth - 3,
-      -halfHeight,
-      canopyHalf - CRATE_FX.ropeInset,
-      canopyBottom,
-    );
-    canopy.fillStyle(COLORS.ink, 0.9);
-    canopy.fillEllipse(0, CRATE_FX.canopyY, CRATE_FX.canopyWidth + 3, CRATE_FX.canopyHeight + 3);
-    canopy.fillStyle(COLORS.crateCanopy, 1);
-    canopy.fillEllipse(0, CRATE_FX.canopyY, CRATE_FX.canopyWidth, CRATE_FX.canopyHeight);
-    canopy.fillStyle(COLORS.crateCanopyLight, 1);
-    canopy.fillEllipse(
-      -canopyHalf * 0.35,
-      CRATE_FX.canopyY - CRATE_FX.canopyHeight * 0.15,
-      CRATE_FX.canopyWidth * 0.4,
-      CRATE_FX.canopyHeight * 0.4,
-    );
-    root.add(canopy);
+    const sprites = SpriteFactory.createCrate(this, kind, x, y);
 
     return {
       kind,
@@ -760,8 +1001,10 @@ export class GameScene extends Phaser.Scene {
       radius: CRATE.radius,
       alive: true,
       landed: false,
-      root,
-      canopy,
+      root: sprites.root,
+      canopy: sprites.canopy,
+      visualTargetY: y,
+      dropVelocity: 0,
     };
   }
 
@@ -774,6 +1017,8 @@ export class GameScene extends Phaser.Scene {
         stepFallingCrate(crate, dt, this.wind, surfaceY);
         crate.root.x = crate.x;
         crate.root.y = crate.y;
+        crate.visualTargetY = crate.y;
+        crate.dropVelocity = 0;
         if (crate.landed) {
           crate.canopy.setVisible(false);
         }
@@ -798,6 +1043,7 @@ export class GameScene extends Phaser.Scene {
   private pickupCrate(crate: CrateView, side: TurnSide): void {
     if (!crate.alive) return;
     crate.alive = false;
+    this.tweens.killTweensOf(crate.root);
     crate.root.destroy();
     audio.playSfx('pickup');
     const textX = crate.x;
@@ -882,28 +1128,9 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Короткий всплывающий текст подбора; удаляется по завершении tween. */
+  /** Короткий всплывающий текст подбора (пул VfxManager). */
   private spawnPickupText(x: number, y: number, text: string, color: string): void {
-    const label = this.add
-      .text(x, y, text, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '20px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#12303a',
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5)
-      .setDepth(25);
-
-    this.tweens.add({
-      targets: label,
-      y: y - CRATE_FX.pickupTextRise,
-      alpha: 0,
-      duration: CRATE_FX.pickupTextDurationMs,
-      ease: 'Quad.easeOut',
-      onComplete: () => label.destroy(),
-    });
+    this.vfx.pickupText(x, y, text, color);
   }
 
   /** Строка активных утилит в HUD (пустая, если ничего не активно). */
@@ -914,290 +1141,628 @@ export class GameScene extends Phaser.Scene {
         names.push(UTILITY_HUD_NAMES[utility.id]);
       }
     }
-    this.utilityText.setText(names.length > 0 ? `УТИЛИТЫ: ${names.join(' · ')}` : '');
+    this.utilityText.setText(names.length > 0 ? names.join(' · ') : '');
   }
 
-  /** После кратера приземлённые живые ящики садятся на новую поверхность. */
+  /** После кратера приземлённые живые ящики садятся на новую поверхность (визуально — падением). */
   private syncCrates(): void {
     for (const crate of this.crates) {
       if (!crate.alive || !crate.landed) continue;
-      crate.y = this.terrain.surfaceYAt(crate.x) - CRATE.height / 2;
+      const targetY = this.terrain.surfaceYAt(crate.x) - CRATE.height / 2;
+      crate.y = targetY;
       crate.root.x = crate.x;
-      crate.root.y = crate.y;
+      crate.visualTargetY = targetY;
+      if (targetY - crate.root.y > TANK_FX.dropThreshold) {
+        // Грунт просел: root.y догонит цель с гравитацией в updateFallingObjects.
+        crate.dropVelocity = 0;
+      } else {
+        crate.root.y = targetY;
+        crate.dropVelocity = 0;
+      }
     }
   }
 
+  /** Компоновка HUD на основе touchScale (1 на десктопе, 1.25 на компактном сенсорном экране). */
+  private computeHudLayout(): HudLayout {
+    const scale = getHudScale();
+    const hpLeftX = HUD_LAYOUT.hpBarMarginX;
+    const hpRightX = GAME.width - HUD_LAYOUT.hpBarMarginX - HUD_LAYOUT.hpBarWidth;
+    const hpBarY = HUD_LAYOUT.hpBarTop;
+
+    const anglePillX = HUD_LAYOUT.aimPillLeftX + HUD_LAYOUT.aimPillWidth / 2;
+    const powerPillX = anglePillX + HUD_LAYOUT.aimPillWidth + HUD_LAYOUT.aimPillGap;
+
+    const moveSize = HUD_LAYOUT.moveSize * scale;
+    const moveLeftX = HUD_LAYOUT.moveMarginLeft * scale + moveSize / 2;
+    const moveRightX = moveLeftX + moveSize + HUD_LAYOUT.moveGap * scale;
+    const fuelStartX =
+      moveRightX + moveSize / 2 + HUD_LAYOUT.fuelGap * scale;
+    const fuelPillWidth = scale > 1 ? HUD_LAYOUT.touchFuelWidth : HUD_LAYOUT.fuelWidth;
+    const fuelPillX = fuelStartX + fuelPillWidth / 2;
+
+    const cardSize = HUD_LAYOUT.cardSize * scale;
+    const fireWidth = HUD_LAYOUT.fireWidth * scale;
+    const fireHeight = HUD_LAYOUT.fireHeight * scale;
+    const gap = HUD_LAYOUT.cardFireGap * scale;
+    const groupWidth = cardSize + gap + fireWidth;
+    const groupCenterX = GAME.width / 2 + (scale > 1 ? HUD_LAYOUT.touchCenterShift : 0);
+    const groupLeft = groupCenterX - groupWidth / 2;
+    const cardX = groupLeft + cardSize / 2;
+    const fireX = groupLeft + cardSize + gap + fireWidth / 2;
+    const groupY = GAME.height - HUD_LAYOUT.bottomMargin - fireHeight / 2;
+
+    const pauseWidth = HUD_LAYOUT.pauseWidth * scale;
+    const pauseHeight = HUD_LAYOUT.pauseHeight * scale;
+    const pauseX = HUD_LAYOUT.pauseRightEdge - pauseWidth / 2;
+    const pauseY = HUD_LAYOUT.pauseTop + pauseHeight / 2;
+
+    const selectorRowHeight = HUD_LAYOUT.selectorRowHeight * scale;
+    const selectorRowGap = HUD_LAYOUT.selectorRowGap * scale;
+    const selectorPadding = HUD_LAYOUT.selectorPadding * scale;
+    const selectorWidth = HUD_LAYOUT.selectorWidth * scale;
+    const selectorHeight =
+      selectorPadding * 2 +
+      WEAPONS.length * selectorRowHeight +
+      Math.max(0, WEAPONS.length - 1) * selectorRowGap;
+    const selectorBottom = groupY - cardSize / 2 - HUD_LAYOUT.selectorGap * scale;
+    const selectorY = selectorBottom - selectorHeight / 2;
+
+    return {
+      scale,
+      hpLeftX,
+      hpRightX,
+      hpBarY,
+      hpBadgeLeftX: HUD_LAYOUT.hpBadgeCenterX,
+      hpBadgeRightX: GAME.width - HUD_LAYOUT.hpBadgeCenterX,
+      anglePillX,
+      powerPillX,
+      moveLeftX,
+      moveRightX,
+      moveSize,
+      fuelStartX,
+      fuelPillX,
+      fuelPillWidth,
+      cardX,
+      cardY: groupY,
+      cardSize,
+      fireX,
+      fireY: groupY,
+      fireWidth,
+      fireHeight,
+      pauseX,
+      pauseY,
+      pauseWidth,
+      pauseHeight,
+      selectorX: GAME.width / 2,
+      selectorY,
+      selectorWidth,
+      selectorHeight,
+      selectorRowHeight,
+      selectorRowGap,
+      selectorPadding,
+      selectorRowWidth: selectorWidth - selectorPadding * 2,
+      timerX: HUD_LAYOUT.timerX,
+      timerY: HUD_LAYOUT.timerY,
+      timerWidth: HUD_LAYOUT.timerWidth,
+      timerHeight: HUD_LAYOUT.timerHeight,
+    };
+  }
+
   private createHud(): void {
-    this.hpGraphics = this.add.graphics().setDepth(20);
-    this.windGraphics = this.add.graphics().setDepth(20);
-    this.fuelGraphics = this.add.graphics().setDepth(20);
-    this.turnTimerGraphics = this.add.graphics().setDepth(20);
-    this.powerGhostGraphics = this.add.graphics().setDepth(20);
+    this.hud = this.computeHudLayout();
+    const L = this.hud;
+    const s = L.scale;
 
-    const labelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
-      fontFamily: 'system-ui, sans-serif',
-      fontSize: '18px',
-      fontStyle: 'bold',
-      color: '#fff4dc',
-    };
+    this.hpGraphics = this.add.graphics().setDepth(DEPTH.HUD_GRAPHICS);
+    this.windGraphics = this.add.graphics().setDepth(DEPTH.HUD_GRAPHICS);
+    this.fuelGraphics = this.add.graphics().setDepth(DEPTH.HUD_GRAPHICS);
+    this.turnTimerGraphics = this.add.graphics().setDepth(DEPTH.HUD_GRAPHICS);
+    this.powerGhostGraphics = this.add.graphics().setDepth(DEPTH.HUD_GRAPHICS);
 
-    const topLabelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
-      ...labelStyle,
-      color: '#12303a',
-    };
-
-    this.add.text(24, 12, 'ВЫ', topLabelStyle).setDepth(21);
+    // Подписи сторон под HP-полосами.
     this.add
-      .text(GAME.width - 24, 12, 'ПРОТИВНИК', topLabelStyle)
-      .setOrigin(1, 0)
-      .setDepth(21);
-
-    this.statusText = this.add
-      .text(GAME.width / 2, 12, '', {
-        ...labelStyle,
-        fontSize: '22px',
-        color: '#fff4dc',
-        stroke: '#12303a',
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(21);
-
-    // Строка уровня и фазы: по центру между HP-барами, под статусом и над ветром.
-    this.levelText = this.add
-      .text(GAME.width / 2, 40, '', {
-        ...topLabelStyle,
-        fontSize: '13px',
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(21);
-
-    // Ветер: подпись со стрелкой и числом + двусторонняя шкала по центру под HP-барами.
-    this.windText = this.add
-      .text(GAME.width / 2, 64, '', {
-        ...topLabelStyle,
-        fontSize: '15px',
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(21);
-
-    // Активные утилиты игрока: строка слева под HP-баром, не пересекается со шкалой ветра.
-    this.utilityText = this.add
-      .text(24, 66, '', {
-        ...topLabelStyle,
-        fontSize: '14px',
-      })
-      .setDepth(21);
-
-    // Таймер хода игрока: текст и полоса справа под HP-баром врага.
-    this.turnTimerText = this.add
-      .text(TURN_TIMER_HUD.textX, TURN_TIMER_HUD.textY, 'ВРЕМЯ —', {
-        ...topLabelStyle,
-        fontSize: `${TURN_TIMER_HUD.fontSize}px`,
-      })
-      .setOrigin(1, 0)
-      .setDepth(21);
-
-    this.angleText = this.add
-      .text(24, GAME.height - 124, '', {
-        ...labelStyle,
-        fontSize: '20px',
-        color: '#12303a',
-      })
-      .setDepth(21);
-    this.powerText = this.add
-      .text(24, GAME.height - 94, '', {
-        ...labelStyle,
-        fontSize: '20px',
-        color: '#12303a',
-      })
-      .setDepth(21);
-
-    // Топливо: подпись и полоса в нижней левой части, под УГОЛ/СИЛА.
-    this.fuelText = this.add
-      .text(24, GAME.height - 68, '', {
-        ...topLabelStyle,
-        fontSize: '15px',
-      })
-      .setDepth(21);
-
+      .text(L.hpLeftX, HUD_LAYOUT.hpLabelY, 'ВЫ', textStyle(HUD_LAYOUT.hpLabelSize, UI.textMuted))
+      .setDepth(DEPTH.HUD_TEXT);
     this.add
       .text(
+        L.hpRightX + HUD_LAYOUT.hpBarWidth,
+        HUD_LAYOUT.hpLabelY,
+        'ПРОТИВНИК',
+        textStyle(HUD_LAYOUT.hpLabelSize, UI.textMuted),
+      )
+      .setOrigin(1, 0)
+      .setDepth(DEPTH.HUD_TEXT);
+
+    // Центральная таблетка: статус хода + строка уровня/фазы.
+    createPill(this, {
+      x: GAME.width / 2,
+      y: HUD_LAYOUT.centerPillY,
+      width: HUD_LAYOUT.centerPillWidth,
+      height: HUD_LAYOUT.centerPillHeight,
+      radius: HUD_LAYOUT.centerPillRadius,
+    }).root.setDepth(DEPTH.HUD_BACK);
+
+    this.statusText = this.add
+      .text(
         GAME.width / 2,
-        GAME.height - 15,
-        '1/2/3 — оружие · Q/E — движение · ПРОБЕЛ — выстрел · ESC — пауза',
-        {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: '13px',
-          color: '#12303a',
-        },
+        HUD_LAYOUT.centerPillY + HUD_LAYOUT.statusOffsetY,
+        '',
+        textStyle(HUD_LAYOUT.statusSize, UI.textLight),
       )
       .setOrigin(0.5, 0.5)
-      .setDepth(21);
+      .setDepth(DEPTH.HUD_TEXT);
 
-    this.fireButton = this.add
-      .rectangle(GAME.width / 2, GAME.height - 54, 190, 52, COLORS.fireButton)
-      .setStrokeStyle(3, COLORS.ink)
-      .setDepth(22)
-      .setInteractive({ useHandCursor: true });
-
-    this.fireLabel = this.add
-      .text(GAME.width / 2, GAME.height - 54, 'ОГОНЬ!', {
-        ...labelStyle,
-        fontSize: '24px',
-        color: '#12303a',
-      })
-      .setOrigin(0.5)
-      .setDepth(23);
-
-    this.fireButton.on('pointerdown', () => {
-      if (this.isPlayerControl()) this.launchShot('player');
-    });
-
-    // Экранные кнопки движения: слева от «ОГОНЬ!», в нижней зоне (не мешают прицелу).
-    const moveY = GAME.height - 56;
-    const moveStyle: Phaser.Types.GameObjects.Text.TextStyle = {
-      ...labelStyle,
-      fontSize: '22px',
-      color: '#fff4dc',
-    };
-    this.moveLeftButton = this.add
-      .rectangle(272, moveY, 56, 48, COLORS.panelLight)
-      .setStrokeStyle(3, COLORS.ink)
-      .setDepth(22)
-      .setInteractive({ useHandCursor: true });
-    this.moveRightButton = this.add
-      .rectangle(340, moveY, 56, 48, COLORS.panelLight)
-      .setStrokeStyle(3, COLORS.ink)
-      .setDepth(22)
-      .setInteractive({ useHandCursor: true });
-    this.add.text(272, moveY, '◀', moveStyle).setOrigin(0.5).setDepth(23);
-    this.add.text(340, moveY, '▶', moveStyle).setOrigin(0.5).setDepth(23);
-
-    this.moveLeftButton.on('pointerdown', () => {
-      if (this.canPlayerMove()) this.moveLeftHeld = true;
-    });
-    this.moveRightButton.on('pointerdown', () => {
-      if (this.canPlayerMove()) this.moveRightHeld = true;
-    });
-    this.moveLeftButton.on('pointerup', () => {
-      this.moveLeftHeld = false;
-    });
-    this.moveRightButton.on('pointerup', () => {
-      this.moveRightHeld = false;
-    });
-    this.moveLeftButton.on('pointerout', () => {
-      this.moveLeftHeld = false;
-    });
-    this.moveRightButton.on('pointerout', () => {
-      this.moveRightHeld = false;
-    });
-
-    // Кнопка паузы: справа под таймером хода; клик работает только в бою.
-    this.pauseButton = this.add
-      .rectangle(
-        PAUSE_BUTTON_HUD.centerX,
-        PAUSE_BUTTON_HUD.centerY,
-        PAUSE_BUTTON_HUD.width,
-        PAUSE_BUTTON_HUD.height,
-        COLORS.panelLight,
+    this.levelText = this.add
+      .text(
+        GAME.width / 2,
+        HUD_LAYOUT.centerPillY + HUD_LAYOUT.levelOffsetY,
+        '',
+        textStyle(HUD_LAYOUT.levelSize, UI.textMuted),
       )
-      .setStrokeStyle(PAUSE_BUTTON_HUD.strokeWidth, COLORS.ink)
-      .setDepth(22)
-      .setInteractive({ useHandCursor: true });
-    this.add
-      .text(PAUSE_BUTTON_HUD.centerX, PAUSE_BUTTON_HUD.centerY, 'ПАУЗА', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: `${PAUSE_BUTTON_HUD.fontSize}px`,
-        fontStyle: 'bold',
-        color: '#fff4dc',
-      })
-      .setOrigin(0.5)
-      .setDepth(23);
-    this.pauseButton.on('pointerdown', () => {
-      if (this.mode === 'playing' && this.turn.state !== TURN_STATE.BATTLE_END) {
-        this.openPause();
-      }
-    });
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH.HUD_TEXT);
 
+    // Ветер: компактное число под двусторонней шкалой (сама шкала — в updateWindHud).
+    this.windText = this.add
+      .text(
+        GAME.width / 2,
+        HUD_LAYOUT.windBarY + HUD_LAYOUT.windTextOffsetY,
+        '',
+        textStyle(HUD_LAYOUT.windTextSize, UI.textMuted),
+      )
+      .setOrigin(0.5, 0)
+      .setDepth(DEPTH.HUD_TEXT);
+
+    // Активные утилиты игрока: мелкая приглушённая строка под HP-баром.
+    this.utilityText = this.add
+      .text(L.hpLeftX, HUD_LAYOUT.utilityY, '', textStyle(HUD_LAYOUT.utilitySize, UI.textMuted))
+      .setDepth(DEPTH.HUD_TEXT);
+
+    // Таймер хода игрока: тёмная таблетка с полосой рисуется в updateTurnTimerHud.
+    this.turnTimerText = this.add
+      .text(
+        HUD_LAYOUT.timerTextX,
+        HUD_LAYOUT.timerTextY,
+        'ВРЕМЯ —',
+        textStyle(HUD_LAYOUT.timerTextSize, UI.textLight),
+      )
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH.HUD_TEXT);
+
+    // Пауза: компактная 3D-кнопка справа под таймером; клик работает только в бою.
+    const pauseButton = create3DButton(this, {
+      x: L.pauseX,
+      y: L.pauseY,
+      width: L.pauseWidth,
+      height: L.pauseHeight,
+      radius: L.pauseHeight / 2,
+      label: 'ПАУЗА',
+      fontSize: Math.round(HUD_LAYOUT.pauseFontSize * s),
+      scheme: 'secondary',
+      onClick: () => {
+        if (this.mode === 'playing' && this.turn.state !== TURN_STATE.BATTLE_END) {
+          this.openPause();
+        }
+      },
+    });
+    pauseButton.root.setDepth(DEPTH.HUD_BUTTON);
+
+    // Таблетки УГОЛ / СИЛА внизу слева, над топливом и кнопками движения.
+    const aimPillY = HUD_LAYOUT.aimPillCenterY;
+    createPill(this, {
+      x: L.anglePillX,
+      y: aimPillY,
+      width: HUD_LAYOUT.aimPillWidth,
+      height: HUD_LAYOUT.aimPillHeight,
+      radius: HUD_LAYOUT.aimPillRadius,
+    }).root.setDepth(DEPTH.HUD_BACK);
+    createPill(this, {
+      x: L.powerPillX,
+      y: aimPillY,
+      width: HUD_LAYOUT.aimPillWidth,
+      height: HUD_LAYOUT.aimPillHeight,
+      radius: HUD_LAYOUT.aimPillRadius,
+    }).root.setDepth(DEPTH.HUD_BACK);
+
+    this.angleText = this.add
+      .text(
+        L.anglePillX,
+        aimPillY + HUD_LAYOUT.aimValueOffsetY,
+        '',
+        textStyle(HUD_LAYOUT.aimValueSize, UI.textLight),
+      )
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH.HUD_TEXT);
+    this.powerText = this.add
+      .text(
+        L.powerPillX,
+        aimPillY + HUD_LAYOUT.aimValueOffsetY,
+        '',
+        textStyle(HUD_LAYOUT.aimValueSize, UI.textLight),
+      )
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH.HUD_TEXT);
+    this.add
+      .text(
+        L.anglePillX,
+        aimPillY + HUD_LAYOUT.aimLabelOffsetY,
+        'УГОЛ',
+        textStyle(HUD_LAYOUT.aimLabelSize, UI.textMuted),
+      )
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH.HUD_TEXT);
+    this.add
+      .text(
+        L.powerPillX,
+        aimPillY + HUD_LAYOUT.aimLabelOffsetY,
+        'СИЛА',
+        textStyle(HUD_LAYOUT.aimLabelSize, UI.textMuted),
+      )
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH.HUD_TEXT);
+
+    // Топливо: тёмная капсула с жёлтой полосой внутри (полоса — в updateFuelHud).
+    createPill(this, {
+      x: L.fuelPillX,
+      y: HUD_LAYOUT.bottomRowY,
+      width: L.fuelPillWidth,
+      height: HUD_LAYOUT.fuelHeight,
+    }).root.setDepth(DEPTH.HUD_BACK);
+    this.add
+      .text(
+        L.fuelStartX,
+        HUD_LAYOUT.bottomRowY + HUD_LAYOUT.fuelLabelOffsetY,
+        'ТОПЛИВО',
+        textStyle(HUD_LAYOUT.fuelLabelSize, UI.textMuted),
+      )
+      .setDepth(DEPTH.HUD_TEXT);
+
+    // Кнопки движения ◀ ▶ (3D, с удержанием; масштабируются touchScale).
+    const moveRadius = HUD_LAYOUT.moveRadius * s;
+    const moveFontSize = Math.round(HUD_LAYOUT.moveFontSize * s);
+    this.moveLeftButton = create3DButton(this, {
+      x: L.moveLeftX,
+      y: HUD_LAYOUT.bottomRowY,
+      width: L.moveSize,
+      height: L.moveSize,
+      radius: moveRadius,
+      label: '◀',
+      fontSize: moveFontSize,
+      scheme: 'secondary',
+    });
+    this.moveLeftButton.root.setDepth(DEPTH.HUD_BUTTON);
+    this.moveRightButton = create3DButton(this, {
+      x: L.moveRightX,
+      y: HUD_LAYOUT.bottomRowY,
+      width: L.moveSize,
+      height: L.moveSize,
+      radius: moveRadius,
+      label: '▶',
+      fontSize: moveFontSize,
+      scheme: 'secondary',
+    });
+    this.moveRightButton.root.setDepth(DEPTH.HUD_BUTTON);
+    this.bindMoveButton(this.moveLeftButton, 'left');
+    this.bindMoveButton(this.moveRightButton, 'right');
+
+    // Карточка активного оружия + панель выбора + главная 3D-кнопка «ОГОНЬ!».
     this.createWeaponHud();
+    this.fireButton3D = create3DButton(this, {
+      x: L.fireX,
+      y: L.fireY,
+      width: L.fireWidth,
+      height: L.fireHeight,
+      radius: HUD_LAYOUT.fireRadius * s,
+      label: 'ОГОНЬ!',
+      fontSize: Math.round(HUD_LAYOUT.fireFontSize * s),
+      scheme: 'fire',
+      onClick: () => {
+        if (this.isPlayerControl()) this.launchShot('player');
+      },
+    });
+    this.fireButton3D.root.setDepth(DEPTH.HUD_BUTTON);
   }
 
-  /** Кнопки-карточки оружия в нижней правой части HUD: название, заряд и подсветка выбора. */
+  /** Удержание кнопки движения: pointerdown → движение, отпускание/уход курсора → стоп. */
+  private bindMoveButton(button: Button3D, direction: 'left' | 'right'): void {
+    const setHeld = (held: boolean): void => {
+      if (direction === 'left') {
+        this.moveLeftHeld = held;
+      } else {
+        this.moveRightHeld = held;
+      }
+    };
+    button.hitArea.on('pointerdown', () => {
+      if (this.canPlayerMove()) setHeld(true);
+    });
+    button.hitArea.on('pointerup', () => setHeld(false));
+    button.hitArea.on('pointerout', () => setHeld(false));
+  }
+
+  /** Карточка активного оружия, скрытая панель выбора оружия и её строки. */
   private createWeaponHud(): void {
-    const { cardWidth, cardHeight, gap, rightMargin, centerY, titleOffsetY, ammoOffsetY } =
-      WEAPON_HUD;
-    const totalWidth = WEAPONS.length * cardWidth + (WEAPONS.length - 1) * gap;
-    const startX = GAME.width - rightMargin - totalWidth;
-    this.weaponCards = [];
+    const L = this.hud;
+    const s = L.scale;
+
+    this.weaponCardRoot = this.add.container(L.cardX, L.cardY).setDepth(DEPTH.HUD_BUTTON);
+    this.weaponCardGraphics = this.add.graphics();
+    this.weaponCardRoot.add(this.weaponCardGraphics);
+    this.weaponCardBadgeGraphics = this.add.graphics();
+    this.weaponCardRoot.add(this.weaponCardBadgeGraphics);
+    this.weaponCardAmmoText = this.add
+      .text(0, 0, '', textStyle(Math.round(HUD_LAYOUT.cardBadgeFontSize * s), UI.textLight))
+      .setOrigin(0.5, 0.5);
+    this.weaponCardRoot.add(this.weaponCardAmmoText);
+
+    const cardHitArea = this.add
+      .rectangle(0, 0, L.cardSize, L.cardSize, 0x000000, 0.001)
+      .setInteractive({ useHandCursor: true });
+    cardHitArea.on('pointerdown', () => this.toggleWeaponSelector());
+    this.weaponCardRoot.add(cardHitArea);
+
+    this.weaponCardIcon = null;
+    this.weaponCardWeaponId = '';
+    this.weaponSelectorOpen = false;
+
+    this.weaponSelectorRoot = this.add
+      .container(L.selectorX, L.selectorY)
+      .setDepth(DEPTH.HUD_TOP)
+      .setVisible(false);
+    const panel = this.add.graphics();
+    this.drawWeaponSelectorPanel(
+      panel,
+      L.selectorWidth,
+      L.selectorHeight,
+      HUD_LAYOUT.selectorRadius,
+    );
+    this.weaponSelectorRoot.add(panel);
+
+    this.weaponSelectorRows = [];
+    const rowWidth = L.selectorRowWidth;
+    const rowHeight = L.selectorRowHeight;
+    const iconSize = HUD_LAYOUT.selectorIconSize * s;
+    const iconX = -rowWidth / 2 + (HUD_LAYOUT.selectorIconInset + HUD_LAYOUT.selectorIconSize / 2) * s;
+    const nameX =
+      -rowWidth / 2 +
+      (HUD_LAYOUT.selectorIconInset + HUD_LAYOUT.selectorIconSize + HUD_LAYOUT.selectorTextGap) * s;
+    const statusX = rowWidth / 2 - HUD_LAYOUT.selectorStatusInset * s;
+    const firstRowY = -L.selectorHeight / 2 + L.selectorPadding + rowHeight / 2;
 
     WEAPONS.forEach((weapon, index) => {
-      const x = startX + index * (cardWidth + gap) + cardWidth / 2;
-      const background = this.add
-        .rectangle(x, centerY, cardWidth, cardHeight, COLORS.panel)
-        .setStrokeStyle(3, COLORS.ink)
-        .setDepth(22)
-        .setInteractive({ useHandCursor: true });
+      const rowY = firstRowY + index * (rowHeight + L.selectorRowGap);
+      const background = this.add.graphics().setPosition(0, rowY);
+      const icon = SpriteFactory.createWeaponIcon(this, weapon.id, iconSize).setPosition(iconX, rowY);
       const nameText = this.add
-        .text(x, centerY + titleOffsetY, `${index + 1}. ${weapon.name}`, {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: '13px',
-          fontStyle: 'bold',
-          color: '#fff4dc',
-        })
-        .setOrigin(0.5)
-        .setDepth(23);
-      const ammoText = this.add
-        .text(x, centerY + ammoOffsetY, '', {
-          fontFamily: 'system-ui, sans-serif',
-          fontSize: '14px',
-          fontStyle: 'bold',
-          color: '#fff4dc',
-        })
-        .setOrigin(0.5)
-        .setDepth(23);
+        .text(
+          nameX,
+          rowY,
+          `${index + 1}. ${weapon.name}`,
+          textStyle(Math.round(HUD_LAYOUT.selectorNameSize * s), UI.textLight),
+        )
+        .setOrigin(0, 0.5);
+      const statusText = this.add
+        .text(
+          statusX,
+          rowY,
+          '',
+          textStyle(Math.round(HUD_LAYOUT.selectorStatusSize * s), UI.textMuted),
+        )
+        .setOrigin(1, 0.5);
+      const hitArea = this.add
+        .rectangle(0, rowY, rowWidth, rowHeight, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true });
+      hitArea.on('pointerdown', () => this.onWeaponRowClick(weapon));
 
-      background.on('pointerdown', () => this.selectPlayerWeapon(weapon));
-      this.weaponCards.push({ weapon, background, nameText, ammoText });
+      this.weaponSelectorRoot?.add([background, icon, nameText, statusText, hitArea]);
+      this.weaponSelectorRows.push({
+        weapon,
+        background,
+        hitArea,
+        icon,
+        nameText,
+        statusText,
+        width: rowWidth,
+        height: rowHeight,
+      });
     });
   }
 
-  /** Перерисовывает карточки оружия; вызывается только при выборе/выстреле/начале хода. */
+  /** Фон панели выбора оружия: тень, тёмная панель, светлая кромка и верхний блик. */
+  private drawWeaponSelectorPanel(
+    g: Phaser.GameObjects.Graphics,
+    width: number,
+    height: number,
+    radius: number,
+  ): void {
+    const halfW = width / 2;
+    const halfH = height / 2;
+    g.clear();
+    g.fillStyle(toPhaserColor(UI.panelEdge), 0.7);
+    g.fillRoundedRect(-halfW, -halfH + 5, width, height, radius);
+    g.fillStyle(toPhaserColor(UI.panel), 0.96);
+    g.fillRoundedRect(-halfW, -halfH, width, height, radius);
+    g.lineStyle(2, toPhaserColor(UI.panelLight), 0.9);
+    g.strokeRoundedRect(-halfW + 1, -halfH + 1, width - 2, height - 2, Math.max(0, radius - 1));
+    g.fillStyle(0xffffff, 0.06);
+    g.fillRoundedRect(-halfW + 10, -halfH + 4, width - 20, 12, 6);
+  }
+
+  /** Рисует фон и рамку карточки активного оружия и круглый бейдж боезапаса. */
+  private drawWeaponCard(available: boolean): void {
+    if (!this.weaponCardRoot) return;
+    const L = this.hud;
+    const s = L.scale;
+    const g = this.weaponCardGraphics;
+    const size = L.cardSize;
+    const half = size / 2;
+    const radius = Math.min(HUD_LAYOUT.cardRadius * s, size / 2);
+    const edge = 4 * s;
+    const faceHeight = size - edge;
+    const faceRadius = Math.min(radius, faceHeight / 2);
+
+    g.clear();
+    // Тёмная нижняя грань «пухлой» карточки.
+    g.fillStyle(toPhaserColor(UI.panelEdge), 1);
+    g.fillRoundedRect(-half, -half, size, size, radius);
+    // Лицевая часть с мягким градиентом.
+    g.fillStyle(toPhaserColor(UI.panel), 1);
+    g.fillGradientStyle(
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panel),
+      toPhaserColor(UI.panel),
+      1,
+      1,
+      1,
+      1,
+    );
+    g.fillRoundedRect(-half, -half, size, faceHeight, faceRadius);
+    g.fillStyle(0xffffff, 0.08);
+    g.fillRoundedRect(
+      -half + 5 * s,
+      -half + 4 * s,
+      size - 10 * s,
+      faceHeight * 0.3,
+      Math.max(2, faceRadius - 5 * s),
+    );
+    // Светлая рамка (золотая, когда открыт выбор оружия).
+    g.lineStyle(
+      HUD_LAYOUT.cardBorderWidth,
+      toPhaserColor(this.weaponSelectorOpen ? UI.gold : UI.panelLight),
+      available ? 0.95 : 0.45,
+    );
+    g.strokeRoundedRect(-half + 1, -half + 1, size - 2, faceHeight - 2, Math.max(0, faceRadius - 1));
+
+    // Бейдж боезапаса в правом верхнем углу поверх иконки.
+    const badgeR = HUD_LAYOUT.cardBadgeRadius * s;
+    const badgeX = half - badgeR - HUD_LAYOUT.cardBadgeInset * s;
+    const badgeY = -half + badgeR + HUD_LAYOUT.cardBadgeInset * s;
+    const badge = this.weaponCardBadgeGraphics;
+    badge.clear();
+    badge.fillStyle(toPhaserColor(UI.hpBack), 0.94);
+    badge.fillCircle(badgeX, badgeY, badgeR);
+    badge.lineStyle(1.5, toPhaserColor(available ? UI.gold : UI.textMuted), available ? 0.9 : 0.5);
+    badge.strokeCircle(badgeX, badgeY, badgeR);
+    this.weaponCardAmmoText.setPosition(badgeX, badgeY);
+    this.weaponCardAmmoText.setColor(available ? UI.textLight : UI.textMuted);
+    this.weaponCardRoot.setAlpha(available ? 1 : 0.72);
+  }
+
+  /** Меняет SVG-иконку на карточке активного оружия (пересоздаёт Image из SpriteFactory). */
+  private setWeaponCardIcon(weaponId: string): void {
+    if (!this.weaponCardRoot) return;
+    if (this.weaponCardIcon) {
+      this.weaponCardIcon.destroy();
+      this.weaponCardIcon = null;
+    }
+    const iconSize = HUD_LAYOUT.cardIconSize * this.hud.scale;
+    const icon = SpriteFactory.createWeaponIcon(this, weaponId, iconSize);
+    icon.setPosition(0, -2 * this.hud.scale);
+    this.weaponCardRoot.addAt(icon, 1);
+    this.weaponCardIcon = icon;
+  }
+
+  /** Стиль строки панели выбора оружия: выбранная — золотой акцент, недоступная — приглушена. */
+  private drawWeaponSelectorRow(
+    row: WeaponSelectorRowView,
+    selected: boolean,
+    available: boolean,
+  ): void {
+    const g = row.background;
+    const w = row.width;
+    const h = row.height;
+    const halfW = w / 2;
+    const halfH = h / 2;
+    const radius = HUD_LAYOUT.selectorRowRadius * this.hud.scale;
+
+    g.clear();
+    if (selected) {
+      g.fillStyle(toPhaserColor(UI.panelLight), 0.98);
+      g.fillRoundedRect(-halfW, -halfH, w, h, radius);
+      g.lineStyle(2, toPhaserColor(UI.gold), 0.95);
+      g.strokeRoundedRect(-halfW + 1, -halfH + 1, w - 2, h - 2, Math.max(0, radius - 1));
+      g.fillStyle(toPhaserColor(UI.gold), 1);
+      g.fillRoundedRect(-halfW + 4, -halfH + 7, 4, h - 14, 2);
+    } else if (available) {
+      g.fillStyle(toPhaserColor(UI.panelLight), 0.5);
+      g.fillRoundedRect(-halfW, -halfH, w, h, radius);
+      g.lineStyle(1, toPhaserColor(UI.panelEdge), 0.9);
+      g.strokeRoundedRect(-halfW + 1, -halfH + 1, w - 2, h - 2, Math.max(0, radius - 1));
+    } else {
+      g.fillStyle(toPhaserColor(UI.panel), 0.55);
+      g.fillRoundedRect(-halfW, -halfH, w, h, radius);
+      g.lineStyle(1, toPhaserColor(UI.panelEdge), 0.6);
+      g.strokeRoundedRect(-halfW + 1, -halfH + 1, w - 2, h - 2, Math.max(0, radius - 1));
+    }
+  }
+
+  /** Открывает/закрывает панель выбора оружия по клику на карточку активного оружия. */
+  private toggleWeaponSelector(): void {
+    if (!this.isPlayerControl() || !this.weaponSelectorRoot) return;
+    this.weaponSelectorOpen = !this.weaponSelectorOpen;
+    this.weaponSelectorRoot.setVisible(this.weaponSelectorOpen);
+    this.updateWeaponHud();
+  }
+
+  /** Закрывает панель выбора оружия (без перерисовки HUD). */
+  private closeWeaponSelector(): void {
+    if (!this.weaponSelectorOpen) return;
+    this.weaponSelectorOpen = false;
+    this.weaponSelectorRoot?.setVisible(false);
+  }
+
+  private onWeaponRowClick(weapon: WeaponConfig): void {
+    if (!this.isPlayerControl()) return;
+    this.selectPlayerWeapon(weapon);
+  }
+
+  /** Перерисовывает карточку активного оружия и строки панели выбора. */
   private updateWeaponHud(): void {
+    if (!this.weaponCardRoot || !this.weaponSelectorRoot) return;
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
-    for (const card of this.weaponCards) {
-      const { weapon } = card;
+    const active = this.playerWeapon;
+    const activeUnlocked = isWeaponUnlocked(active, ownTurn);
+    const activeAvailable = canUseWeapon(active, this.playerAmmo, ownTurn);
+
+    if (this.weaponCardWeaponId !== active.id) {
+      this.weaponCardWeaponId = active.id;
+      this.setWeaponCardIcon(active.id);
+    }
+    this.drawWeaponCard(activeAvailable);
+    const activeRemaining = this.playerAmmo[active.id] ?? 0;
+    if (!activeUnlocked) {
+      this.weaponCardAmmoText.setText('—');
+    } else if (active.ammo === -1) {
+      this.weaponCardAmmoText.setText('∞');
+    } else {
+      this.weaponCardAmmoText.setText(`${Math.max(0, activeRemaining)}`);
+    }
+
+    const playerControl = this.isPlayerControl();
+    for (const row of this.weaponSelectorRows) {
+      const weapon = row.weapon;
       const unlocked = isWeaponUnlocked(weapon, ownTurn);
       const available = canUseWeapon(weapon, this.playerAmmo, ownTurn);
-      const selected = this.playerWeapon.id === weapon.id;
-
-      if (selected) {
-        card.background.setFillStyle(COLORS.fireButton);
-        card.background.setStrokeStyle(4, COLORS.ink);
-      } else if (available) {
-        card.background.setFillStyle(COLORS.panel);
-        card.background.setStrokeStyle(3, COLORS.ink);
-      } else {
-        card.background.setFillStyle(COLORS.fireButtonDisabled);
-        card.background.setStrokeStyle(2, COLORS.ink);
-      }
-      card.background.setAlpha(available ? 1 : 0.8);
-
-      const textColor = selected ? '#12303a' : available ? '#fff4dc' : '#d5dede';
-      card.nameText.setColor(textColor);
-      card.ammoText.setColor(textColor);
-
+      const selected = active.id === weapon.id;
       const remaining = this.playerAmmo[weapon.id] ?? 0;
+
       if (!unlocked) {
-        card.ammoText.setText(`Ход ${weapon.turnDelay}`);
+        row.statusText.setText(`Ход ${weapon.turnDelay}`);
       } else if (weapon.ammo === -1) {
-        card.ammoText.setText('∞');
+        row.statusText.setText('∞');
       } else {
-        card.ammoText.setText(`${Math.max(0, remaining)}`);
+        row.statusText.setText(`${Math.max(0, remaining)}`);
       }
 
-      if (card.background.input) {
-        card.background.input.enabled = available;
+      row.nameText.setColor(selected ? UI.gold : available ? UI.textLight : UI.textMuted);
+      row.statusText.setColor(selected ? UI.gold : UI.textMuted);
+      row.nameText.setAlpha(available ? 1 : 0.55);
+      row.statusText.setAlpha(available ? 1 : 0.55);
+      row.icon.setAlpha(available ? 1 : 0.35);
+      this.drawWeaponSelectorRow(row, selected, available);
+
+      if (row.hitArea.input) {
+        row.hitArea.input.enabled = available && playerControl && this.weaponSelectorOpen;
       }
     }
   }
@@ -1207,10 +1772,15 @@ export class GameScene extends Phaser.Scene {
     if (!this.isPlayerControl()) return;
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
     if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
-    if (this.playerWeapon.id === weapon.id) return;
+    if (this.playerWeapon.id === weapon.id) {
+      this.closeWeaponSelector();
+      this.updateWeaponHud();
+      return;
+    }
 
     this.playerWeapon = weapon;
     this.clampPlayerAngle();
+    this.closeWeaponSelector();
     this.updateWeaponHud();
     analytics.track('weapon_selected', { weapon_id: weapon.id });
   }
@@ -1247,55 +1817,321 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createResultLayer(): void {
-    this.resultLayer = this.add.container(0, 0).setDepth(40).setVisible(false);
+    this.resultLayer = this.add.container(0, 0).setDepth(DEPTH.RESULT).setVisible(false);
 
-    const shade = this.add
-      .rectangle(0, 0, GAME.width, GAME.height, COLORS.ink, 0.72)
-      .setOrigin(0, 0);
-    const panel = this.add
-      .rectangle(GAME.width / 2, GAME.height / 2 - 10, 560, 280, COLORS.cream)
-      .setStrokeStyle(4, COLORS.ink);
+    const shade = this.add.graphics();
+    shade.fillStyle(toPhaserColor(UI.hpBack), RESULT_UI.shadeAlpha);
+    shade.fillRect(0, 0, GAME.width, GAME.height);
+    this.resultLayer.add(shade);
+
+    this.resultCard = this.add.container(RESULT_UI.cardX, RESULT_UI.cardY);
+    this.resultLayer.add(this.resultCard);
+
+    this.resultCardGraphics = this.add.graphics();
+    this.resultGlowGraphics = this.add.graphics();
+    this.resultIconGraphics = this.add.graphics();
+    this.resultCard.add([
+      this.resultCardGraphics,
+      this.resultGlowGraphics,
+      this.resultIconGraphics,
+    ]);
 
     this.resultTitle = this.add
-      .text(GAME.width / 2, GAME.height / 2 - 92, '', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '48px',
-        fontStyle: 'bold',
-        color: '#12303a',
-      })
-      .setOrigin(0.5);
+      .text(0, RESULT_UI.titleY, '', textStyle(RESULT_UI.titleFontSize, UI.gold))
+      .setOrigin(0.5)
+      .setStroke(UI.panelEdge, RESULT_UI.titleStroke)
+      .setShadow(
+        0,
+        RESULT_UI.titleShadowOffsetY,
+        UI.panelEdge,
+        RESULT_UI.titleShadowBlur,
+        true,
+        true,
+      );
+    this.resultCard.add(this.resultTitle);
 
     this.resultSubtitle = this.add
-      .text(GAME.width / 2, GAME.height / 2 - 34, '', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '20px',
-        color: '#12303a',
-      })
+      .text(
+        0,
+        RESULT_UI.subtitleY,
+        '',
+        textStyle(RESULT_UI.subtitleFontSize, UI.textMuted, { fontStyle: 'normal' }),
+      )
+      .setOrigin(0.5)
+      .setAlign('center')
+      .setWordWrapWidth(RESULT_UI.subtitleWrapWidth);
+    this.resultCard.add(this.resultSubtitle);
+
+    this.resultStatsGraphics = this.add.graphics();
+    this.resultCard.add(this.resultStatsGraphics);
+
+    const statSpacing = RESULT_UI.statWidth + RESULT_UI.statGap;
+    const valueStyle = textStyle(RESULT_UI.statValueSize, UI.textLight);
+    const labelStyle = textStyle(RESULT_UI.statLabelSize, UI.textMuted);
+    this.resultTurnsText = this.add
+      .text(-statSpacing, RESULT_UI.statValueY, '0', { ...valueStyle })
       .setOrigin(0.5);
-
-    const resultButton = this.add
-      .rectangle(GAME.width / 2, GAME.height / 2 + 52, 240, 56, COLORS.fireButton)
-      .setStrokeStyle(3, COLORS.ink)
-      .setInteractive({ useHandCursor: true });
-    this.resultButtonLabel = this.add
-      .text(GAME.width / 2, GAME.height / 2 + 52, 'ЗАНОВО (R)', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '21px',
-        fontStyle: 'bold',
-        color: '#12303a',
-      })
+    this.resultAccuracyText = this.add
+      .text(0, RESULT_UI.statValueY, '0', { ...valueStyle })
       .setOrigin(0.5);
-
-    resultButton.on('pointerdown', () => this.continueFromResult());
-
-    this.resultLayer.add([
-      shade,
-      panel,
-      this.resultTitle,
-      this.resultSubtitle,
-      resultButton,
-      this.resultButtonLabel,
+    this.resultDamageText = this.add
+      .text(statSpacing, RESULT_UI.statValueY, '0', { ...valueStyle })
+      .setOrigin(0.5);
+    const turnsLabel = this.add
+      .text(-statSpacing, RESULT_UI.statLabelY, 'ХОДЫ', { ...labelStyle })
+      .setOrigin(0.5);
+    const accuracyLabel = this.add
+      .text(0, RESULT_UI.statLabelY, 'ТОЧНОСТЬ', { ...labelStyle })
+      .setOrigin(0.5);
+    const damageLabel = this.add
+      .text(statSpacing, RESULT_UI.statLabelY, 'УРОН', { ...labelStyle })
+      .setOrigin(0.5);
+    this.resultCard.add([
+      this.resultTurnsText,
+      this.resultAccuracyText,
+      this.resultDamageText,
+      turnsLabel,
+      accuracyLabel,
+      damageLabel,
     ]);
+
+    this.resultButton = create3DButton(this, {
+      x: 0,
+      y: RESULT_UI.buttonY,
+      width: RESULT_UI.buttonWidth,
+      height: RESULT_UI.buttonHeight,
+      radius: RESULT_UI.buttonRadius,
+      label: 'ЗАНОВО (R)',
+      fontSize: RESULT_UI.buttonFontSize,
+      scheme: 'fire',
+      enabled: false,
+      onClick: () => this.continueFromResult(),
+    });
+    this.resultCard.add(this.resultButton.root);
+
+    this.drawResultStats();
+    this.drawResultVisuals(true);
+    this.resultCard.setScale(RESULT_UI.popInScale).setAlpha(0);
+  }
+
+  /** Фон карточки результата: тень, тёмный градиент, кромки и рамка цвета исхода. */
+  private drawResultCard(playerWon: boolean): void {
+    const g = this.resultCardGraphics;
+    const width = RESULT_UI.cardWidth;
+    const height = RESULT_UI.cardHeight;
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const radius = RESULT_UI.cardRadius;
+    const faceHeight = height - RESULT_UI.cardEdgeDepth;
+    const faceRadius = Math.min(radius, faceHeight / 2);
+    const frameColor = toPhaserColor(playerWon ? UI.gold : UI.red);
+
+    g.clear();
+    // Мягкая тень под карточкой.
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(-halfW, -halfH + 10, width, height, radius);
+    // Тёмная нижняя грань карточки.
+    g.fillStyle(toPhaserColor(UI.panelEdge), 1);
+    g.fillRoundedRect(-halfW, -halfH, width, height, radius);
+    // Лицевая часть: вертикальный градиент panelLight → panel.
+    g.fillGradientStyle(
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panel),
+      toPhaserColor(UI.panel),
+      1,
+      1,
+      1,
+      1,
+    );
+    g.fillRoundedRect(-halfW, -halfH, width, faceHeight, faceRadius);
+    // Дополнительная тёмная полоса в нижней части лица для глубины.
+    g.fillStyle(toPhaserColor(UI.panelEdge), 0.22);
+    g.fillRoundedRect(
+      -halfW + 3,
+      -halfH + faceHeight * 0.58,
+      width - 6,
+      faceHeight * 0.42 - 1,
+      Math.max(0, faceRadius - 3),
+    );
+    // Верхний глянцевый блик.
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRoundedRect(-halfW + 14, -halfH + 6, width - 28, 18, 9);
+    // Внутренняя светлая кромка.
+    g.lineStyle(2, 0xffffff, 0.14);
+    g.strokeRoundedRect(
+      -halfW + 3,
+      -halfH + 3,
+      width - 6,
+      faceHeight - 6,
+      Math.max(0, faceRadius - 3),
+    );
+    // Тонкая цветная рамка (золото/красный).
+    g.lineStyle(2, frameColor, 0.5);
+    g.strokeRoundedRect(-halfW + 1, -halfH + 1, width - 2, height - 2, Math.max(0, radius - 1));
+  }
+
+  /** Свечение, лучи, звёзды и векторная иконка кубка для победы/поражения. */
+  private drawResultVisuals(playerWon: boolean): void {
+    const glow = this.resultGlowGraphics;
+    const icon = this.resultIconGraphics;
+    const accentColor = playerWon ? UI.gold : UI.red;
+    const outerColor = playerWon ? UI.gold : UI.blue;
+    const accent = toPhaserColor(accentColor);
+    const outer = toPhaserColor(outerColor);
+    const cardHalfW = RESULT_UI.cardWidth / 2;
+    const cardHalfH = RESULT_UI.cardHeight / 2;
+
+    glow.clear();
+    // Многослойное мягкое свечение за заголовком.
+    glow.fillStyle(outer, 0.05);
+    glow.fillEllipse(0, RESULT_UI.titleGlowY, cardHalfW * 2 - 70, 140);
+    glow.fillStyle(accent, 0.07);
+    glow.fillEllipse(0, RESULT_UI.titleGlowY, cardHalfW * 2 - 170, 108);
+    glow.fillStyle(accent, 0.1);
+    glow.fillEllipse(0, RESULT_UI.titleGlowY, cardHalfW * 2 - 280, 76);
+    // Свечение вокруг иконки.
+    glow.fillStyle(accent, 0.05);
+    glow.fillCircle(0, RESULT_UI.iconY, RESULT_UI.iconGlowRadius + 20);
+    glow.fillStyle(accent, 0.08);
+    glow.fillCircle(0, RESULT_UI.iconY, RESULT_UI.iconGlowRadius);
+    glow.fillStyle(accent, 0.12);
+    glow.fillCircle(0, RESULT_UI.iconY, RESULT_UI.iconGlowRadius - 16);
+    // Лучи-искры вокруг верхней части иконки.
+    const rayAngles = [-150, -120, -90, -60, -30];
+    for (const deg of rayAngles) {
+      const rad = Phaser.Math.DegToRad(deg);
+      const inner = RESULT_UI.iconGlowRadius + 4;
+      const outerR = inner + (deg === -90 ? 12 : 8);
+      glow.lineStyle(3, accent, playerWon ? 0.5 : 0.35);
+      glow.lineBetween(
+        Math.cos(rad) * inner,
+        RESULT_UI.iconY + Math.sin(rad) * inner,
+        Math.cos(rad) * outerR,
+        RESULT_UI.iconY + Math.sin(rad) * outerR,
+      );
+    }
+    // Декоративные звёздочки по углам.
+    drawSparkle(glow, -cardHalfW + 60, -cardHalfH + 88, 10, accent, 0.5);
+    drawSparkle(glow, cardHalfW - 58, -cardHalfH + 72, 12, accent, 0.42);
+    drawSparkle(glow, -cardHalfW + 138, -cardHalfH + 44, 5, accent, 0.35);
+    drawSparkle(glow, cardHalfW - 134, -cardHalfH + 128, 6, accent, 0.35);
+
+    this.drawTrophyIcon(icon, 0, RESULT_UI.iconY, playerWon);
+  }
+
+  /** Векторный кубок: золотой со звездой для победы, приглушённый с трещиной для поражения. */
+  private drawTrophyIcon(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    playerWon: boolean,
+  ): void {
+    const palette = playerWon
+      ? {
+          main: UI.gold,
+          light: THEME.colors.actors.player.light,
+          dark: THEME.colors.actors.player.shadow,
+          edge: THEME.colors.actors.player.dark,
+          emblem: '#fff7d6',
+        }
+      : {
+          main: THEME.colors.terrain.rockLight,
+          light: UI.textMuted,
+          dark: THEME.colors.terrain.rockDark,
+          edge: THEME.colors.terrain.rockDark,
+          emblem: THEME.colors.actors.enemy.light,
+        };
+
+    g.clear();
+    // Ручки кубка (кольца; внутреннюю половину перекроет чаша).
+    g.lineStyle(6, toPhaserColor(palette.dark), 1);
+    g.strokeCircle(cx - 23, cy - 22, 11);
+    g.strokeCircle(cx + 23, cy - 22, 11);
+    // Тень-основание под кубком.
+    g.fillStyle(toPhaserColor(UI.panelEdge), 0.55);
+    g.fillEllipse(cx, cy + 33, 56, 12);
+    // Ножка и подставка.
+    g.fillStyle(toPhaserColor(palette.dark), 1);
+    g.fillRoundedRect(cx - 5, cy + 2, 10, 18, 3);
+    g.fillRoundedRect(cx - 14, cy + 16, 28, 7, 3);
+    g.fillStyle(toPhaserColor(palette.edge), 1);
+    g.fillRoundedRect(cx - 22, cy + 21, 44, 9, 4);
+    g.fillStyle(toPhaserColor(palette.main), 1);
+    g.fillRoundedRect(cx - 20, cy + 21, 40, 5, 2.5);
+    // Чаша кубка.
+    const bowlPoints = [
+      new Phaser.Math.Vector2(cx - 22, cy - 36),
+      new Phaser.Math.Vector2(cx + 22, cy - 36),
+      new Phaser.Math.Vector2(cx + 16, cy - 8),
+      new Phaser.Math.Vector2(cx + 7, cy + 4),
+      new Phaser.Math.Vector2(cx, cy + 7),
+      new Phaser.Math.Vector2(cx - 7, cy + 4),
+      new Phaser.Math.Vector2(cx - 16, cy - 8),
+    ];
+    g.fillStyle(toPhaserColor(palette.dark), 1);
+    g.fillPoints(
+      bowlPoints.map((p) => new Phaser.Math.Vector2(p.x, p.y + 2)),
+      true,
+    );
+    g.fillStyle(toPhaserColor(palette.main), 1);
+    g.fillPoints(bowlPoints, true);
+    // Верхний обод.
+    g.fillStyle(toPhaserColor(palette.edge), 1);
+    g.fillRoundedRect(cx - 25, cy - 41, 50, 8, 4);
+    g.fillStyle(toPhaserColor(palette.light), 1);
+    g.fillRoundedRect(cx - 23, cy - 40, 46, 4, 2);
+    // Блик на чаше.
+    g.fillStyle(toPhaserColor(palette.light), 0.75);
+    g.fillRoundedRect(cx - 16, cy - 29, 6, 20, 3);
+    // Эмблема: звезда для победы или трещина для поражения.
+    if (playerWon) {
+      g.fillStyle(toPhaserColor(palette.emblem), 0.95);
+      g.fillPoints(buildStarPoints(cx, cy - 17, 9, 4, 5), true);
+    } else {
+      g.lineStyle(3, toPhaserColor(UI.panelEdge), 0.85);
+      g.lineBetween(cx + 3, cy - 33, cx - 3, cy - 20);
+      g.lineBetween(cx - 3, cy - 20, cx + 5, cy - 9);
+    }
+  }
+
+  /** Три тёмные ячейки статистики боя (ходы, точность, урон). */
+  private drawResultStats(): void {
+    const g = this.resultStatsGraphics;
+    const spacing = RESULT_UI.statWidth + RESULT_UI.statGap;
+    g.clear();
+    for (const x of [-spacing, 0, spacing]) {
+      const left = x - RESULT_UI.statWidth / 2;
+      const top = RESULT_UI.statsY - RESULT_UI.statHeight / 2;
+      g.fillStyle(toPhaserColor(UI.panelEdge), 0.7);
+      g.fillRoundedRect(
+        left,
+        top,
+        RESULT_UI.statWidth,
+        RESULT_UI.statHeight,
+        RESULT_UI.statRadius,
+      );
+      g.lineStyle(1.5, toPhaserColor(UI.panelLight), 0.85);
+      g.strokeRoundedRect(
+        left + 1,
+        top + 1,
+        RESULT_UI.statWidth - 2,
+        RESULT_UI.statHeight - 2,
+        Math.max(0, RESULT_UI.statRadius - 1),
+      );
+      g.fillStyle(0xffffff, 0.06);
+      g.fillRoundedRect(left + 6, top + 4, RESULT_UI.statWidth - 12, 12, 6);
+    }
+  }
+
+  /** Обновляет три значения статистики боя перед показом экрана результата. */
+  private updateResultStats(): void {
+    const { shotsFired, shotsHit, damageDealt } = this.battleStats;
+    const accuracy =
+      shotsFired > 0 ? `${Math.round((100 * shotsHit) / shotsFired)}%` : '—';
+    this.resultTurnsText.setText(`${this.turn.turnNumber}`);
+    this.resultAccuracyText.setText(accuracy);
+    this.resultDamageText.setText(`${damageDealt}`);
   }
 
   /** Оверлеи меню, паузы и настроек: создаются один раз в create(), скрыты по умолчанию. */
@@ -1309,6 +2145,7 @@ export class GameScene extends Phaser.Scene {
     return {
       root: this.add.container(0, 0).setDepth(depth).setVisible(false),
       buttons: [],
+      extraInputs: [],
     };
   }
 
@@ -1318,14 +2155,112 @@ export class GameScene extends Phaser.Scene {
     height: number,
     shadeAlpha: number,
     panelY: number,
+    titleY: number,
   ): void {
-    const shade = this.add
-      .rectangle(0, 0, GAME.width, GAME.height, COLORS.ink, shadeAlpha)
-      .setOrigin(0, 0);
-    const panel = this.add
-      .rectangle(GAME.width / 2, panelY, width, height, COLORS.cream)
-      .setStrokeStyle(OVERLAY_UI.panelStrokeWidth, COLORS.ink);
+    const shade = this.add.graphics();
+    shade.fillStyle(toPhaserColor(UI.hpBack), shadeAlpha);
+    shade.fillRect(0, 0, GAME.width, GAME.height);
+
+    const panel = this.add.graphics().setPosition(GAME.width / 2, panelY);
+    this.drawOverlayPanelCard(panel, width, height, titleY - panelY);
     layer.root.add([shade, panel]);
+  }
+
+  /** Тёмная фиолетово-синяя панель оверлея: тень, градиент, блик, свечение и рамка. */
+  private drawOverlayPanelCard(
+    g: Phaser.GameObjects.Graphics,
+    width: number,
+    height: number,
+    glowLocalY: number,
+  ): void {
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const radius = OVERLAY_LAYOUT.panelRadius;
+    const faceHeight = height - OVERLAY_LAYOUT.panelEdgeDepth;
+    const faceRadius = Math.min(radius, faceHeight / 2);
+    const accent = toPhaserColor(UI.gold);
+
+    g.clear();
+    // Тень под панелью.
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(-halfW, -halfH + 8, width, height, radius);
+    // Тёмная нижняя грань.
+    g.fillStyle(toPhaserColor(UI.panelEdge), 1);
+    g.fillRoundedRect(-halfW, -halfH, width, height, radius);
+    // Лицевая часть: градиент panelLight → panel.
+    g.fillGradientStyle(
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panel),
+      toPhaserColor(UI.panel),
+      1,
+      1,
+      1,
+      1,
+    );
+    g.fillRoundedRect(-halfW, -halfH, width, faceHeight, faceRadius);
+    // Верхний глянцевый блик.
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRoundedRect(-halfW + 14, -halfH + 5, width - 28, 16, 8);
+    // Мягкое золотое свечение за заголовком.
+    g.fillStyle(accent, 0.04);
+    g.fillEllipse(0, glowLocalY, width - OVERLAY_LAYOUT.glowWidthInset, OVERLAY_LAYOUT.glowHeight);
+    g.fillStyle(accent, 0.06);
+    g.fillEllipse(
+      0,
+      glowLocalY,
+      width - OVERLAY_LAYOUT.glowWidthInset - 80,
+      OVERLAY_LAYOUT.glowHeight - 26,
+    );
+    g.fillStyle(accent, 0.08);
+    g.fillEllipse(
+      0,
+      glowLocalY,
+      width - OVERLAY_LAYOUT.glowWidthInset - 170,
+      OVERLAY_LAYOUT.glowHeight - 52,
+    );
+    // Внутренняя светлая кромка.
+    g.lineStyle(OVERLAY_LAYOUT.panelBorderWidth, 0xffffff, 0.12);
+    g.strokeRoundedRect(
+      -halfW + 2,
+      -halfH + 2,
+      width - 4,
+      faceHeight - 4,
+      Math.max(0, faceRadius - 2),
+    );
+    // Тонкая золотая рамка по контуру.
+    g.lineStyle(OVERLAY_LAYOUT.panelBorderWidth, accent, 0.42);
+    g.strokeRoundedRect(-halfW + 1, -halfH + 1, width - 2, height - 2, Math.max(0, radius - 1));
+    // Декоративные искры в верхних углах.
+    drawSparkle(
+      g,
+      -halfW + OVERLAY_LAYOUT.sparkleInsetX,
+      -halfH + OVERLAY_LAYOUT.sparkleInsetY,
+      7,
+      accent,
+      0.45,
+    );
+    drawSparkle(
+      g,
+      halfW - OVERLAY_LAYOUT.sparkleInsetX,
+      -halfH + OVERLAY_LAYOUT.sparkleInsetY,
+      5,
+      accent,
+      0.32,
+    );
+  }
+
+  /** Единый стиль заголовков оверлеев: тёмная обводка и тень. */
+  private styleOverlayTitle(title: Phaser.GameObjects.Text): void {
+    title.setStroke(UI.panelEdge, OVERLAY_LAYOUT.titleStroke);
+    title.setShadow(
+      0,
+      OVERLAY_LAYOUT.titleShadowOffsetY,
+      UI.panelEdge,
+      OVERLAY_LAYOUT.titleShadowBlur,
+      true,
+      true,
+    );
   }
 
   private addOverlayText(
@@ -1334,17 +2269,12 @@ export class GameScene extends Phaser.Scene {
     y: number,
     text: string,
     fontSize: number,
-    color: string = '#12303a',
+    color: string = UI.textLight,
     bold: boolean = true,
     alpha: number = 1,
   ): Phaser.GameObjects.Text {
     const label = this.add
-      .text(x, y, text, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: `${fontSize}px`,
-        fontStyle: bold ? 'bold' : 'normal',
-        color,
-      })
+      .text(x, y, text, textStyle(fontSize, color, { fontStyle: bold ? 'bold' : 'normal' }))
       .setOrigin(0.5)
       .setAlpha(alpha);
     layer.root.add(label);
@@ -1361,28 +2291,82 @@ export class GameScene extends Phaser.Scene {
     primary: boolean,
     onClick: () => void,
     fontSize: number,
-  ): UiButton {
-    const background = this.add
-      .rectangle(x, y, width, height, primary ? COLORS.fireButton : COLORS.panelLight)
-      .setStrokeStyle(OVERLAY_UI.buttonStrokeWidth, COLORS.ink)
-      .setInteractive({ useHandCursor: true });
-    background.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!background.input?.enabled) return;
+    radius: number = OVERLAY_LAYOUT.menuSecondaryRadius,
+  ): Button3D {
+    const button = create3DButton(this, {
+      x,
+      y,
+      width,
+      height,
+      radius,
+      label: text,
+      fontSize,
+      scheme: primary ? 'fire' : 'secondary',
+      onClick,
+    });
+    button.hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       // Клик по кнопке (например, «ИГРАТЬ»/«Продолжить») не должен целиться в ту же точку.
       this.aimSuppressedPointerId = pointer?.id ?? -1;
-      onClick();
     });
-    const label = this.add
-      .text(x, y, text, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: `${fontSize}px`,
-        fontStyle: 'bold',
-        color: primary ? '#12303a' : '#fff4dc',
-      })
-      .setOrigin(0.5);
-    layer.root.add([background, label]);
-    layer.buttons.push(background);
-    return { background, label };
+    layer.root.add(button.root);
+    layer.buttons.push(button);
+    return button;
+  }
+
+  /** Строка-переключатель настроек: тёмная карточка и пилюля состояния справа. */
+  private drawSettingRow(g: Phaser.GameObjects.Graphics, enabled: boolean): void {
+    const width = SETTINGS_UI.rowWidth;
+    const height = SETTINGS_UI.rowHeight;
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const radius = OVERLAY_LAYOUT.settingsRowRadius;
+    const faceHeight = height - OVERLAY_LAYOUT.settingsRowEdgeDepth;
+    const faceRadius = Math.min(radius, faceHeight / 2);
+
+    g.clear();
+    // Нижняя грань строки.
+    g.fillStyle(toPhaserColor(UI.panelEdge), 0.95);
+    g.fillRoundedRect(-halfW, -halfH, width, height, radius);
+    // Лицевая часть.
+    g.fillStyle(toPhaserColor(enabled ? UI.panelLight : UI.panel), 0.95);
+    g.fillRoundedRect(-halfW, -halfH, width, faceHeight, faceRadius);
+    // Верхний блик.
+    g.fillStyle(0xffffff, 0.05);
+    g.fillRoundedRect(-halfW + 6, -halfH + 3, width - 12, 10, 5);
+    // Рамка: золотая у включённой настройки, приглушённая у выключенной.
+    g.lineStyle(1.5, toPhaserColor(enabled ? UI.gold : UI.panelLight), enabled ? 0.9 : 0.55);
+    g.strokeRoundedRect(
+      -halfW + 1,
+      -halfH + 1,
+      width - 2,
+      faceHeight - 2,
+      Math.max(0, faceRadius - 1),
+    );
+    if (enabled) {
+      g.fillStyle(toPhaserColor(UI.gold), 0.95);
+      g.fillRoundedRect(-halfW + 5, -halfH + 10, 4, height - 24, 2);
+    }
+    // Пилюля состояния справа.
+    const pillW = OVERLAY_LAYOUT.settingsPillWidth;
+    const pillH = OVERLAY_LAYOUT.settingsPillHeight;
+    const pillR = OVERLAY_LAYOUT.settingsPillRadius;
+    const pillX = halfW - OVERLAY_LAYOUT.settingsRowPaddingRight - pillW / 2;
+    const pillY = OVERLAY_LAYOUT.settingsPillOffsetY;
+    g.fillStyle(toPhaserColor(enabled ? UI.gold : UI.panelEdge), enabled ? 1 : 0.85);
+    g.fillRoundedRect(pillX - pillW / 2, pillY - pillH / 2, pillW, pillH, pillR);
+    if (enabled) {
+      g.fillStyle(0xffffff, 0.28);
+      g.fillRoundedRect(pillX - pillW / 2 + 4, pillY - pillH / 2 + 3, pillW - 8, 8, 4);
+    } else {
+      g.lineStyle(1, toPhaserColor(UI.panelLight), 0.8);
+      g.strokeRoundedRect(
+        pillX - pillW / 2 + 0.5,
+        pillY - pillH / 2 + 0.5,
+        pillW - 1,
+        pillH - 1,
+        pillR,
+      );
+    }
   }
 
   private createMenuOverlay(): OverlayLayer {
@@ -1394,17 +2378,26 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.panelHeight,
       MENU_UI.shadeAlpha,
       MENU_UI.panelY,
+      MENU_UI.titleY,
     );
-    this.addOverlayText(layer, cx, MENU_UI.titleY, 'TOPTANKS', MENU_UI.titleFontSize);
+    const title = this.addOverlayText(
+      layer,
+      cx,
+      MENU_UI.titleY,
+      'TOPTANKS',
+      MENU_UI.titleFontSize,
+      UI.gold,
+    );
+    this.styleOverlayTitle(title);
     this.addOverlayText(
       layer,
       cx,
       MENU_UI.subtitleY,
       'Танковая артиллерия',
       MENU_UI.subtitleFontSize,
-      '#12303a',
+      UI.textMuted,
       false,
-      0.9,
+      0.95,
     );
     this.menuInfoText = this.addOverlayText(
       layer,
@@ -1412,39 +2405,43 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.infoY,
       '',
       MENU_UI.infoFontSize,
+      UI.textLight,
     );
     this.addOverlayButton(
       layer,
       cx,
       MENU_UI.playY,
-      MENU_UI.buttonWidth,
-      MENU_UI.primaryButtonHeight,
+      OVERLAY_LAYOUT.menuPrimaryWidth,
+      OVERLAY_LAYOUT.menuPrimaryHeight,
       'ИГРАТЬ',
       true,
       () => this.startFromMenu(),
       MENU_UI.buttonFontSize,
+      OVERLAY_LAYOUT.menuPrimaryRadius,
     );
     this.menuRestartButton = this.addOverlayButton(
       layer,
       cx,
       MENU_UI.restartY,
-      MENU_UI.buttonWidth,
-      MENU_UI.secondaryButtonHeight,
+      OVERLAY_LAYOUT.menuSecondaryWidth,
+      OVERLAY_LAYOUT.menuSecondaryHeight,
       'НАЧАТЬ ЗАНОВО',
       false,
       () => this.restartCampaignFromMenu(),
       MENU_UI.secondaryButtonFontSize,
+      OVERLAY_LAYOUT.menuSecondaryRadius,
     );
     this.menuSettingsButton = this.addOverlayButton(
       layer,
       cx,
       MENU_UI.settingsY,
-      MENU_UI.buttonWidth,
-      MENU_UI.secondaryButtonHeight,
+      OVERLAY_LAYOUT.menuSecondaryWidth,
+      OVERLAY_LAYOUT.menuSecondaryHeight,
       'НАСТРОЙКИ',
       false,
       () => this.openSettingsFromMenu(),
       MENU_UI.secondaryButtonFontSize,
+      OVERLAY_LAYOUT.menuSecondaryRadius,
     );
     this.addOverlayText(
       layer,
@@ -1452,7 +2449,7 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.hintY,
       'Enter / Пробел — играть',
       MENU_UI.hintFontSize,
-      '#12303a',
+      UI.textMuted,
       false,
       OVERLAY_UI.hintAlpha,
     );
@@ -1468,15 +2465,24 @@ export class GameScene extends Phaser.Scene {
       PAUSE_UI.panelHeight,
       PAUSE_UI.shadeAlpha,
       PAUSE_UI.panelY,
+      PAUSE_UI.titleY,
     );
-    this.addOverlayText(layer, cx, PAUSE_UI.titleY, 'ПАУЗА', PAUSE_UI.titleFontSize);
+    const title = this.addOverlayText(
+      layer,
+      cx,
+      PAUSE_UI.titleY,
+      'ПАУЗА',
+      PAUSE_UI.titleFontSize,
+      UI.gold,
+    );
+    this.styleOverlayTitle(title);
     this.pauseInfoText = this.addOverlayText(
       layer,
       cx,
       PAUSE_UI.infoY,
       '',
       PAUSE_UI.infoFontSize,
-      '#12303a',
+      UI.textLight,
       true,
       OVERLAY_UI.hintAlpha,
     );
@@ -1484,45 +2490,49 @@ export class GameScene extends Phaser.Scene {
       layer,
       cx,
       PAUSE_UI.resumeY,
-      PAUSE_UI.buttonWidth,
-      PAUSE_UI.buttonHeight,
+      OVERLAY_LAYOUT.pauseButtonWidth,
+      OVERLAY_LAYOUT.pauseButtonHeight,
       'ПРОДОЛЖИТЬ',
       true,
       () => this.resumeFromPause(),
       PAUSE_UI.buttonFontSize,
+      OVERLAY_LAYOUT.pauseButtonRadius,
     );
     this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.restartY,
-      PAUSE_UI.buttonWidth,
-      PAUSE_UI.buttonHeight,
+      OVERLAY_LAYOUT.pauseButtonWidth,
+      OVERLAY_LAYOUT.pauseButtonHeight,
       'ЗАНОВО',
       false,
       () => this.restartFromPause(),
       PAUSE_UI.buttonFontSize,
+      OVERLAY_LAYOUT.pauseButtonRadius,
     );
     this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.settingsY,
-      PAUSE_UI.buttonWidth,
-      PAUSE_UI.buttonHeight,
+      OVERLAY_LAYOUT.pauseButtonWidth,
+      OVERLAY_LAYOUT.pauseButtonHeight,
       'НАСТРОЙКИ',
       false,
       () => this.openSettingsFromPause(),
       PAUSE_UI.buttonFontSize,
+      OVERLAY_LAYOUT.pauseButtonRadius,
     );
     this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.exitY,
-      PAUSE_UI.buttonWidth,
-      PAUSE_UI.buttonHeight,
+      OVERLAY_LAYOUT.pauseButtonWidth,
+      OVERLAY_LAYOUT.pauseButtonHeight,
       'ВЫХОД',
       false,
       () => this.exitToMenuFromPause(),
       PAUSE_UI.buttonFontSize,
+      OVERLAY_LAYOUT.pauseButtonRadius,
     );
     this.addOverlayText(
       layer,
@@ -1530,7 +2540,7 @@ export class GameScene extends Phaser.Scene {
       PAUSE_UI.hintY,
       'Esc — продолжить',
       PAUSE_UI.hintFontSize,
-      '#12303a',
+      UI.textMuted,
       false,
       OVERLAY_UI.hintAlpha,
     );
@@ -1546,29 +2556,64 @@ export class GameScene extends Phaser.Scene {
       SETTINGS_UI.panelHeight,
       SETTINGS_UI.shadeAlpha,
       SETTINGS_UI.panelY,
+      SETTINGS_UI.titleY,
     );
-    this.addOverlayText(layer, cx, SETTINGS_UI.titleY, 'НАСТРОЙКИ', SETTINGS_UI.titleFontSize);
+    const title = this.addOverlayText(
+      layer,
+      cx,
+      SETTINGS_UI.titleY,
+      'НАСТРОЙКИ',
+      SETTINGS_UI.titleFontSize,
+      UI.gold,
+    );
+    this.styleOverlayTitle(title);
+
     this.settingsRows = [];
+    const pillX =
+      SETTINGS_UI.rowWidth / 2 -
+      OVERLAY_LAYOUT.settingsRowPaddingRight -
+      OVERLAY_LAYOUT.settingsPillWidth / 2;
     SETTING_KEYS.forEach((key, index) => {
       const y = SETTINGS_UI.rowYs[index] ?? SETTINGS_UI.rowYs[0];
-      const button = this.addOverlayButton(
-        layer,
-        cx,
-        y,
-        SETTINGS_UI.rowWidth,
-        SETTINGS_UI.rowHeight,
-        '',
-        false,
-        () => this.toggleSettingFromUi(key),
-        SETTINGS_UI.rowFontSize,
-      );
-      this.settingsRows.push({
+      const contentY = y + OVERLAY_LAYOUT.settingsPillOffsetY;
+      const background = this.add.graphics().setPosition(cx, y);
+      const label = this.add
+        .text(
+          cx - SETTINGS_UI.rowWidth / 2 + OVERLAY_LAYOUT.settingsRowPaddingLeft,
+          contentY,
+          SETTING_TITLES[key],
+          textStyle(SETTINGS_UI.rowFontSize, UI.textLight),
+        )
+        .setOrigin(0, 0.5);
+      const stateText = this.add
+        .text(
+          cx + pillX,
+          contentY,
+          'ВКЛ',
+          textStyle(OVERLAY_LAYOUT.settingsPillFontSize, UI.panelEdge),
+        )
+        .setOrigin(0.5, 0.5);
+      const hitArea = this.add
+        .rectangle(cx, y, SETTINGS_UI.rowWidth, SETTINGS_UI.rowHeight, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true });
+      hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (!hitArea.input?.enabled) return;
+        this.aimSuppressedPointerId = pointer?.id ?? -1;
+        this.toggleSettingFromUi(key);
+      });
+      const row: SettingRowView = {
         key,
         title: SETTING_TITLES[key],
-        background: button.background,
-        label: button.label,
-      });
+        background,
+        label,
+        stateText,
+        redraw: (enabled: boolean) => this.drawSettingRow(background, enabled),
+      };
+      layer.root.add([background, label, stateText, hitArea]);
+      layer.extraInputs.push(hitArea);
+      this.settingsRows.push(row);
     });
+
     this.addOverlayButton(
       layer,
       cx,
@@ -1579,6 +2624,7 @@ export class GameScene extends Phaser.Scene {
       false,
       () => this.closeSettings(),
       SETTINGS_UI.backFontSize,
+      OVERLAY_LAYOUT.menuSecondaryRadius,
     );
     this.addOverlayText(
       layer,
@@ -1586,7 +2632,7 @@ export class GameScene extends Phaser.Scene {
       SETTINGS_UI.hintY,
       'Esc — назад',
       SETTINGS_UI.hintFontSize,
-      '#12303a',
+      UI.textMuted,
       false,
       OVERLAY_UI.hintAlpha,
     );
@@ -1597,8 +2643,13 @@ export class GameScene extends Phaser.Scene {
   private setLayerVisible(layer: OverlayLayer, visible: boolean): void {
     layer.root.setVisible(visible);
     for (const button of layer.buttons) {
-      if (button.input) {
-        button.input.enabled = visible && button.visible;
+      if (button.hitArea.input) {
+        button.hitArea.input.enabled = visible && button.root.visible;
+      }
+    }
+    for (const hitArea of layer.extraInputs) {
+      if (hitArea.input) {
+        hitArea.input.enabled = visible && hitArea.visible;
       }
     }
   }
@@ -1617,11 +2668,9 @@ export class GameScene extends Phaser.Scene {
     this.setLayerVisible(this.pauseOverlay, false);
     this.setLayerVisible(this.settingsOverlay, false);
     const hasProgress = this.hasCampaignProgress();
-    this.menuRestartButton.background.setVisible(hasProgress);
-    this.menuRestartButton.label.setVisible(hasProgress);
+    this.menuRestartButton.setVisible(hasProgress);
     const settingsY = hasProgress ? MENU_UI.settingsWithRestartY : MENU_UI.settingsY;
-    this.menuSettingsButton.background.setY(settingsY);
-    this.menuSettingsButton.label.setY(settingsY);
+    this.menuSettingsButton.setPosition(GAME.width / 2, settingsY);
     this.updateLevelInfoTexts();
     this.setLayerVisible(this.menuOverlay, true);
   }
@@ -1650,7 +2699,8 @@ export class GameScene extends Phaser.Scene {
   private updateLevelInfoTexts(): void {
     if (!this.level) return;
     const info = this.getLevelPhaseLabel();
-    const color = getAiPhase(this.campaign.wins) === 2 ? '#b23a1f' : '#12303a';
+    const color =
+      getAiPhase(this.campaign.wins) === 2 ? THEME.colors.actors.enemy.light : UI.textLight;
     if (this.menuInfoText) {
       this.menuInfoText.setText(info);
       this.menuInfoText.setColor(color);
@@ -1664,10 +2714,11 @@ export class GameScene extends Phaser.Scene {
   private updateSettingsHud(): void {
     for (const row of this.settingsRows) {
       const enabled = this.settings[row.key];
-      row.label.setText(`${row.title}: ${enabled ? 'ВКЛ' : 'ВЫКЛ'}`);
-      row.background.setFillStyle(enabled ? COLORS.fireButton : COLORS.panelLight);
-      row.background.setStrokeStyle(OVERLAY_UI.buttonStrokeWidth, COLORS.ink);
-      row.label.setColor(enabled ? '#12303a' : '#fff4dc');
+      row.label.setText(row.title);
+      row.label.setColor(enabled ? UI.textLight : UI.textMuted);
+      row.stateText.setText(enabled ? 'ВКЛ' : 'ВЫКЛ');
+      row.stateText.setColor(enabled ? UI.panelEdge : UI.textMuted);
+      row.redraw(enabled);
     }
   }
 
@@ -1704,7 +2755,7 @@ export class GameScene extends Phaser.Scene {
       .catch(() => undefined);
   }
 
-  /** Применяет настройки сразу: музыка/звук в AudioService, тряска — в spawnExplosion. */
+  /** Применяет настройки сразу: музыка/звук в AudioService, тряска — в VfxManager. */
   private applySettings(): void {
     audio.setMusicEnabled(this.settings.music);
     audio.setSoundEnabled(this.settings.sound);
@@ -1730,6 +2781,8 @@ export class GameScene extends Phaser.Scene {
     this.tweens.pauseAll();
     this.resetMoveHeld();
     this.clearGhostAim();
+    this.closeWeaponSelector();
+    this.updateWeaponHud();
     this.playUiClick();
     this.showPauseOverlay();
   }
@@ -1847,13 +2900,38 @@ export class GameScene extends Phaser.Scene {
 
   /** Текст и полоса таймера хода игрока (обновляется не чаще refreshMs, не каждый кадр). */
   private updateTurnTimerHud(): void {
-    if (!this.turnTimerText || !this.turnTimerGraphics) return;
+    if (!this.turnTimerText || !this.turnTimerGraphics || !this.hud) return;
+    const L = this.hud;
     const g = this.turnTimerGraphics;
     g.clear();
 
+    // Тёмная таблетка таймера + внутренняя кромка и трек полосы.
+    g.fillStyle(toPhaserColor(UI.hpBack), 0.72);
+    g.fillRoundedRect(L.timerX, L.timerY, L.timerWidth, L.timerHeight, L.timerHeight / 2);
+    g.lineStyle(1, 0xffffff, 0.12);
+    g.strokeRoundedRect(
+      L.timerX + 0.5,
+      L.timerY + 0.5,
+      L.timerWidth - 1,
+      L.timerHeight - 1,
+      Math.max(0, L.timerHeight / 2 - 0.5),
+    );
+
+    const barHeight = HUD_LAYOUT.timerBarHeight;
+    const barX = L.timerX + HUD_LAYOUT.timerBarInsetX;
+    const barY = L.timerY + L.timerHeight - barHeight - HUD_LAYOUT.timerBarInsetBottom;
+    g.fillStyle(toPhaserColor(UI.panelEdge), 0.9);
+    g.fillRoundedRect(
+      barX,
+      barY,
+      HUD_LAYOUT.timerBarWidth,
+      barHeight,
+      barHeight / 2,
+    );
+
     if (!this.isPlayerControl()) {
       this.turnTimerText.setText('ВРЕМЯ —');
-      this.turnTimerText.setColor('#12303a');
+      this.turnTimerText.setColor(UI.textMuted);
       return;
     }
 
@@ -1862,25 +2940,17 @@ export class GameScene extends Phaser.Scene {
     const seconds = Math.ceil(leftMs / 1000);
     const warning = leftMs <= TURN.timerWarnSec * 1000;
     this.turnTimerText.setText(`ВРЕМЯ ${seconds}`);
-    this.turnTimerText.setColor(warning ? '#b23a1f' : '#12303a');
+    this.turnTimerText.setColor(warning ? UI.red : UI.textLight);
 
-    g.fillStyle(COLORS.hpBack, 0.85);
-    g.fillRoundedRect(
-      TURN_TIMER_HUD.barX,
-      TURN_TIMER_HUD.barY,
-      TURN_TIMER_HUD.barWidth,
-      TURN_TIMER_HUD.barHeight,
-      TURN_TIMER_HUD.barHeight / 2,
-    );
     const ratio = totalMs > 0 ? Phaser.Math.Clamp(leftMs / totalMs, 0, 1) : 0;
     if (ratio > 0) {
-      g.fillStyle(warning ? COLORS.timerWarn : COLORS.fireButton, 1);
+      g.fillStyle(toPhaserColor(warning ? UI.red : UI.gold), 1);
       g.fillRoundedRect(
-        TURN_TIMER_HUD.barX + 2,
-        TURN_TIMER_HUD.barY + 2,
-        Math.max(4, (TURN_TIMER_HUD.barWidth - 4) * ratio),
-        TURN_TIMER_HUD.barHeight - 4,
-        (TURN_TIMER_HUD.barHeight - 4) / 2,
+        barX,
+        barY,
+        Math.max(barHeight, HUD_LAYOUT.timerBarWidth * ratio),
+        barHeight,
+        barHeight / 2,
       );
     }
   }
@@ -1914,36 +2984,35 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Шкала силы рядом с «СИЛА»: заполнение текущей силы + риска прошлого выстрела. */
+  /** Шкала силы под таблеткой «СИЛА»: заполнение текущей силы + риска прошлого выстрела. */
   private drawPowerScaleHud(): void {
     const g = this.powerGhostGraphics;
     if (!g) return;
     g.clear();
     if (!this.isPlayerControl()) return;
 
+    const barWidth = HUD_LAYOUT.powerScaleWidth;
+    const barHeight = HUD_LAYOUT.powerScaleHeight;
+    const inset = HUD_LAYOUT.powerScaleInset;
+    const x = this.hud.powerPillX - barWidth / 2;
+    const y = HUD_LAYOUT.powerScaleY;
+    const innerWidth = barWidth - inset * 2;
     const range = AIM.maxPower - AIM.minPower;
     const ratio =
       range > 0
         ? Phaser.Math.Clamp((this.playerPower - AIM.minPower) / range, 0, 1)
         : 0;
-    const innerWidth = POWER_GHOST_HUD.barWidth - POWER_GHOST_HUD.fillInset * 2;
 
-    g.fillStyle(COLORS.hpBack, 0.85);
-    g.fillRoundedRect(
-      POWER_GHOST_HUD.barX,
-      POWER_GHOST_HUD.barY,
-      POWER_GHOST_HUD.barWidth,
-      POWER_GHOST_HUD.barHeight,
-      POWER_GHOST_HUD.barHeight / 2,
-    );
+    g.fillStyle(toPhaserColor(UI.hpBack), 0.85);
+    g.fillRoundedRect(x, y, barWidth, barHeight, barHeight / 2);
     if (ratio > 0) {
-      g.fillStyle(COLORS.fireButton, 1);
+      g.fillStyle(toPhaserColor(UI.gold), 1);
       g.fillRoundedRect(
-        POWER_GHOST_HUD.barX + POWER_GHOST_HUD.fillInset,
-        POWER_GHOST_HUD.barY + POWER_GHOST_HUD.fillInset,
-        Math.max(4, innerWidth * ratio),
-        POWER_GHOST_HUD.barHeight - POWER_GHOST_HUD.fillInset * 2,
-        (POWER_GHOST_HUD.barHeight - POWER_GHOST_HUD.fillInset * 2) / 2,
+        x + inset,
+        y + inset,
+        Math.max(2, innerWidth * ratio),
+        barHeight - inset * 2,
+        Math.max(1, (barHeight - inset * 2) / 2),
       );
     }
 
@@ -1953,14 +3022,13 @@ export class GameScene extends Phaser.Scene {
         range > 0
           ? Phaser.Math.Clamp((last.power - AIM.minPower) / range, 0, 1)
           : 0;
-      const tickX =
-        POWER_GHOST_HUD.barX + POWER_GHOST_HUD.fillInset + innerWidth * prevRatio;
-      g.fillStyle(COLORS.ghostAimTick, 1);
+      const tickX = x + inset + innerWidth * prevRatio;
+      g.fillStyle(0xffffff, 0.95);
       g.fillRect(
-        tickX - POWER_GHOST_HUD.tickWidth / 2,
-        POWER_GHOST_HUD.barY - POWER_GHOST_HUD.tickOverhang,
-        POWER_GHOST_HUD.tickWidth,
-        POWER_GHOST_HUD.barHeight + POWER_GHOST_HUD.tickOverhang * 2,
+        tickX - HUD_LAYOUT.powerScaleTickWidth / 2,
+        y - HUD_LAYOUT.powerScaleTickOverhang,
+        HUD_LAYOUT.powerScaleTickWidth,
+        barHeight + HUD_LAYOUT.powerScaleTickOverhang * 2,
       );
     }
   }
@@ -2009,6 +3077,11 @@ export class GameScene extends Phaser.Scene {
     this.game.events.off(Phaser.Core.Events.BLUR, this.handleBlur, this);
     this.cancelBotTurn();
     this.resetMoveHeld();
+    this.closeWeaponSelector();
+    this.weaponSelectorRows = [];
+    this.weaponCardRoot = null;
+    this.weaponSelectorRoot = null;
+    this.weaponCardIcon = null;
     this.aimSuppressedPointerId = null;
     // Clock/TweenManager переживают shutdown: снимаем паузу и чистим отложенные события.
     this.time.paused = false;
@@ -2017,7 +3090,10 @@ export class GameScene extends Phaser.Scene {
     this.tweens.killAll();
     this.clearGhostAim();
     this.settingsRows = [];
+    this.background.destroy();
     this.terrainRenderer.destroy();
+    this.acidRenderer.destroy();
+    this.vfx.destroy();
   }
 
   /** Первый пользовательский жест: будим Web Audio (ленивое создание AudioContext). */
@@ -2085,20 +3161,21 @@ export class GameScene extends Phaser.Scene {
     this.updateFuelHud();
   }
 
-  /** Ставит танк игрока на новую X и прижимает к поверхности рельефа. */
+  /** Ставит танк игрока на новую X; Y и наклон плавно ведёт updateTankVisuals. */
   private setPlayerTankX(x: number): void {
     this.playerTank.x = x;
     this.playerTank.root.x = x;
-    this.playerTank.root.y = this.terrain.surfaceYAt(x);
   }
 
   private handlePointerAim(pointer: Phaser.Input.Pointer): void {
     if (!this.isPlayerControl() || !pointer.isDown) return;
     if (this.aimSuppressedPointerId === pointer.id) return;
+    if (this.weaponSelectorOpen) return;
     if (pointer.y > GAME.height - 140) return;
+    const L = this.hud;
     if (
-      Math.abs(pointer.x - PAUSE_BUTTON_HUD.centerX) <= PAUSE_BUTTON_HUD.width / 2 &&
-      Math.abs(pointer.y - PAUSE_BUTTON_HUD.centerY) <= PAUSE_BUTTON_HUD.height / 2
+      Math.abs(pointer.x - L.pauseX) <= L.pauseWidth / 2 &&
+      Math.abs(pointer.y - L.pauseY) <= L.pauseHeight / 2
     ) {
       return;
     }
@@ -2149,13 +3226,23 @@ export class GameScene extends Phaser.Scene {
       Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
   }
 
-  private updatePlayerTurret(): void {
-    this.playerTank.turret.rotation = -Phaser.Math.DegToRad(this.playerAngle);
+  /** Поворот башни игрока: без dt — мгновенный снап, с dt — плавный lerp за кадр. */
+  private updatePlayerTurret(dt?: number): void {
+    const target = -Phaser.Math.DegToRad(this.playerAngle);
+    if (dt === undefined) {
+      this.playerTank.turret.rotation = target;
+      return;
+    }
+    this.playerTank.turret.rotation = Phaser.Math.Linear(
+      this.playerTank.turret.rotation,
+      target,
+      Math.min(1, TANK_FX.turretLerp * dt),
+    );
   }
 
   private updateAimText(): void {
-    this.angleText.setText(`УГОЛ ${Math.round(this.playerAngle)}°`);
-    this.powerText.setText(`СИЛА ${Math.round(this.playerPower)}`);
+    this.angleText.setText(`${Math.round(this.playerAngle)}°`);
+    this.powerText.setText(`${Math.round(this.playerPower)}`);
     this.drawPowerScaleHud();
   }
 
@@ -2318,11 +3405,19 @@ export class GameScene extends Phaser.Scene {
     if (owner === 'player') {
       this.lastPlayerShot = { angle, power };
       this.turnTimerFired = true;
+      // Статистика боя: каждый реальный выстрел игрока (включая хитскан).
+      this.battleStats.shotsFired += 1;
+      this.shotHitCounted = false;
     }
 
     this.turn.beginProjectile();
     this.resetMoveHeld();
+    this.closeWeaponSelector();
     audio.playSfx('shot');
+    // Визуальная отдача для любого оружия (включая хитскан с ранним return ниже).
+    this.playShotRecoil(this.getTank(owner));
+    const flashAngleDeg = owner === 'player' ? angle : 180 - angle;
+    this.vfx.muzzleFlash(muzzle.x, muzzle.y, flashAngleDeg);
     if (owner === 'player') {
       this.updateTurnTimerHud();
     }
@@ -2359,10 +3454,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const dot = this.add
-      .circle(muzzle.x, muzzle.y, PROJECTILE.radius, this.getProjectileColor(weapon))
-      .setStrokeStyle(2, COLORS.ink)
-      .setDepth(6);
+    const kind: ProjectileKind = weapon.category === 'ricochet_timer' ? 'grenade' : 'rocket';
+    const sprite = SpriteFactory.createProjectile(this, kind);
+    sprite.setPosition(muzzle.x, muzzle.y);
+    if (kind === 'rocket') {
+      sprite.setRotation(Math.atan2(velocity.vy, velocity.vx));
+    }
 
     this.projectile = {
       x: muzzle.x,
@@ -2372,14 +3469,9 @@ export class GameScene extends Phaser.Scene {
       owner,
       weapon,
       fuseRemaining: weapon.fuseTime,
-      dot,
+      kind,
+      sprite,
     };
-  }
-
-  private getProjectileColor(weapon: WeaponConfig): number {
-    return weapon.category === 'ricochet_timer'
-      ? COLORS.grenadeProjectile
-      : COLORS.projectile;
   }
 
   private updateProjectile(dt: number): void {
@@ -2469,13 +3561,19 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    projectile.dot.setPosition(projectile.x, projectile.y);
+    projectile.sprite.setPosition(projectile.x, projectile.y);
+    if (projectile.kind === 'rocket') {
+      projectile.sprite.setRotation(Math.atan2(projectile.vy, projectile.vx));
+    } else {
+      projectile.sprite.rotation += PROJECTILE_FX.grenadeSpinRadPerSec * dt;
+    }
+    this.vfx.spawnProjectileTrail(projectile.x, projectile.y, projectile.kind);
   }
 
   private resolveMiss(): void {
     const projectile = this.projectile;
     if (projectile) {
-      projectile.dot.destroy();
+      projectile.sprite.destroy();
       this.projectile = null;
     }
 
@@ -2490,7 +3588,7 @@ export class GameScene extends Phaser.Scene {
 
     const owner = projectile.owner;
     const weapon = projectile.weapon;
-    projectile.dot.destroy();
+    projectile.sprite.destroy();
     this.projectile = null;
     this.turn.beginRetreat();
 
@@ -2511,7 +3609,7 @@ export class GameScene extends Phaser.Scene {
   private resolveBarrelProjectileHit(barrel: BarrelView, projectile: Projectile): void {
     const owner = projectile.owner;
     const weapon = projectile.weapon;
-    projectile.dot.destroy();
+    projectile.sprite.destroy();
     this.projectile = null;
     this.turn.beginRetreat();
 
@@ -2530,7 +3628,7 @@ export class GameScene extends Phaser.Scene {
   private resolveCrateProjectileHit(crate: CrateView, projectile: Projectile): void {
     const owner = projectile.owner;
     const weapon = projectile.weapon;
-    projectile.dot.destroy();
+    projectile.sprite.destroy();
     this.projectile = null;
     this.turn.beginRetreat();
 
@@ -2653,15 +3751,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawTracer(x1: number, y1: number, x2: number, y2: number): void {
-    const tracer = this.add.graphics().setDepth(7);
-    tracer.lineStyle(WEAPON_FX.tracerWidth, COLORS.tracer, 0.95);
-    tracer.lineBetween(x1, y1, x2, y2);
-    this.tweens.add({
-      targets: tracer,
-      alpha: 0,
-      duration: WEAPON_FX.tracerDurationMs,
-      onComplete: () => tracer.destroy(),
-    });
+    this.vfx.tracer(x1, y1, x2, y2);
   }
 
   private getTank(side: TurnSide): TankView {
@@ -2718,7 +3808,7 @@ export class GameScene extends Phaser.Scene {
     source: string,
   ): void {
     const centers = this.getTankCenters();
-    this.spawnExplosion(x, y);
+    this.spawnExplosion(x, y, profile.blastRadius);
     this.applyDamage(profile, x, y, owner, directHit, centers);
     // Сначала помечаем подброшенных airborne, затем кратер и привязка к рельефу:
     // syncTankGround не должен сбрасывать только что подброшенный танк на землю.
@@ -2730,7 +3820,7 @@ export class GameScene extends Phaser.Scene {
   /** Вырезает кратер и привязывает танки, бочки и приземлённые ящики к новой поверхности. */
   private applyCrater(x: number, y: number, radius: number): void {
     const dirty = this.terrain.destroyAt(x, y, radius);
-    this.terrainRenderer.redraw(dirty);
+    this.terrainRenderer.redraw(dirty, { x, y, radius });
     this.syncTankGround();
     this.syncBarrels();
     this.syncCrates();
@@ -2818,6 +3908,7 @@ export class GameScene extends Phaser.Scene {
   private detonateBarrel(barrel: BarrelView, owner: TurnSide): void {
     if (!barrel.alive) return;
     barrel.alive = false;
+    this.tweens.killTweensOf(barrel.root);
     barrel.root.destroy();
     this.resolveBlast(BARREL, barrel.x, barrel.y, owner, false, 'barrel');
     analytics.track('barrel_exploded', {
@@ -2846,6 +3937,7 @@ export class GameScene extends Phaser.Scene {
   private destroyCrate(crate: CrateView, owner: TurnSide): void {
     if (!crate.alive) return;
     crate.alive = false;
+    this.tweens.killTweensOf(crate.root);
     crate.root.destroy();
     this.resolveBlast(CRATE, crate.x, crate.y, owner, false, 'crate');
     analytics.track('crate_destroyed', {
@@ -2920,70 +4012,29 @@ export class GameScene extends Phaser.Scene {
       }
       if (damage <= 0) continue;
 
+      // Статистика боя: фактически нанесённый урон врагу и одно попадание на выстрел.
+      if (owner === 'player' && target === 'enemy') {
+        this.battleStats.damageDealt += Math.min(hp, damage);
+        if (!this.shotHitCounted) {
+          this.battleStats.shotsHit += 1;
+          this.shotHitCounted = true;
+        }
+      }
+
       this.setTankHp(target, Math.max(0, hp - damage));
       this.spawnDamageText(center.x, center.y - 34, damage);
       analytics.track('hit_tank', { target, damage, owner });
     }
   }
 
-  private spawnExplosion(x: number, y: number): void {
-    if (this.settings.shake) {
-      this.cameras.main.shake(SCREEN_SHAKE.durationMs, SCREEN_SHAKE.intensity);
-    }
+  private spawnExplosion(x: number, y: number, radius: number): void {
     audio.playSfx('explosion');
-
-    const flash = this.add
-      .circle(x, y, 14, COLORS.explosion, 0.95)
-      .setDepth(8)
-      .setStrokeStyle(3, COLORS.ink);
-    this.tweens.add({
-      targets: flash,
-      scale: 4.2,
-      alpha: 0,
-      duration: 280,
-      onComplete: () => flash.destroy(),
-    });
-
-    for (let i = 0; i < 10; i += 1) {
-      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-      const speed = Phaser.Math.Between(45, 120);
-      const particle = this.add
-        .circle(x, y, Phaser.Math.Between(3, 6), i % 2 === 0 ? COLORS.terrainDark : COLORS.explosion)
-        .setDepth(7);
-      this.tweens.add({
-        targets: particle,
-        x: x + Math.cos(angle) * speed,
-        y: y + Math.sin(angle) * speed + 30,
-        alpha: 0,
-        duration: Phaser.Math.Between(420, 650),
-        ease: 'Quad.easeOut',
-        onComplete: () => particle.destroy(),
-      });
-    }
+    this.vfx.explosion(x, y, radius);
   }
 
   private spawnDamageText(x: number, y: number, damage: number): void {
     audio.playSfx('hit');
-    const text = this.add
-      .text(x, y, `-${damage}`, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '30px',
-        fontStyle: 'bold',
-        color: '#fff4dc',
-        stroke: '#12303a',
-        strokeThickness: 5,
-      })
-      .setOrigin(0.5)
-      .setDepth(25);
-
-    this.tweens.add({
-      targets: text,
-      y: y - 46,
-      alpha: 0,
-      duration: 750,
-      ease: 'Quad.easeOut',
-      onComplete: () => text.destroy(),
-    });
+    this.vfx.damageText(x, y, damage);
   }
 
   /** Запускает читаемую цепочку хода ИИ: пауза размышления → оружие → движение → ... */
@@ -3150,11 +4201,10 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Ставит танк врага на X и привязывает к поверхности рельефа. */
+  /** Ставит танк врага на X; Y и наклон плавно ведёт updateTankVisuals. */
   private setEnemyTankX(x: number): void {
     this.enemyTank.x = x;
     this.enemyTank.root.x = x;
-    this.enemyTank.root.y = this.terrain.surfaceYAt(x);
   }
 
   /** План выстрела (один раз, после движения) + ошибка прицела и пристрелка. */
@@ -3187,7 +4237,7 @@ export class GameScene extends Phaser.Scene {
       profile: this.effectiveBotProfile,
       side: 'enemy',
       botX: this.enemyTank.x,
-      botY: this.enemyTank.root.y,
+      botY: this.terrain.surfaceYAt(this.enemyTank.x),
       targetX: target.x,
       targetY: target.y,
       barrels,
@@ -3271,7 +4321,7 @@ export class GameScene extends Phaser.Scene {
     this.destroyBotObjects();
     const container = this.add
       .container(this.enemyTank.root.x, this.enemyTank.root.y - BOT_FX.badgeOffsetY)
-      .setDepth(BOT_FX.depth);
+      .setDepth(DEPTH.OVERLAY_FX);
     const background = this.add
       .rectangle(0, 0, BOT_FX.badgeWidth, BOT_FX.badgeHeight, COLORS.botBadge)
       .setStrokeStyle(2, COLORS.ink);
@@ -3288,12 +4338,7 @@ export class GameScene extends Phaser.Scene {
       accentColor,
     );
     const label = this.add
-      .text(8, 0, weapon.name, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: `${BOT_FX.badgeTextSize}px`,
-        fontStyle: 'bold',
-        color: '#fff4dc',
-      })
+      .text(8, 0, weapon.name, textStyle(BOT_FX.badgeTextSize, '#fff4dc'))
       .setOrigin(0.5);
     container.add([background, accent, label]);
     this.botBadge = container;
@@ -3307,7 +4352,7 @@ export class GameScene extends Phaser.Scene {
     }
     const container = this.add
       .container(this.enemyTank.root.x, this.enemyTank.root.y - BOT_FX.powerOffsetY)
-      .setDepth(BOT_FX.depth);
+      .setDepth(DEPTH.OVERLAY_FX);
     const background = this.add
       .rectangle(0, 0, BOT_FX.powerWidth, BOT_FX.powerHeight, COLORS.botPowerBack, 0.92)
       .setStrokeStyle(2, COLORS.ink);
@@ -3331,12 +4376,7 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0, 0.5);
     fill.scaleX = 0;
     const label = this.add
-      .text(0, BOT_FX.powerTextOffsetY, 'СИЛА 0', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: `${BOT_FX.powerTextSize}px`,
-        fontStyle: 'bold',
-        color: '#fff4dc',
-      })
+      .text(0, BOT_FX.powerTextOffsetY, 'СИЛА 0', textStyle(BOT_FX.powerTextSize, '#fff4dc'))
       .setOrigin(0.5);
     container.add([background, barBack, fill, label]);
     this.botPowerBar = container;
@@ -3405,6 +4445,7 @@ export class GameScene extends Phaser.Scene {
     this.turn.completeTurnStart();
     this.clearGhostAim();
     this.resetMoveHeld();
+    this.closeWeaponSelector();
     this.updateUtilityHud();
 
     if (this.turn.activeSide === 'player') {
@@ -3471,6 +4512,8 @@ export class GameScene extends Phaser.Scene {
 
     this.cancelBotTurn();
     this.clearGhostAim();
+    this.closeWeaponSelector();
+    this.updateWeaponHud();
     this.updateTurnTimerHud();
     this.setFireEnabled(false);
     this.resetMoveHeld();
@@ -3497,32 +4540,47 @@ export class GameScene extends Phaser.Scene {
       const nextPhase = getAiPhase(this.campaign.wins);
       this.resultAction = 'next';
       this.resultTitle.setText('УРОВЕНЬ ПРОЙДЕН!');
-      this.resultTitle.setColor('#1f9d8b');
       let subtitle = `Следующий уровень: «${nextLevel.name}»`;
       if (nextPhase === 2) {
         subtitle += ' · ФАЗА 2';
       }
       this.resultSubtitle.setText(subtitle);
-      this.resultButtonLabel.setText('ДАЛЬШЕ (R)');
+      this.resultButton.setLabel('ДАЛЬШЕ (R)');
     } else if (playerWon) {
       this.resultAction = 'reset';
       this.resultTitle.setText('КАМПАНИЯ ПРОЙДЕНА!');
-      this.resultTitle.setColor('#1f9d8b');
       this.resultSubtitle.setText('Все 4 уровня пройдены! Фаза 2: враг точнее и больнее.');
-      this.resultButtonLabel.setText('ЗАНОВО (R)');
+      this.resultButton.setLabel('ЗАНОВО (R)');
     } else {
       this.resultAction = 'retry';
       this.resultTitle.setText('ПОРАЖЕНИЕ');
-      this.resultTitle.setColor('#d95d39');
       this.resultSubtitle.setText('Ваш танк уничтожен.');
-      this.resultButtonLabel.setText('ПОВТОРИТЬ (R)');
+      this.resultButton.setLabel('ПОВТОРИТЬ (R)');
     }
+
+    this.resultTitle.setColor(playerWon ? UI.gold : THEME.colors.actors.enemy.light);
+    this.updateResultStats();
+    this.drawResultVisuals(playerWon);
+
     this.resultLayer.setVisible(true);
+    this.resultButton.setEnabled(true);
+
+    // Pop-in карточки: 0.92 → 1 и alpha 0 → 1 с лёгким перелётом.
+    this.tweens.killTweensOf(this.resultCard);
+    this.resultCard.setScale(RESULT_UI.popInScale).setAlpha(0);
+    this.tweens.add({
+      targets: this.resultCard,
+      scale: 1,
+      alpha: 1,
+      duration: RESULT_UI.popInMs,
+      ease: 'Back.easeOut',
+    });
   }
 
   /** R или кнопка на экране результата: дальше / повторить / заново (сброс кампании). */
   private continueFromResult(): void {
     if (this.turn.state !== TURN_STATE.BATTLE_END) return;
+    this.resultButton.setEnabled(false);
     analytics.track('battle_restart');
     this.campaign.showMenu = false;
     if (this.resultAction === 'next') {
@@ -3544,16 +4602,193 @@ export class GameScene extends Phaser.Scene {
   private syncTankToGround(tank: TankView): void {
     if (tank.airborne) return;
     tank.root.x = tank.x;
-    tank.root.y = this.terrain.surfaceYAt(tank.x);
+    tank.targetGroundY = this.terrain.surfaceYAt(tank.x);
   }
 
+  /** После кратера бочки садятся на новую поверхность; root.y догоняет цель падением. */
   private syncBarrels(): void {
     for (const barrel of this.barrels) {
       if (!barrel.alive) continue;
-      barrel.y = this.terrain.surfaceYAt(barrel.x) - BARREL.height / 2;
+      const targetY = this.terrain.surfaceYAt(barrel.x) - BARREL.height / 2;
+      barrel.y = targetY;
       barrel.root.x = barrel.x;
-      barrel.root.y = barrel.y;
+      barrel.visualTargetY = targetY;
+      if (targetY - barrel.root.y > TANK_FX.dropThreshold) {
+        // Грунт просел: root.y догонит цель с гравитацией в updateFallingObjects.
+        barrel.dropVelocity = 0;
+      } else {
+        barrel.root.y = targetY;
+        barrel.dropVelocity = 0;
+      }
     }
+  }
+
+  /** Наклон по склону, плавное следование за рельефом, тень, idle-дыхание и отдача. */
+  private updateTankVisuals(dt: number): void {
+    this.updateTankVisual(this.playerTank, dt);
+    this.updateTankVisual(this.enemyTank, dt);
+  }
+
+  private updateTankVisual(tank: TankView, dt: number): void {
+    // Уничтоженный ring-out танк скрыт вместе с тенью — визуал не трогаем.
+    if (!tank.root.visible) return;
+
+    const surfaceY = this.terrain.surfaceYAt(tank.x);
+    tank.targetGroundY = surfaceY;
+    tank.shadow.x = tank.x;
+    tank.shadow.y = surfaceY + TANK_FX.shadowOffsetY;
+
+    if (tank.airborne) {
+      // Во время полёта Y ведёт updateAirborneTank; корпус плавно выравниваем.
+      tank.dropVelocity = 0;
+      tank.root.rotation = Phaser.Math.Linear(
+        tank.root.rotation,
+        0,
+        Math.min(1, TANK_FX.airborneRotLerp * dt),
+      );
+    } else {
+      tank.root.x = tank.x;
+      const dy = surfaceY - tank.root.y;
+      if (dy > 0) {
+        if (dy > TANK_FX.dropThreshold || tank.dropVelocity > 0) {
+          // Грунт просел: короткое падение с гравитацией и squash при касании.
+          tank.dropVelocity += KNOCKBACK.gravity * dt;
+          const nextY = Math.min(surfaceY, tank.root.y + tank.dropVelocity * dt);
+          tank.root.y = nextY;
+          if (nextY >= surfaceY) {
+            tank.root.y = surfaceY;
+            tank.dropVelocity = 0;
+            this.playLandingSquash(
+              tank.root,
+              TANK_FX.landSquashScaleX,
+              TANK_FX.landSquashScaleY,
+              TANK_FX.landSquashMs,
+            );
+          }
+        } else {
+          tank.root.y = surfaceY;
+        }
+      } else if (dy < -TANK_FX.dropThreshold) {
+        // Подъём/выравнивание: плавный lerp без телепорта.
+        tank.dropVelocity = 0;
+        tank.root.y = Phaser.Math.Linear(
+          tank.root.y,
+          surfaceY,
+          Math.min(1, TANK_FX.groundRiseLerp * dt),
+        );
+      } else {
+        tank.root.y = surfaceY;
+        tank.dropVelocity = 0;
+      }
+
+      tank.root.rotation = Phaser.Math.Linear(
+        tank.root.rotation,
+        this.getSlopeRotation(tank.x),
+        Math.min(1, TANK_FX.slopeLerp * dt),
+      );
+    }
+
+    // Отдача затухает и слегка наклоняет корпус/башню назад.
+    tank.recoilKick = Math.max(0, tank.recoilKick - dt * TANK_FX.recoilDecay);
+    const kick = tank.recoilKick;
+    const bob = tank.airborne
+      ? 0
+      : Math.sin((this.time.now / 1000) * TANK_FX.idleSpeed + tank.idlePhase) *
+        TANK_FX.idleAmplitude;
+    tank.body.x = TANK_FX.recoilBodyOffsetX * kick;
+    tank.body.y = bob;
+    tank.body.rotation = TANK_FX.recoilBodyTilt * kick;
+    tank.turret.x = TANK_FX.recoilBodyOffsetX * kick;
+    tank.turret.y = -TANK.turretPivotY + bob;
+  }
+
+  /** Целевой угол наклона корпуса по двум точкам поверхности под гусеницами. */
+  private getSlopeRotation(x: number): number {
+    const half = TANK_FX.slopeSampleHalf;
+    const dy = this.terrain.surfaceYAt(x + half) - this.terrain.surfaceYAt(x - half);
+    const maxRad = Phaser.Math.DegToRad(TANK_FX.maxSlopeDeg);
+    return Phaser.Math.Clamp(Math.atan2(dy, half * 2), -maxRad, maxRad);
+  }
+
+  /** Короткое падение бочек и приземлённых ящиков к просевшему после кратера грунту. */
+  private updateFallingObjects(dt: number): void {
+    for (const barrel of this.barrels) {
+      if (!barrel.alive) continue;
+      this.updateFallingObject(barrel.root, barrel, dt);
+    }
+    for (const crate of this.crates) {
+      if (!crate.alive || !crate.landed) continue;
+      this.updateFallingObject(crate.root, crate, dt);
+    }
+  }
+
+  private updateFallingObject(
+    root: Phaser.GameObjects.Container,
+    state: { visualTargetY: number; dropVelocity: number },
+    dt: number,
+  ): void {
+    const targetY = state.visualTargetY;
+    const dy = targetY - root.y;
+    if (dy > 0) {
+      if (dy > TANK_FX.dropThreshold || state.dropVelocity > 0) {
+        state.dropVelocity += KNOCKBACK.gravity * dt;
+        const nextY = Math.min(targetY, root.y + state.dropVelocity * dt);
+        root.y = nextY;
+        if (nextY >= targetY) {
+          root.y = targetY;
+          state.dropVelocity = 0;
+          this.playLandingSquash(
+            root,
+            TANK_FX.objectSquashScaleX,
+            TANK_FX.objectSquashScaleY,
+            TANK_FX.objectSquashMs,
+          );
+        }
+        return;
+      }
+    }
+    // Цель выше или разница мала: прижимаем без падения.
+    root.y = targetY;
+    state.dropVelocity = 0;
+  }
+
+  /** Squash&stretch при приземлении: кратковременно сжимает и возвращает масштаб 1. */
+  private playLandingSquash(
+    target: Phaser.GameObjects.Container,
+    scaleX: number,
+    scaleY: number,
+    durationMs: number,
+  ): void {
+    this.tweens.killTweensOf(target);
+    target.setScale(scaleX, scaleY);
+    this.tweens.add({
+      targets: target,
+      scaleX: 1,
+      scaleY: 1,
+      duration: durationMs,
+      ease: 'Back.easeOut',
+    });
+  }
+
+  /** Отдача при выстреле: импульс корпусу/башне и tween ствола назад с возвратом. */
+  private playShotRecoil(tank: TankView): void {
+    tank.recoilKick = 1;
+    this.tweens.killTweensOf(tank.barrel);
+    tank.barrel.x = 0;
+    this.tweens.add({
+      targets: tank.barrel,
+      x: -TANK_FX.recoilBarrelKick,
+      duration: TANK_FX.recoilBarrelKickMs,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: tank.barrel,
+          x: 0,
+          duration: TANK_FX.recoilBarrelReturnMs,
+          ease: 'Sine.easeInOut',
+        });
+      },
+    });
   }
 
   /** Гравитация, полёт, приземление/урон от падения и ring-out подброшенных танков. */
@@ -3594,6 +4829,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleFallLanding(side: TurnSide, tank: TankView, fallDistance: number): void {
+    // Приземление мгновенное: Y на поверхности, наклон — по склону.
+    tank.root.y = this.terrain.surfaceYAt(tank.x);
+    tank.root.rotation = this.getSlopeRotation(tank.x);
+    tank.dropVelocity = 0;
     const damage = computeFallDamage(fallDistance);
     if (damage <= 0) return;
 
@@ -3620,6 +4859,7 @@ export class GameScene extends Phaser.Scene {
     tank.vy = 0;
     this.setTankHp(side, 0);
     tank.root.setVisible(false);
+    tank.shadow.setVisible(false);
     this.spawnAcidSplash(
       Phaser.Math.Clamp(tank.root.x, 0, GAME.width),
       this.terrain.acidTopY,
@@ -3647,91 +4887,188 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnAcidSplash(x: number, y: number): void {
-    const ring = this.add
-      .circle(x, y, 12, COLORS.acid, 0.9)
-      .setDepth(8)
-      .setStrokeStyle(3, COLORS.acidLine);
-    this.tweens.add({
-      targets: ring,
-      scale: 2.6,
-      alpha: 0,
-      duration: 460,
-      ease: 'Quad.easeOut',
-      onComplete: () => ring.destroy(),
-    });
-
-    for (let i = 0; i < 8; i += 1) {
-      const angle = Phaser.Math.FloatBetween(-Math.PI, 0);
-      const speed = Phaser.Math.Between(50, 120);
-      const drop = this.add
-        .circle(
-          x,
-          y,
-          Phaser.Math.Between(3, 5),
-          i % 2 === 0 ? COLORS.acid : COLORS.acidLine,
-        )
-        .setDepth(8);
-      this.tweens.add({
-        targets: drop,
-        x: x + Math.cos(angle) * speed,
-        y: y + Math.sin(angle) * speed,
-        alpha: 0,
-        duration: Phaser.Math.Between(360, 560),
-        ease: 'Quad.easeOut',
-        onComplete: () => drop.destroy(),
-      });
-    }
+    this.vfx.acidSplash(x, y);
   }
 
   private setFireEnabled(enabled: boolean): void {
-    this.fireButton.setFillStyle(
-      enabled ? COLORS.fireButton : COLORS.fireButtonDisabled,
-    );
-    this.fireButton.input!.enabled = enabled;
-    this.fireLabel.setAlpha(enabled ? 1 : 0.55);
+    this.fireButton3D.setEnabled(enabled);
+  }
+
+  /** Плавное «догоняние» белой полосы урона до текущего HP (300 мс на полную шкалу). */
+  private updateHpLag(deltaMs: number): void {
+    const step = (TANK.maxHp / HUD_LAYOUT.hpLagMs) * deltaMs;
+    let changed = false;
+
+    if (this.playerHpLag > this.playerHp) {
+      this.playerHpLag = Math.max(this.playerHp, this.playerHpLag - step);
+      changed = true;
+    } else if (this.playerHpLag < this.playerHp) {
+      this.playerHpLag = this.playerHp;
+      changed = true;
+    }
+    if (this.enemyHpLag > this.enemyHp) {
+      this.enemyHpLag = Math.max(this.enemyHp, this.enemyHpLag - step);
+      changed = true;
+    } else if (this.enemyHpLag < this.enemyHp) {
+      this.enemyHpLag = this.enemyHp;
+      changed = true;
+    }
+
+    if (changed) {
+      this.drawHpBars();
+    }
   }
 
   private updateHud(): void {
-    const barWidth = 240;
-    const barHeight = 18;
-    const leftX = 70;
-    const rightX = GAME.width - 70 - barWidth;
-    const y = 40;
+    // Лечение: белая полоса мгновенно догоняет выросшее HP.
+    if (this.playerHpLag < this.playerHp) this.playerHpLag = this.playerHp;
+    if (this.enemyHpLag < this.enemyHp) this.enemyHpLag = this.enemyHp;
+    this.drawHpBars();
+  }
 
-    this.hpGraphics.clear();
+  /** Верхние HP-полосы игрока и врага + бейджи-щиты у внешних краёв. */
+  private drawHpBars(): void {
+    if (!this.hpGraphics || !this.hud) return;
+    const L = this.hud;
+    const g = this.hpGraphics;
+    g.clear();
+    this.drawHpBar(
+      g,
+      L.hpLeftX,
+      L.hpBarY,
+      this.playerHp,
+      this.playerHpLag,
+      true,
+      UI.hpPlayer,
+      UI.hpPlayerLight,
+    );
+    this.drawHpBar(
+      g,
+      L.hpRightX,
+      L.hpBarY,
+      this.enemyHp,
+      this.enemyHpLag,
+      false,
+      UI.hpEnemy,
+      UI.hpEnemyLight,
+    );
+    this.drawShieldBadge(g, L.hpBadgeLeftX, HUD_LAYOUT.hpBadgeCenterY, UI.hpPlayer, UI.hpPlayerLight);
+    this.drawShieldBadge(g, L.hpBadgeRightX, HUD_LAYOUT.hpBadgeCenterY, UI.hpEnemy, UI.hpEnemyLight);
+  }
 
-    this.hpGraphics.fillStyle(COLORS.hpBack, 0.9);
-    this.hpGraphics.fillRoundedRect(leftX, y, barWidth, barHeight, 9);
-    this.hpGraphics.fillRoundedRect(rightX, y, barWidth, barHeight, 9);
+  /** Одна HP-полоса: подложка, белая полоса урона, цветная заливка с верхним бликом. */
+  private drawHpBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    hp: number,
+    lag: number,
+    fillFromLeft: boolean,
+    mainHex: string,
+    lightHex: string,
+  ): void {
+    const width = HUD_LAYOUT.hpBarWidth;
+    const height = HUD_LAYOUT.hpBarHeight;
+    const inset = HUD_LAYOUT.hpBarInset;
+    const radius = HUD_LAYOUT.hpBarRadius;
+    const innerX = x + inset;
+    const innerY = y + inset;
+    const innerW = width - inset * 2;
+    const innerH = height - inset * 2;
+    const innerR = Math.max(0, radius - inset);
+    const hpRatio = Phaser.Math.Clamp(hp / TANK.maxHp, 0, 1);
+    const lagRatio = Phaser.Math.Clamp(Math.max(hp, lag) / TANK.maxHp, 0, 1);
+    const hpW = innerW * hpRatio;
 
-    const playerRatio = this.playerHp / TANK.maxHp;
-    const enemyRatio = this.enemyHp / TANK.maxHp;
+    // 1. Тёмная скруглённая подложка и тонкая внутренняя кромка.
+    g.fillStyle(toPhaserColor(UI.hpBack), 0.82);
+    g.fillRoundedRect(x, y, width, height, radius);
+    g.lineStyle(1, 0xffffff, 0.12);
+    g.strokeRoundedRect(x + 0.5, y + 0.5, width - 1, height - 1, Math.max(0, radius - 0.5));
 
-    if (playerRatio > 0) {
-      this.hpGraphics.fillStyle(COLORS.hpPlayer, 1);
-      this.hpGraphics.fillRoundedRect(
-        leftX + 2,
-        y + 2,
-        Math.max(4, (barWidth - 4) * playerRatio),
-        barHeight - 4,
-        6,
-      );
+    // 2. Белая полупрозрачная «догоняющая» полоса урона до lag (цветная заливка перекроет её до hp).
+    if (lagRatio > hpRatio + 0.0001) {
+      const lagW = Math.max(2, innerW * lagRatio);
+      const lagX = fillFromLeft ? innerX : innerX + innerW - lagW;
+      g.fillStyle(toPhaserColor(UI.hpLag), 0.85);
+      g.fillRoundedRect(lagX, innerY, lagW, innerH, Math.min(innerR, lagW / 2));
     }
 
-    if (enemyRatio > 0) {
-      this.hpGraphics.fillStyle(COLORS.hpEnemy, 1);
-      this.hpGraphics.fillRoundedRect(
-        rightX + 2,
-        y + 2,
-        Math.max(4, (barWidth - 4) * enemyRatio),
-        barHeight - 4,
-        6,
-      );
+    // 3. Цветная заливка текущего HP с внутренним верхним бликом.
+    if (hpW > 0.5) {
+      const fillW = Math.max(2, hpW);
+      const fillX = fillFromLeft ? innerX : innerX + innerW - fillW;
+      const fillR = Math.min(innerR, fillW / 2);
+      g.fillStyle(toPhaserColor(mainHex), 1);
+      g.fillRoundedRect(fillX, innerY, fillW, innerH, fillR);
+      if (fillW > 8) {
+        const glossInset = 3;
+        const glossW = fillW - glossInset * 2;
+        const glossH = Math.max(2, innerH * 0.32);
+        g.fillStyle(toPhaserColor(lightHex), 0.6);
+        g.fillRoundedRect(
+          fillX + glossInset,
+          innerY + 2,
+          glossW,
+          glossH,
+          Math.min(Math.max(1, fillR - 2), glossH / 2),
+        );
+      }
     }
+  }
+
+  /** Круглый цветной бейдж у внешнего края HP-полосы с белым силуэтом щита. */
+  private drawShieldBadge(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    mainHex: string,
+    lightHex: string,
+  ): void {
+    const r = HUD_LAYOUT.hpBadgeRadius;
+    const main = toPhaserColor(mainHex);
+    const light = toPhaserColor(lightHex);
+
+    g.fillStyle(toPhaserColor(UI.hpBack), 0.9);
+    g.fillCircle(cx, cy, r);
+    g.fillStyle(main, 1);
+    g.fillCircle(cx, cy, r - 2.5);
+    g.fillStyle(light, 0.45);
+    g.fillEllipse(cx, cy - (r - 2.5) * 0.42, (r - 3) * 1.4, (r - 3) * 0.62);
+    g.lineStyle(1.5, light, 0.75);
+    g.strokeCircle(cx, cy, r - 2.5);
+
+    // Белый силуэт щита с маленьким цветным крестом внутри.
+    const s = r * 0.5;
+    const shield = [
+      new Phaser.Math.Vector2(cx, cy - s * 1.08),
+      new Phaser.Math.Vector2(cx + s * 0.86, cy - s * 0.72),
+      new Phaser.Math.Vector2(cx + s * 0.86, cy + s * 0.12),
+      new Phaser.Math.Vector2(cx + s * 0.56, cy + s * 0.74),
+      new Phaser.Math.Vector2(cx, cy + s * 1.1),
+      new Phaser.Math.Vector2(cx - s * 0.56, cy + s * 0.74),
+      new Phaser.Math.Vector2(cx - s * 0.86, cy + s * 0.12),
+      new Phaser.Math.Vector2(cx - s * 0.86, cy - s * 0.72),
+    ];
+    g.fillStyle(0xffffff, 0.96);
+    g.fillPoints(shield, true);
+    const arm = s * 0.5;
+    const armT = s * 0.24;
+    const offsetY = cy - s * 0.06;
+    g.fillStyle(main, 1);
+    g.fillRect(cx - armT / 2, offsetY - arm / 2, armT, arm);
+    g.fillRect(cx - arm / 2, offsetY - armT / 2, arm, armT);
   }
 
   private updateStatus(text: string): void {
     this.statusText.setText(text);
+    // Длинные статусы (например, отступление) ужимаем по ширине центральной таблетки.
+    const maxWidth = HUD_LAYOUT.centerPillWidth - HUD_LAYOUT.statusHorizontalPadding;
+    const width = this.statusText.width;
+    const scale = width > maxWidth ? maxWidth / width : 1;
+    this.statusText.setFontSize(
+      Math.max(HUD_LAYOUT.statusMinSize, Math.round(HUD_LAYOUT.statusSize * scale)),
+    );
   }
 
   /** Строка HUD «УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N» (в фазе 2 выделяется цветом). */
@@ -3739,34 +5076,44 @@ export class GameScene extends Phaser.Scene {
     if (!this.levelText || !this.level) return;
     const phase = getAiPhase(this.campaign.wins);
     this.levelText.setText(this.getLevelPhaseLabel());
-    this.levelText.setColor(phase === 2 ? '#b23a1f' : '#12303a');
+    this.levelText.setColor(phase === 2 ? UI.red : UI.textMuted);
   }
 
   /** Перерисовывает шкалу ветра; вызывается только при смене ветра (начало хода). */
   private updateWindHud(): void {
     const g = this.windGraphics;
+    if (!g) return;
     const centerX = GAME.width / 2;
-    const barWidth = 180;
-    const barHeight = 10;
+    const barWidth = HUD_LAYOUT.windBarWidth;
+    const barHeight = HUD_LAYOUT.windBarHeight;
     const x = centerX - barWidth / 2;
-    const y = 88;
+    const y = HUD_LAYOUT.windBarY;
     const maxAbs = Math.max(Math.abs(WIND.min), Math.abs(WIND.max));
     const midY = y + barHeight / 2;
+    const maxLength = barWidth / 2 - HUD_LAYOUT.windArrowReserve;
 
     g.clear();
-    g.fillStyle(COLORS.hpBack, 0.85);
-    g.fillRoundedRect(x, y, barWidth, barHeight, 5);
-    g.fillStyle(COLORS.cream, 0.9);
-    g.fillRect(centerX - 1, y - 3, 2, barHeight + 6);
+    g.fillStyle(toPhaserColor(UI.hpBack), 0.72);
+    g.fillRoundedRect(x, y, barWidth, barHeight, barHeight / 2);
+    g.lineStyle(1, 0xffffff, 0.12);
+    g.strokeRoundedRect(
+      x + 0.5,
+      y + 0.5,
+      barWidth - 1,
+      barHeight - 1,
+      Math.max(0, barHeight / 2 - 0.5),
+    );
+    // Центральная отметка.
+    g.fillStyle(toPhaserColor(UI.textLight), 0.85);
+    g.fillRect(centerX - 1, y - 2, 2, barHeight + 4);
 
     if (this.wind !== 0) {
-      const maxLength = barWidth / 2 - 20;
       const length = Math.max(6, (Math.abs(this.wind) / maxAbs) * maxLength);
-      g.fillStyle(COLORS.fireButton, 1);
+      g.fillStyle(toPhaserColor(UI.gold), 1);
       if (this.wind > 0) {
         g.fillRoundedRect(centerX, y + 2, length, barHeight - 4, 3);
         g.fillTriangle(
-          centerX + length + 10,
+          centerX + length + HUD_LAYOUT.windArrowTip,
           midY,
           centerX + length,
           y - 1,
@@ -3776,7 +5123,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         g.fillRoundedRect(centerX - length, y + 2, length, barHeight - 4, 3);
         g.fillTriangle(
-          centerX - length - 10,
+          centerX - length - HUD_LAYOUT.windArrowTip,
           midY,
           centerX - length,
           y - 1,
@@ -3786,35 +5133,51 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    const arrow = this.wind > 0 ? ' →' : this.wind < 0 ? ' ←' : '';
     const sign = this.wind > 0 ? '+' : '';
-    this.windText.setText(`ВЕТЕР ${sign}${this.wind}${arrow}`);
+    this.windText.setText(`${sign}${this.wind}`);
   }
 
   /** Перерисовывает запас топлива; вызывается при изменении топлива и начале хода. */
   private updateFuelHud(): void {
     const g = this.fuelGraphics;
-    const x = 24;
-    const y = GAME.height - 46;
-    const barWidth = 150;
-    const barHeight = 12;
+    if (!g || !this.hud) return;
+    const L = this.hud;
+    const marginX = HUD_LAYOUT.fuelBarMarginX;
+    const barWidth = L.fuelPillWidth - marginX * 2;
+    const barHeight = HUD_LAYOUT.fuelBarHeight;
+    const barX = L.fuelPillX - L.fuelPillWidth / 2 + marginX;
+    const barY = HUD_LAYOUT.bottomRowY - barHeight / 2;
 
     g.clear();
-    g.fillStyle(COLORS.hpBack, 0.85);
-    g.fillRoundedRect(x, y, barWidth, barHeight, 6);
+    // Трек внутри тёмной капсулы.
+    g.fillStyle(toPhaserColor(UI.hpBack), 0.55);
+    g.fillRoundedRect(barX, barY, barWidth, barHeight, barHeight / 2);
 
     const ratio = Phaser.Math.Clamp(this.playerFuel / MOVEMENT.maxFuel, 0, 1);
     if (ratio > 0) {
-      g.fillStyle(COLORS.fireButton, 1);
+      const fillW = Math.max(barHeight, barWidth * ratio);
+      const radius = Math.min(barHeight / 2, fillW / 2);
+      g.fillStyle(toPhaserColor(UI.fireTop), 1);
+      g.fillGradientStyle(
+        toPhaserColor(UI.fireTop),
+        toPhaserColor(UI.fireTop),
+        toPhaserColor(UI.gold),
+        toPhaserColor(UI.gold),
+        1,
+        1,
+        1,
+        1,
+      );
+      g.fillRoundedRect(barX, barY, fillW, barHeight, radius);
+      // Верхний блик полосы топлива.
+      g.fillStyle(0xffffff, 0.35);
       g.fillRoundedRect(
-        x + 2,
-        y + 2,
-        Math.max(4, (barWidth - 4) * ratio),
-        barHeight - 4,
-        4,
+        barX + 2,
+        barY + 1.5,
+        Math.max(0, fillW - 4),
+        Math.max(2, barHeight * 0.32),
+        2,
       );
     }
-
-    this.fuelText.setText(`ТОПЛИВО ${Math.ceil(this.playerFuel)}`);
   }
 }
