@@ -1,0 +1,75 @@
+// UI-контракты HTML-меню TopTanks (S6): экраны, ScreenContext, LootFlow.
+// Только типы — без runtime-импортов DOM/Phaser.
+
+import type { MetaStore } from '../store/MetaStore.ts';
+import type { BattleRewardSummary, ChestKind } from '../types.ts';
+
+/** Идентификаторы экранов мета-меню, доступных роутеру MetaApp. */
+export type ScreenId =
+  | 'hub'
+  | 'campaign'
+  | 'missions'
+  | 'skills'
+  | 'hangar'
+  | 'shop'
+  | 'progress'
+  | 'achievements'
+  | 'league';
+
+/** Список всех экранов (для валидации/перебора в роутере и тестах). */
+export const SCREEN_IDS: readonly ScreenId[] = [
+  'hub',
+  'campaign',
+  'missions',
+  'skills',
+  'hangar',
+  'shop',
+  'progress',
+  'achievements',
+  'league',
+];
+
+/** Контекст, который MetaApp передаёт каждому экрану при монтировании. */
+export interface ScreenContext {
+  store: MetaStore;
+  navigate(id: ScreenId): void;
+  /** Запуск текущего уровня кампании. */
+  startBattle(): void;
+  /** HTML-модалка настроек поверх текущего экрана. */
+  openSettings(): void;
+  /** store.openChest(kind) + анимация сундука через LootFlow ('chest'). */
+  showChestFlow(kind: ChestKind): void;
+  /** Краткое всплывающее уведомление через общий ToastManager приложения. */
+  toast(message: string): void;
+}
+
+/** Дескриптор смонтированного экрана; destroy() убирает DOM, слушатели и таймеры. */
+export interface ScreenHandle {
+  destroy(): void;
+}
+
+/** Сигнатура mount-функции экрана. */
+export type ScreenMount = (container: HTMLElement, ctx: ScreenContext) => ScreenHandle;
+
+/** Модуль экрана, который загружает роутер MetaApp. */
+export interface ScreenModule {
+  mount: ScreenMount;
+}
+
+/** Режим Loot Flow: победа/поражение в бою или открытие сундука из меню. */
+export type LootFlowMode = 'battle-win' | 'battle-lose' | 'chest';
+
+/** Действие пользователя в Loot Flow, которое обрабатывает MetaApp. */
+export type LootAction = 'next' | 'retry' | 'menu' | 'close';
+
+/** Опции, которые MetaApp передаёт в openLootFlow (S7 реализует LootFlow.ts). */
+export interface LootFlowOptions {
+  mode: LootFlowMode;
+  kind: ChestKind;
+  summary?: BattleRewardSummary;
+  ctx: { store: MetaStore };
+  onAction(action: LootAction): void;
+}
+
+/** Сигнатура openLootFlow из src/ui/meta/screens/LootFlow.ts (S7). */
+export type OpenLootFlow = (options: LootFlowOptions) => ScreenHandle;

@@ -1,0 +1,1276 @@
+/* ==========================================================================
+   «Живой Хаб» (S6a): анимированный фон биома (небо, облака, частицы, холмы),
+   spotlight + sunburst за танком, сцена-подиум, top bar и слоты под S6b/S6c.
+   Все правила изолированы префиксом .tt-hub.
+   ========================================================================== */
+
+.tt-hub {
+  /* Биом 0 — зелёная долина (палитра в духе карты кампании). */
+  --hub-sky-top: #16365c;
+  --hub-sky-mid: #256b58;
+  --hub-sky-bottom: #2f7d4a;
+  --hub-glow: rgba(253, 224, 71, 0.26);
+  --hub-spot: rgba(253, 224, 71, 0.42);
+  --hub-rays: rgba(255, 255, 255, 1);
+  --hub-hills-far: rgba(13, 51, 37, 0.72);
+  --hub-hills-near: #0c2c1f;
+  --hub-cloud: rgba(255, 255, 255, 0.5);
+  --hub-particle: rgba(217, 249, 163, 0.92);
+  --hub-particle-glow: rgba(163, 230, 53, 0.75);
+  --hub-smoke: rgba(255, 255, 255, 0.42);
+  --hub-podium-top: #7c5cd6;
+  --hub-podium-mid: #4c2e96;
+  --hub-podium-deep: #21104d;
+  --hub-podium-glow: rgba(253, 224, 71, 0.45);
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--tt-radius-lg);
+}
+
+/* Биом 1 — пустыня (тёплый закат). */
+.tt-hub[data-biome="1"] {
+  --hub-sky-top: #3b1642;
+  --hub-sky-mid: #9a4424;
+  --hub-sky-bottom: #c27c37;
+  --hub-glow: rgba(253, 224, 71, 0.3);
+  --hub-spot: rgba(253, 224, 71, 0.45);
+  --hub-rays: rgba(255, 240, 200, 1);
+  --hub-hills-far: rgba(92, 40, 18, 0.72);
+  --hub-hills-near: #3d1b0b;
+  --hub-cloud: rgba(255, 228, 196, 0.42);
+  --hub-particle: rgba(253, 224, 71, 0.88);
+  --hub-particle-glow: rgba(251, 146, 60, 0.65);
+  --hub-smoke: rgba(255, 236, 210, 0.4);
+  --hub-podium-top: #c9833f;
+  --hub-podium-mid: #8a5121;
+  --hub-podium-deep: #3a1b0b;
+  --hub-podium-glow: rgba(253, 224, 71, 0.48);
+}
+
+/* Биом 2 — кислотные пустоши (фиолетово-неоновая гамма карты). */
+.tt-hub[data-biome="2"] {
+  --hub-sky-top: #1d0b4a;
+  --hub-sky-mid: #4c1d95;
+  --hub-sky-bottom: #2a1157;
+  --hub-glow: rgba(232, 121, 249, 0.26);
+  --hub-spot: rgba(163, 230, 53, 0.36);
+  --hub-rays: rgba(232, 220, 255, 1);
+  --hub-hills-far: rgba(42, 17, 87, 0.78);
+  --hub-hills-near: #150a33;
+  --hub-cloud: rgba(232, 121, 249, 0.3);
+  --hub-particle: rgba(163, 230, 53, 0.92);
+  --hub-particle-glow: rgba(163, 230, 53, 0.8);
+  --hub-smoke: rgba(232, 220, 255, 0.36);
+  --hub-podium-top: #8b5cf6;
+  --hub-podium-mid: #5b21b6;
+  --hub-podium-deep: #1e0b45;
+  --hub-podium-glow: rgba(163, 230, 53, 0.4);
+}
+
+/* --- Анимированный фон биома ---------------------------------------------- */
+
+.tt-hub__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    var(--hub-sky-top) 0%,
+    var(--hub-sky-mid) 50%,
+    var(--hub-sky-bottom) 100%
+  );
+}
+
+.tt-hub__bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(75% 60% at 50% 42%, var(--hub-glow), transparent 65%);
+}
+
+.tt-hub__bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background:
+    radial-gradient(95% 80% at 50% 45%, transparent 55%, rgba(8, 3, 28, 0.42) 100%),
+    linear-gradient(
+      180deg,
+      rgba(8, 3, 28, 0.28) 0%,
+      transparent 20%,
+      transparent 78%,
+      rgba(8, 3, 28, 0.36) 100%
+    );
+}
+
+/* Облака: 3 слоя бесшовных тайлов, плывущих с разной скоростью. */
+.tt-hub__clouds {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background-repeat: repeat-x;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.tt-hub__clouds--far {
+  z-index: 1;
+  width: calc(100% + 720px);
+  height: 34%;
+  top: 0;
+  opacity: 0.72;
+  background-image:
+    radial-gradient(ellipse 100px 24px at 14% 58%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 64px 18px at 8.5% 50%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 76px 20px at 21% 50%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 118px 26px at 64% 36%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 72px 18px at 58.5% 29%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 88px 20px at 70% 31%, var(--hub-cloud) 0%, transparent 72%);
+  background-size: 720px 100%;
+  animation: tt-hub-clouds-far 150s linear infinite;
+}
+
+.tt-hub__clouds--mid {
+  z-index: 1;
+  width: calc(100% + 980px);
+  height: 30%;
+  top: 10%;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(ellipse 130px 30px at 18% 52%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 80px 22px at 11% 43%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 96px 24px at 27% 44%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 140px 32px at 68% 32%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 90px 22px at 61% 24%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 104px 26px at 75% 25%, var(--hub-cloud) 0%, transparent 72%);
+  background-size: 980px 100%;
+  animation: tt-hub-clouds-mid 108s linear infinite;
+}
+
+.tt-hub__clouds--near {
+  z-index: 1;
+  width: calc(100% + 1200px);
+  height: 26%;
+  top: 20%;
+  opacity: 0.36;
+  background-image:
+    radial-gradient(ellipse 170px 38px at 20% 62%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 110px 28px at 12% 52%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 120px 30px at 30% 53%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 160px 36px at 72% 40%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 100px 26px at 65% 30%, var(--hub-cloud) 0%, transparent 72%),
+    radial-gradient(ellipse 116px 28px at 79% 32%, var(--hub-cloud) 0%, transparent 72%);
+  background-size: 1200px 100%;
+  animation: tt-hub-clouds-near 76s linear infinite;
+}
+
+@keyframes tt-hub-clouds-far {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-720px, 0, 0); }
+}
+
+@keyframes tt-hub-clouds-mid {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-980px, 0, 0); }
+}
+
+@keyframes tt-hub-clouds-near {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-1200px, 0, 0); }
+}
+
+/* Частицы пыли/искр: несколько DOM-элементов с индивидуальными CSS-переменными. */
+.tt-hub__particles {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tt-hub__particle {
+  position: absolute;
+  left: var(--x, 50%);
+  bottom: 6%;
+  width: var(--s, 4px);
+  height: var(--s, 4px);
+  border-radius: 50%;
+  background: var(--hub-particle);
+  box-shadow: 0 0 8px 2px var(--hub-particle-glow);
+  opacity: 0;
+  animation: tt-hub-particle-rise var(--dur, 16s) linear var(--delay, 0s) infinite;
+}
+
+@keyframes tt-hub-particle-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.6);
+  }
+  12% {
+    opacity: 0.8;
+  }
+  70% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift, 12px), -72vh, 0) scale(1.1);
+  }
+}
+
+/* Силуэт холмов и базы у нижней кромки. */
+.tt-hub__hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.tt-hub__hills svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tt-hub__hills--far {
+  z-index: 3;
+  height: 34%;
+}
+
+.tt-hub__hills--far svg path {
+  fill: var(--hub-hills-far);
+}
+
+.tt-hub__hills--near {
+  z-index: 4;
+  height: 26%;
+}
+
+.tt-hub__hills--near svg path,
+.tt-hub__hills--near svg rect,
+.tt-hub__hills--near svg circle {
+  fill: var(--hub-hills-near);
+}
+
+.tt-hub__hills--near svg .tt-hub__base-light {
+  fill: var(--hub-particle);
+  opacity: 0.6;
+}
+
+/* --- Верхняя панель ------------------------------------------------------- */
+
+.tt-hub__topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 2px 0;
+}
+
+.tt-hub__topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tt-hub__topbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+/* Слот профиля: S6c монтирует сюда ProfileCard; место зарезервировано. */
+.tt-hub__profile-slot {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: clamp(150px, 20vw, 280px);
+  min-height: 44px;
+}
+
+.tt-hub__settings {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--tt-panel-border);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(99, 56, 190, 0.78), rgba(24, 12, 58, 0.92));
+  color: var(--tt-text);
+  cursor: pointer;
+  box-shadow:
+    0 3px 0 rgba(20, 10, 50, 0.75),
+    0 5px 10px rgba(8, 3, 28, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease,
+    filter 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tt-hub__settings svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+  color: #ede9fe;
+}
+
+.tt-hub__settings:hover {
+  filter: brightness(1.1);
+}
+
+.tt-hub__settings:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 rgba(20, 10, 50, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.tt-hub__settings:focus-visible {
+  outline: 3px solid #fef08a;
+  outline-offset: 3px;
+}
+
+.tt-hub__currency {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tt-hub__currency .tt-currency-pill {
+  padding-right: 8px;
+}
+
+.tt-hub__plus {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-left: -5px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+  background: linear-gradient(180deg, #a3e635, #65a30d);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow:
+    0 2px 0 #3f6212,
+    0 3px 6px rgba(8, 3, 28, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition:
+    transform 0.08s ease,
+    filter 0.12s ease,
+    box-shadow 0.08s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tt-hub__plus svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.tt-hub__plus:hover {
+  filter: brightness(1.1);
+}
+
+.tt-hub__plus:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 #3f6212,
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.tt-hub__plus:focus-visible {
+  outline: 3px solid #fef08a;
+  outline-offset: 2px;
+}
+
+/* --- Сетка хаба: левая колонка / центр / правая колонка ------------------- */
+
+.tt-hub__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 2px 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+}
+
+.tt-hub__grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) minmax(170px, 240px);
+  grid-auto-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(8px, 1.4vw, 16px);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tt-hub__left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(196, 181, 253, 0.4) transparent;
+}
+
+.tt-hub__right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tt-hub__right-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(196, 181, 253, 0.4) transparent;
+}
+
+.tt-hub__center {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* --- Центральные слоты и сцена с танком ----------------------------------- */
+
+.tt-hub__tank-info-slot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 520px;
+  min-height: 56px;
+  margin: 0 auto;
+}
+
+.tt-hub__level-slot {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 480px;
+  min-height: 62px;
+  margin: 0 auto;
+}
+
+.tt-hub__boosters-slot {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 480px;
+  min-height: 62px;
+  margin: 0 auto;
+}
+
+.tt-hub__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 180px;
+}
+
+.tt-hub__hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  max-width: 100%;
+  padding-top: 18px;
+}
+
+/* Spotlight (радиальное свечение) и вращающиеся лучи sunburst за танком. */
+.tt-hub__spotlight,
+.tt-hub__rays {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: min(78vw, 640px);
+  height: min(78vw, 640px);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tt-hub__spotlight {
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    var(--hub-spot) 0%,
+    rgba(255, 255, 255, 0.1) 34%,
+    transparent 64%
+  );
+  filter: blur(2px);
+  animation: tt-hub-spot-pulse 5.5s ease-in-out infinite;
+}
+
+@keyframes tt-hub-spot-pulse {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+}
+
+.tt-hub__rays {
+  opacity: 0.08;
+  background: repeating-conic-gradient(
+    from 0deg,
+    var(--hub-rays) 0deg 7deg,
+    transparent 7deg 18deg
+  );
+  -webkit-mask-image: radial-gradient(
+    circle,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.6) 35%,
+    transparent 68%
+  );
+  mask-image: radial-gradient(
+    circle,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.6) 35%,
+    transparent 68%
+  );
+  will-change: transform;
+  animation: tt-hub-rays-spin 90s linear infinite;
+}
+
+@keyframes tt-hub-rays-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.tt-hub__tank-btn {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: min(44vw, 660px, 70vh);
+  max-width: 100%;
+  margin: 0 0 -16px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  cursor: pointer;
+  filter: drop-shadow(0 14px 18px rgba(8, 3, 28, 0.5));
+  transition: filter 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tt-hub__tank-btn:hover {
+  filter: drop-shadow(0 14px 22px rgba(8, 3, 28, 0.55)) brightness(1.04);
+}
+
+.tt-hub__tank-btn:focus-visible {
+  outline: 3px solid #fef08a;
+  outline-offset: 8px;
+}
+
+.tt-hub__tank-rig {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.tt-hub__tank-idle {
+  display: block;
+  width: 100%;
+  transform-origin: 50% 90%;
+  animation: tt-hub-tank-idle 3.4s ease-in-out infinite;
+}
+
+.tt-hub__tank-idle svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@keyframes tt-hub-tank-idle {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(-0.5deg);
+  }
+}
+
+/* Лёгкий дымок из выхлопа (idle). */
+.tt-hub__exhaust {
+  position: absolute;
+  left: 11%;
+  top: 24%;
+  z-index: 0;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+}
+
+.tt-hub__puff {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--hub-smoke);
+  filter: blur(1px);
+  opacity: 0;
+  animation: tt-hub-puff 2.6s ease-out infinite;
+}
+
+.tt-hub__puff:nth-child(2) {
+  animation-delay: 0.85s;
+}
+
+.tt-hub__puff:nth-child(3) {
+  animation-delay: 1.7s;
+}
+
+@keyframes tt-hub-puff {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+  18% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-22px, -42px) scale(1.8);
+  }
+}
+
+/* Вспышка у ствола и дымок при клике по танку. */
+.tt-hub__flash {
+  position: absolute;
+  right: -4%;
+  top: 14%;
+  z-index: 3;
+  width: 20%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #ffffff 0 12%,
+    #fef08a 22%,
+    #fde047 34%,
+    #fb923c 52%,
+    rgba(251, 146, 60, 0) 70%
+  );
+  opacity: 0;
+  transform: scale(0.3);
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.tt-hub__tank-btn.is-firing .tt-hub__flash {
+  animation: tt-hub-muzzle-flash 0.34s ease-out;
+}
+
+@keyframes tt-hub-muzzle-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.05) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35) rotate(14deg);
+  }
+}
+
+.tt-hub__shot-smoke {
+  position: absolute;
+  right: -6%;
+  top: 18%;
+  z-index: 3;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.tt-hub__shot-puff {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(255, 247, 230, 0.55);
+  filter: blur(1px);
+  opacity: 0;
+}
+
+.tt-hub__tank-btn.is-firing .tt-hub__shot-puff {
+  animation: tt-hub-shot-puff 0.7s ease-out both;
+}
+
+.tt-hub__tank-btn.is-firing .tt-hub__shot-puff:nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.tt-hub__tank-btn.is-firing .tt-hub__shot-puff:nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+@keyframes tt-hub-shot-puff {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  20% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(34px, -26px) scale(2);
+  }
+}
+
+.tt-hub__tank-btn.is-firing .tt-hub__tank-idle {
+  animation: tt-hub-tank-jump 0.55s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes tt-hub-tank-jump {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  26% {
+    transform: translateY(-20px) rotate(-4deg) scale(1.03);
+  }
+  52% {
+    transform: translateY(0) rotate(2.4deg) scale(0.98);
+  }
+  72% {
+    transform: translateY(-5px) rotate(-0.8deg) scale(1.01);
+  }
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+}
+
+/* Стилизованный подиум под танком. */
+.tt-hub__podium {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: min(84%, 520px);
+  height: 46px;
+  border: 2px solid rgba(196, 181, 253, 0.42);
+  border-radius: 50%;
+  background: linear-gradient(
+    180deg,
+    var(--hub-podium-top) 0%,
+    var(--hub-podium-mid) 55%,
+    var(--hub-podium-deep) 100%
+  );
+  box-shadow:
+    0 16px 30px rgba(0, 0, 0, 0.45),
+    inset 0 4px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -6px 10px rgba(0, 0, 0, 0.35);
+}
+
+.tt-hub__podium::before {
+  content: "";
+  position: absolute;
+  left: 9%;
+  right: 9%;
+  top: 7px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    var(--hub-podium-glow),
+    rgba(255, 255, 255, 0.08) 55%,
+    transparent 78%
+  );
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.tt-hub__podium::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: -10px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(8, 3, 28, 0.4);
+  filter: blur(6px);
+  z-index: -1;
+}
+
+/* --- Блок боя (правый низ; на узких экранах — fixed bottom) --------------- */
+
+.tt-hub__battle {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  width: 100%;
+  margin-top: auto;
+}
+
+.tt-hub__battle-extras-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 40px;
+}
+
+.tt-hub__battle-extras-slot:empty {
+  display: none;
+}
+
+.tt-hub__battle-btn {
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 14px;
+  border-radius: 22px;
+  font-size: clamp(22px, 2.4vw, 30px);
+  letter-spacing: 0.03em;
+  gap: 10px;
+}
+
+.tt-hub__battle-btn .tt-btn__icon svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.tt-hub__battle-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 26px;
+  border: 2px solid rgba(190, 242, 100, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  animation: tt-hub-battle-ring 2.8s ease-out infinite;
+}
+
+@keyframes tt-hub-battle-ring {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.98);
+  }
+  60%,
+  100% {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+
+/* --- Адаптив: невысокие десктопы (461–620px высоты) ----------------------- */
+
+@media (max-height: 620px) {
+  .tt-hub__tank-info-slot {
+    min-height: 44px;
+  }
+
+  .tt-hub__level-slot,
+  .tt-hub__boosters-slot {
+    min-height: 48px;
+  }
+
+  .tt-hub__tank-btn {
+    width: min(40vw, 540px, 62vh);
+  }
+
+  .tt-hub__battle-extras-slot {
+    min-height: 32px;
+  }
+
+  .tt-hub__battle-btn {
+    min-height: 58px;
+    font-size: clamp(20px, 2.2vw, 26px);
+  }
+}
+
+/* --- Адаптив: узкие портретные экраны (включая 360px) --------------------- */
+
+@media (max-width: 760px) and (min-height: 461px) {
+  .tt-hub {
+    border-radius: var(--tt-radius-md);
+  }
+
+  .tt-hub__topbar {
+    gap: 6px;
+  }
+
+  .tt-hub__topbar-left {
+    flex: 1 1 100%;
+    gap: 6px;
+  }
+
+  .tt-hub__profile-slot {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .tt-hub__topbar-right {
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .tt-hub__content {
+    padding-bottom: calc(140px + var(--tt-safe-bottom));
+  }
+
+  .tt-hub__grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "center"
+      "left"
+      "right";
+    grid-auto-rows: auto;
+    flex: 0 0 auto;
+    /* Не растягиваем сетку по высоте .tt-hub__content: иначе auto-строка центра
+       схлопывается и боковые колонки наезжают на сцену с танком. */
+    align-self: flex-start;
+    gap: 10px;
+  }
+
+  .tt-hub__center {
+    grid-area: center;
+  }
+
+  .tt-hub__left {
+    grid-area: left;
+    overflow: visible;
+    padding: 0;
+  }
+
+  .tt-hub__right {
+    grid-area: right;
+    gap: 8px;
+  }
+
+  .tt-hub__right-slot {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .tt-hub__tank-info-slot {
+    min-height: 52px;
+  }
+
+  .tt-hub__stage {
+    min-height: 210px;
+  }
+
+  .tt-hub__spotlight,
+  .tt-hub__rays {
+    width: min(108vw, 480px);
+    height: min(108vw, 480px);
+  }
+
+  .tt-hub__tank-btn {
+    width: min(84vw, 430px, 58vh);
+    margin-bottom: -14px;
+  }
+
+  .tt-hub__podium {
+    height: 40px;
+  }
+
+  .tt-hub__level-slot,
+  .tt-hub__boosters-slot {
+    min-height: 58px;
+  }
+
+  .tt-hub__battle {
+    position: fixed;
+    left: calc(10px + var(--tt-safe-left));
+    right: calc(10px + var(--tt-safe-right));
+    bottom: calc(8px + var(--tt-safe-bottom));
+    z-index: 6;
+    width: auto;
+    margin-top: 0;
+    padding: 6px 8px 4px;
+    border: 1px solid rgba(196, 181, 253, 0.22);
+    border-radius: 22px;
+    background: linear-gradient(180deg, rgba(20, 10, 50, 0.82), rgba(10, 5, 28, 0.94));
+    box-shadow: 0 10px 28px rgba(4, 2, 18, 0.6);
+  }
+
+  .tt-hub__battle-extras-slot {
+    min-height: 0;
+  }
+
+  .tt-hub__battle-btn {
+    min-height: 60px;
+    font-size: 24px;
+  }
+}
+
+/* --- Адаптив: низкий ландшафт (640x360, 844x390) -------------------------- */
+
+@media (max-height: 460px) {
+  .tt-hub {
+    border-radius: var(--tt-radius-md);
+  }
+
+  .tt-hub__topbar {
+    min-height: 34px;
+    gap: 5px;
+  }
+
+  .tt-hub__topbar-left {
+    gap: 5px;
+  }
+
+  .tt-hub__topbar-right {
+    gap: 4px;
+  }
+
+  .tt-hub__profile-slot {
+    min-width: clamp(120px, 18vw, 200px);
+    min-height: 34px;
+  }
+
+  .tt-hub__settings {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    box-shadow:
+      0 2px 0 rgba(20, 10, 50, 0.75),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .tt-hub__settings svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .tt-hub__currency .tt-currency-pill {
+    min-height: 26px;
+    padding: 2px 8px 2px 4px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .tt-hub__currency .tt-currency-pill__icon,
+  .tt-hub__currency .tt-currency-pill__icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-hub__plus {
+    width: 22px;
+    height: 22px;
+    margin-left: -4px;
+    border-width: 1.5px;
+  }
+
+  .tt-hub__plus svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .tt-hub__content {
+    padding-top: 2px;
+  }
+
+  .tt-hub__grid {
+    grid-template-columns: minmax(128px, 158px) minmax(0, 1fr) minmax(140px, 172px);
+    gap: 6px;
+  }
+
+  .tt-hub__center {
+    gap: 4px;
+  }
+
+  .tt-hub__tank-info-slot {
+    min-height: 34px;
+  }
+
+  .tt-hub__level-slot,
+  .tt-hub__boosters-slot {
+    min-height: 40px;
+  }
+
+  .tt-hub__stage {
+    min-height: 120px;
+  }
+
+  .tt-hub__hero {
+    padding-top: 8px;
+  }
+
+  .tt-hub__spotlight,
+  .tt-hub__rays {
+    width: min(52vw, 360px);
+    height: min(52vw, 360px);
+  }
+
+  .tt-hub__tank-btn {
+    width: min(30vw, 300px, 60vh);
+    margin-bottom: -8px;
+  }
+
+  .tt-hub__podium {
+    height: 26px;
+  }
+
+  .tt-hub__podium::before {
+    top: 4px;
+    height: 12px;
+  }
+
+  .tt-hub__left,
+  .tt-hub__right-slot {
+    gap: 5px;
+  }
+
+  .tt-hub__right {
+    gap: 5px;
+  }
+
+  .tt-hub__battle {
+    gap: 4px;
+  }
+
+  .tt-hub__battle-extras-slot {
+    min-height: 26px;
+    gap: 3px;
+  }
+
+  .tt-hub__battle-btn {
+    min-height: 50px;
+    padding: 7px 10px;
+    border-radius: 16px;
+    font-size: clamp(18px, 2.4vw, 22px);
+    gap: 6px;
+  }
+
+  .tt-hub__battle-btn::after {
+    border-radius: 20px;
+  }
+}
+
+/* --- prefers-reduced-motion: убираем интенсивное движение ------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-hub__clouds,
+  .tt-hub__particle,
+  .tt-hub__rays,
+  .tt-hub__spotlight,
+  .tt-hub__tank-idle,
+  .tt-hub__puff,
+  .tt-hub__battle-btn::after {
+    animation: none;
+  }
+
+  .tt-hub__particle {
+    display: none;
+  }
+
+  .tt-hub__tank-btn,
+  .tt-hub__settings,
+  .tt-hub__plus {
+    transition: none;
+  }
+
+  .tt-hub__tank-btn.is-firing .tt-hub__tank-idle,
+  .tt-hub__tank-btn.is-firing .tt-hub__shot-puff {
+    animation: none;
+  }
+
+  .tt-hub__tank-btn.is-firing .tt-hub__flash {
+    animation: tt-hub-flash-soft 0.25s ease-out;
+  }
+
+  .tt-hub__battle-btn::after {
+    display: none;
+  }
+}
+
+@keyframes tt-hub-flash-soft {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  30% {
+    opacity: 0.7;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}

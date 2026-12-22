@@ -1,0 +1,430 @@
+// Мост меню → Phaser-бой (S11): лениво создаёт Phaser-игру, передаёт
+// BattleStartRequest в GameScene, применяет настройки к звуку и транслирует
+// события боя (конец боя, выход в меню, открытие настроек) в MetaApp.
+
+import type Phaser from 'phaser';
+import { audio } from '../../game/view/AudioService';
+import { CAMPAIGN_TOTAL_LEVELS, getMetaWeapon } from '../config/index.ts';
+import { createDefaultSettings } from '../defaults.ts';
+import type {
+  BattleEndPayload,
+  BattleLauncher,
+  BattleProgressEvent,
+  BattleStartRequest,
+  GameSettings,
+} from '../types.ts';
+import { DEFAULT_CRIT_MULTIPLIER } from '../config/modifiers.ts';
+
+const GAME_CONTAINER_ID = 'game';
+const FALLBACK_BATTLE_WEAPON_ID = 'bazooka';
+const MIN_MULTIPLIER = 0.01;
+const SETTINGS_FALLBACK = createDefaultSettings();
+
+export interface BattleLauncherOptions {
+  /** Уровень прокачки оружия (0..5) из мета-прогресса; main.ts внедряет доступ к store. */
+  getWeaponLevel?: (tankId: string, weaponId: string) => number;
+}
+
+/** Сессия мета-боя: запрос из меню + вычисленный боевой скейлинг выбранного оружия. */
+export interface MetaBattleSession {
+  readonly request: BattleStartRequest;
+  /** Боевое оружие, которым игрок стартует (battleWeaponId ?? базука). */
+  readonly battleWeaponId: string;
+  /** Уровень прокачки выбранного мета-оружия 0..5 (0 — если боевого аналога нет). */
+  readonly weaponLevel: number;
+  readonly weaponDamageMultiplier: number;
+  readonly weaponRadiusMultiplier: number;
+}
+
+/** Runtime-доступ для GameScene к активной сессии и событиям моста. */
+export interface BattleRuntime {
+  getActiveSession(): MetaBattleSession | null;
+  getSettings(): GameSettings;
+  subscribeSettings(listener: (settings: GameSettings) => void): () => void;
+  notifySceneCreated(scene: Phaser.Scene): void;
+  notifySceneShutdown(): void;
+  emitBattleEnd(payload: BattleEndPayload): void;
+  emitBattleProgress(event: BattleProgressEvent): void;
+  emitExitRequest(): void;
+  emitOpenSettingsRequest(): void;
+}
+
+let activeRuntime: BattleRuntime | null = null;
+
+/** Runtime текущего лаунчера (null, если игра запущена без моста S11 / legacy-путём). */
+export function getBattleRuntime(): BattleRuntime | null {
+  return activeRuntime;
+}
+
+function normalizeNumber(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function normalizeMultiplier(value: number, fallback: number = 1): number {
+  return Math.max(MIN_MULTIPLIER, normalizeNumber(value, fallback));
+}
+
+function normalizeFinite(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, normalizeFinite(value, fallback)));
+}
+
+function normalizeCampaignLevel(level: number): number {
+  const floored = Math.floor(normalizeNumber(level, 1));
+  return Math.min(CAMPAIGN_TOTAL_LEVELS, Math.max(1, floored));
+}
+
+function normalizeVolume(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(1, Math.max(0, value));
+}
+
+function normalizeSettings(settings: GameSettings): GameSettings {
+  return {
+    musicVolume: normalizeVolume(settings.musicVolume, SETTINGS_FALLBACK.musicVolume),
+    sfxVolume: normalizeVolume(settings.sfxVolume, SETTINGS_FALLBACK.sfxVolume),
+    language: settings.language === 'en' ? 'en' : 'ru',
+    vibration: typeof settings.vibration === 'boolean' ? settings.vibration : SETTINGS_FALLBACK.vibration,
+    shake: typeof settings.shake === 'boolean' ? settings.shake : SETTINGS_FALLBACK.shake,
+  };
+}
+
+function cloneRequest(request: BattleStartRequest): BattleStartRequest {
+  const modifiers = request.modifiers;
+  const scaling = request.enemyScaling;
+  return {
+    campaignLevel: normalizeCampaignLevel(request.campaignLevel),
+    tankId: request.tankId || 'avanguard',
+    weaponId: request.weaponId || FALLBACK_BATTLE_WEAPON_ID,
+    modifiers: {
+      hpMultiplier: normalizeMultiplier(modifiers?.hpMultiplier ?? 1),
+      damageMultiplier: normalizeMultiplier(modifiers?.damageMultiplier ?? 1),
+      fuelMultiplier: normalizeMultiplier(modifiers?.fuelMultiplier ?? 1),
+      aimLengthMultiplier: normalizeMultiplier(modifiers?.aimLengthMultiplier ?? 1),
+      goldenSkin: modifiers?.goldenSkin === true,
+
+      firstShotDamageMultiplier: normalizeMultiplier(modifiers?.firstShotDamageMultiplier ?? 1),
+      autoRepairPercent: clampNumber(modifiers?.autoRepairPercent, 0, 0, 1),
+
+      explosionDamageMultiplier: normalizeMultiplier(modifiers?.explosionDamageMultiplier ?? 1),
+      incomingDamageMultiplier: normalizeMultiplier(modifiers?.incomingDamageMultiplier ?? 1),
+      barrelBlastRadiusMultiplier: normalizeMultiplier(modifiers?.barrelBlastRadiusMultiplier ?? 1),
+      barrelKnockbackMultiplier: normalizeMultiplier(modifiers?.barrelKnockbackMultiplier ?? 1),
+      critChance: clampNumber(modifiers?.critChance, 0, 0, 1),
+      critMultiplier: normalizeMultiplier(modifiers?.critMultiplier ?? DEFAULT_CRIT_MULTIPLIER),
+
+      barrelProximityDamageMultiplier: normalizeMultiplier(
+        modifiers?.barrelProximityDamageMultiplier ?? 1,
+      ),
+      playerWindFactor: normalizeMultiplier(modifiers?.playerWindFactor ?? 1),
+      crateDropDistanceMultiplier: normalizeMultiplier(modifiers?.crateDropDistanceMultiplier ?? 1),
+      suddenDeathShieldHp: Math.max(
+        0,
+        Math.round(normalizeFinite(modifiers?.suddenDeathShieldHp, 0)),
+      ),
+    },
+    enemyScaling: {
+      hpMultiplier: normalizeMultiplier(scaling?.hpMultiplier ?? 1),
+      damageMultiplier: normalizeMultiplier(scaling?.damageMultiplier ?? 1),
+    },
+  };
+}
+
+function buildSession(
+  request: BattleStartRequest,
+  options: BattleLauncherOptions,
+): MetaBattleSession {
+  const metaWeapon = getMetaWeapon(request.weaponId);
+  const battleWeaponId = metaWeapon?.battleWeaponId ?? FALLBACK_BATTLE_WEAPON_ID;
+
+  let weaponLevel = 0;
+  if (metaWeapon?.battleWeaponId) {
+    const rawLevel = options.getWeaponLevel?.(request.tankId, request.weaponId) ?? 0;
+    weaponLevel = Math.min(
+      metaWeapon.maxLevel,
+      Math.max(0, Math.floor(normalizeNumber(rawLevel, 0))),
+    );
+  }
+  const damageBonus =
+    metaWeapon && metaWeapon.baseDamage > 0
+      ? (metaWeapon.damagePerLevel * weaponLevel) / metaWeapon.baseDamage
+      : 0;
+  const radiusBonus =
+    metaWeapon && metaWeapon.baseRadius > 0
+      ? (metaWeapon.radiusPerLevel * weaponLevel) / metaWeapon.baseRadius
+      : 0;
+
+  return {
+    request,
+    battleWeaponId,
+    weaponLevel,
+    weaponDamageMultiplier: 1 + damageBonus,
+    weaponRadiusMultiplier: 1 + radiusBonus,
+  };
+}
+
+function ensureGameContainer(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById(GAME_CONTAINER_ID)) return;
+  if (!document.body) return;
+  const container = document.createElement('div');
+  container.id = GAME_CONTAINER_ID;
+  const host = document.getElementById('app') ?? document.body;
+  host.insertBefore(container, host.firstChild);
+}
+
+/**
+ * Создаёт BattleLauncher поверх Phaser: игра создаётся лениво при первом бою,
+ * при выходе сцена останавливается и цикл игры усыпляется, повторный старт
+ * будит цикл и перезапускает сцену с новым запросом.
+ */
+export function createBattleLauncher(options: BattleLauncherOptions = {}): BattleLauncher {
+  const battleEndListeners = new Set<(payload: BattleEndPayload) => void>();
+  const progressListeners = new Set<(event: BattleProgressEvent) => void>();
+  const exitListeners = new Set<() => void>();
+  const openSettingsListeners = new Set<() => void>();
+  const settingsListeners = new Set<(settings: GameSettings) => void>();
+
+  let game: Phaser.Game | null = null;
+  let gameLoading = false;
+  let wantBattle = false;
+  let session: MetaBattleSession | null = null;
+  let settings: GameSettings = normalizeSettings(createDefaultSettings());
+  let sceneHandle: Phaser.Scene | null = null;
+  let sceneRunning = false;
+  let everStartedScene = false;
+
+  function setAppScreen(screen: 'menu' | 'battle'): void {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.appScreen = screen;
+    }
+  }
+
+  function applyAudioSettings(): void {
+    audio.setMusicVolume(settings.musicVolume);
+    audio.setSfxVolume(settings.sfxVolume);
+  }
+
+  function notifySettings(): void {
+    for (const listener of [...settingsListeners]) {
+      try {
+        listener(settings);
+      } catch (error) {
+        console.error('[battleBridge] settings listener failed', error);
+      }
+    }
+  }
+
+  function emitBattleEndInternal(payload: BattleEndPayload): void {
+    for (const listener of [...battleEndListeners]) {
+      try {
+        listener(payload);
+      } catch (error) {
+        console.error('[battleBridge] battleEnd listener failed', error);
+      }
+    }
+  }
+
+  function emitBattleProgressInternal(event: BattleProgressEvent): void {
+    for (const listener of [...progressListeners]) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error('[battleBridge] progress listener failed', error);
+      }
+    }
+  }
+
+  function emitExitRequestInternal(): void {
+    for (const listener of [...exitListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error('[battleBridge] exitRequest listener failed', error);
+      }
+    }
+  }
+
+  function emitOpenSettingsRequestInternal(): void {
+    for (const listener of [...openSettingsListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error('[battleBridge] openSettingsRequest listener failed', error);
+      }
+    }
+  }
+
+  function wakeGameLoop(): void {
+    if (!game || !game.isBooted) return;
+    try {
+      game.loop.wake();
+    } catch (error) {
+      console.error('[battleBridge] failed to wake game loop', error);
+    }
+  }
+
+  function sleepGameLoop(): void {
+    if (!game || !game.isBooted) return;
+    try {
+      game.loop.sleep();
+    } catch (error) {
+      console.error('[battleBridge] failed to sleep game loop', error);
+    }
+  }
+
+  function ensureGame(): void {
+    if (game || gameLoading) return;
+    gameLoading = true;
+    void import('../../game/config')
+      .then(({ createGame }) => {
+        if (!wantBattle) return;
+        ensureGameContainer();
+        game = createGame(GAME_CONTAINER_ID);
+      })
+      .catch((error: unknown) => {
+        console.error('[battleBridge] failed to create Phaser game', error);
+        game = null;
+        if (wantBattle) {
+          wantBattle = false;
+          session = null;
+          setAppScreen('menu');
+          emitExitRequestInternal();
+        }
+      })
+      .finally(() => {
+        gameLoading = false;
+      });
+  }
+
+  function startBattle(request: BattleStartRequest): void {
+    const normalized = cloneRequest(request);
+    session = buildSession(normalized, options);
+    wantBattle = true;
+    setAppScreen('battle');
+
+    if (!game) {
+      ensureGame();
+      return;
+    }
+
+    wakeGameLoop();
+    if (sceneRunning && sceneHandle) {
+      try {
+        sceneHandle.scene.restart();
+      } catch (error) {
+        console.error('[battleBridge] failed to restart battle scene', error);
+      }
+      return;
+    }
+    if (everStartedScene && sceneHandle) {
+      try {
+        sceneHandle.scene.start('GameScene');
+      } catch (error) {
+        console.error('[battleBridge] failed to start battle scene', error);
+      }
+    }
+    // Первый запуск: сцена ещё грузится и сама прочитает актуальную сессию в create().
+  }
+
+  function exitBattle(): void {
+    wantBattle = false;
+    session = null;
+    setAppScreen('menu');
+    if (!game) return;
+
+    if (sceneRunning && sceneHandle) {
+      try {
+        sceneHandle.scene.stop();
+      } catch (error) {
+        console.error('[battleBridge] failed to stop battle scene', error);
+        sleepGameLoop();
+      }
+      // Цикл усыпляется в notifySceneShutdown(), когда остановка сцены обработана.
+      return;
+    }
+    if (game.isBooted && everStartedScene) {
+      sleepGameLoop();
+    }
+  }
+
+  function applySettings(nextSettings: GameSettings): void {
+    settings = normalizeSettings(nextSettings);
+    applyAudioSettings();
+    notifySettings();
+  }
+
+  const runtime: BattleRuntime = {
+    getActiveSession(): MetaBattleSession | null {
+      return wantBattle ? session : null;
+    },
+    getSettings(): GameSettings {
+      return { ...settings };
+    },
+    subscribeSettings(listener: (next: GameSettings) => void): () => void {
+      settingsListeners.add(listener);
+      return () => {
+        settingsListeners.delete(listener);
+      };
+    },
+    notifySceneCreated(scene: Phaser.Scene): void {
+      sceneHandle = scene;
+      sceneRunning = true;
+      everStartedScene = true;
+    },
+    notifySceneShutdown(): void {
+      sceneRunning = false;
+      if (!wantBattle) {
+        sleepGameLoop();
+      }
+    },
+    emitBattleEnd(payload: BattleEndPayload): void {
+      emitBattleEndInternal(payload);
+    },
+    emitBattleProgress(event: BattleProgressEvent): void {
+      emitBattleProgressInternal(event);
+    },
+    emitExitRequest(): void {
+      emitExitRequestInternal();
+    },
+    emitOpenSettingsRequest(): void {
+      emitOpenSettingsRequestInternal();
+    },
+  };
+
+  activeRuntime = runtime;
+  applyAudioSettings();
+
+  return {
+    startBattle,
+    exitBattle,
+    applySettings,
+    onBattleEnd(listener: (payload: BattleEndPayload) => void): () => void {
+      battleEndListeners.add(listener);
+      return () => {
+        battleEndListeners.delete(listener);
+      };
+    },
+    onBattleProgress(listener: (event: BattleProgressEvent) => void): () => void {
+      progressListeners.add(listener);
+      return () => {
+        progressListeners.delete(listener);
+      };
+    },
+    onExitRequest(listener: () => void): () => void {
+      exitListeners.add(listener);
+      return () => {
+        exitListeners.delete(listener);
+      };
+    },
+    onOpenSettingsRequest(listener: () => void): () => void {
+      openSettingsListeners.add(listener);
+      return () => {
+        openSettingsListeners.delete(listener);
+      };
+    },
+  };
+}

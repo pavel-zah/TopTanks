@@ -44,7 +44,24 @@ let musicTimer: number | null = null;
 let musicStep = 0;
 let musicEnabled: boolean = SETTINGS.defaults.music;
 let soundEnabled: boolean = SETTINGS.defaults.sound;
+// Громкость 0..1 поверх включённости: 0 = тишина (совместимо с set*Enabled).
+let musicVolume = 1;
+let sfxVolume = 1;
 let unlocked = false;
+
+/** Приводит громкость к 0..1; нечисловое значение трактуется как 0 (тишина). */
+function normalizeVolume(volume: number): number {
+  if (typeof volume !== 'number' || !Number.isFinite(volume)) return 0;
+  return Math.min(1, Math.max(0, volume));
+}
+
+function isMusicAudible(): boolean {
+  return musicEnabled && musicVolume > 0;
+}
+
+function isSfxAudible(): boolean {
+  return soundEnabled && sfxVolume > 0;
+}
 
 function getAudioContextConstructor(): typeof AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -65,7 +82,7 @@ function ensureContext(): AudioContext | null {
   }
 }
 
-function playTone(spec: ToneSpec, delaySec = 0): void {
+function playTone(spec: ToneSpec, delaySec = 0, gainScale = 1): void {
   if (!context) return;
   try {
     const now = context.currentTime + delaySec;
@@ -73,12 +90,13 @@ function playTone(spec: ToneSpec, delaySec = 0): void {
     const gain = context.createGain();
     const attack = Math.min(0.02, spec.durationSec * 0.2);
     const end = now + spec.durationSec;
+    const peakGain = Math.max(0.0002, spec.gain * gainScale);
 
     osc.type = spec.type;
     osc.frequency.setValueAtTime(spec.fromHz, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(1, spec.toHz), end);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, spec.gain), now + attack);
+    gain.gain.exponentialRampToValueAtTime(peakGain, now + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
 
     osc.connect(gain);
@@ -99,7 +117,7 @@ function playTone(spec: ToneSpec, delaySec = 0): void {
 }
 
 function playMusicNote(): void {
-  if (!context || !musicEnabled) return;
+  if (!context || !isMusicAudible()) return;
   try {
     const noteCount = MUSIC.notesHz.length;
     const frequency = MUSIC.notesHz[musicStep % noteCount];
@@ -114,7 +132,10 @@ function playMusicNote(): void {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(frequency, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(MUSIC.gain, now + MUSIC.attackSec);
+    gain.gain.linearRampToValueAtTime(
+      Math.max(0.0002, MUSIC.gain * musicVolume),
+      now + MUSIC.attackSec,
+    );
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -135,7 +156,7 @@ function playMusicNote(): void {
 }
 
 function startMusicLoop(): void {
-  if (!musicEnabled || !unlocked || !context) return;
+  if (!isMusicAudible() || !unlocked || !context) return;
   if (musicTimer !== null) return;
   try {
     musicTimer = window.setInterval(playMusicNote, MUSIC.intervalMs);
@@ -155,31 +176,9 @@ function stopMusicLoop(): void {
   musicTimer = null;
 }
 
-/** Создаёт AudioContext по первому пользовательскому жесту и запускает музыку, если она включена. */
-function unlock(): void {
-  try {
-    const ctx = ensureContext();
-    if (!ctx) return;
-    unlocked = true;
-    if (ctx.state === 'suspended') {
-      const resumed = ctx.resume();
-      void resumed
-        .then(() => {
-          if (musicEnabled) startMusicLoop();
-        })
-        .catch(() => undefined);
-    } else if (musicEnabled) {
-      startMusicLoop();
-    }
-  } catch {
-    // Web Audio недоступен — остаёмся в режиме no-op.
-  }
-}
-
-/** Включает/выключает фоновую музыку; при выключении интервал очищается. */
-function setMusicEnabled(enabled: boolean): void {
-  musicEnabled = enabled === true;
-  if (!musicEnabled) {
+/** Запускает/останавливает цикл музыки по текущим enabled/volume и состоянию контекста. */
+function syncMusicLoop(): void {
+  if (!isMusicAudible()) {
     stopMusicLoop();
     return;
   }
@@ -189,7 +188,7 @@ function setMusicEnabled(enabled: boolean): void {
       const resumed = context.resume();
       void resumed
         .then(() => {
-          if (musicEnabled) startMusicLoop();
+          if (isMusicAudible()) startMusicLoop();
         })
         .catch(() => undefined);
     } else {
@@ -200,18 +199,56 @@ function setMusicEnabled(enabled: boolean): void {
   }
 }
 
+/** Создаёт AudioContext по первому пользовательскому жесту и запускает музыку, если она включена. */
+function unlock(): void {
+  try {
+    const ctx = ensureContext();
+    if (!ctx) return;
+    unlocked = true;
+    if (ctx.state === 'suspended') {
+      const resumed = ctx.resume();
+      void resumed
+        .then(() => {
+          if (isMusicAudible()) startMusicLoop();
+        })
+        .catch(() => undefined);
+    } else if (isMusicAudible()) {
+      startMusicLoop();
+    }
+  } catch {
+    // Web Audio недоступен — остаёмся в режиме no-op.
+  }
+}
+
+/** Включает/выключает фоновую музыку; при выключении интервал очищается. */
+function setMusicEnabled(enabled: boolean): void {
+  musicEnabled = enabled === true;
+  syncMusicLoop();
+}
+
+/** Устанавливает громкость музыки 0..1 (0 = выключено); включённость остаётся прежней. */
+function setMusicVolume(volume: number): void {
+  musicVolume = normalizeVolume(volume);
+  syncMusicLoop();
+}
+
 /** Включает/выключает короткие звуковые эффекты. */
 function setSoundEnabled(enabled: boolean): void {
   soundEnabled = enabled === true;
 }
 
+/** Устанавливает громкость эффектов 0..1 (0 = выключено); включённость остаётся прежней. */
+function setSfxVolume(volume: number): void {
+  sfxVolume = normalizeVolume(volume);
+}
+
 /** Проигрывает короткий процедурный SFX (если звук включён и контекст уже разбужен). */
 function playSfx(name: SfxName): void {
-  if (!soundEnabled || !unlocked || !context) return;
+  if (!isSfxAudible() || !unlocked || !context) return;
   if (context.state !== 'running') return;
   const spec = SFX[name];
   if (!spec) return;
-  playTone(spec);
+  playTone(spec, 0, sfxVolume);
 }
 
 /** Останавливает фоновый цикл (например, при уходе со страницы/выключении звука). */
@@ -237,6 +274,8 @@ export const audio = {
   unlock,
   setMusicEnabled,
   setSoundEnabled,
+  setMusicVolume,
+  setSfxVolume,
   playSfx,
   stopAll,
   destroy,

@@ -2,6 +2,87 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Мета-игра, главное меню и VK Games Storage (S0–S12)
+
+**Что сделано:**
+- `src/meta/types.ts`, `defaults.ts` — контракты мета-игры (`GameSettings`, `GameProgress`,
+  `BattleStartRequest`, `BattleLauncher`, `LootCard`, `BattleRewardSummary` и др.) и дефолты
+  (5 танков, 6 пушек на танк, 4 достижения, пустой прогресс/витрина).
+- `src/meta/config/*` — data-driven конфиги: 5 танков (`avanguard`, `cryo`, `inferno`,
+  `titan`, `groza`), мета-пушки (`battleWeaponId` у базуки/гранаты/дробовика), 30 уровней
+  кампании с биомами/боссами/подарками, награды шкалы 1–20, мастерство 0–30, экономика
+  (апгрейды, сундуки, витрина, винстрик, лиги), 4 достижения.
+- `src/meta/logic/*` — чистая логика без Phaser/DOM: статы/мощь/превью апгрейда/покупка/
+  звёзды/XP/награды/достижения/лига (`progression.ts`), награды боя, лут сундуков (3 карточки),
+  витрина и покупка карточек (`rewards.ts`), `buildBattleRequest` (`battle.ts`), селекторы
+  красных точек/винстрика/доступности пушек (`selectors.ts`).
+- `src/meta/storage/StorageService.ts` + `serialization.ts` — VK Games Storage и fallback:
+  `VKWebAppInit` (таймаут 2 с) → `VKWebAppStorageGet` в ВК-окружении; вне ВК загрузка из
+  `localStorage` без блокировки; ошибки `StorageGet/Set` → лог + копия в `localStorage`; все
+  обращения к `localStorage` в try/catch; ключи ровно `game_settings`/`game_progress`, JSON с
+  `version: 1` и `updatedAt`, компактный, лимит 4096 байт UTF-8 с проверкой перед записью;
+  дефолты/нормализация мусора, миграция legacy `toptanks.settings.v1`; debounce настроек
+  700 мс + `flush()` при закрытии/`pagehide`/`visibilitychange`; очередь записи прогресса;
+  `resetProgress()` (VK и local).
+- `src/meta/store/MetaStore.ts` — реактивный store (`loading/ready/error`, deep-freeze),
+  `init()` с fallback на дефолты + `ready`, действия настроек/боя/сундуков/апгрейдов/покупок/
+  наград/сброса и сохранение через `StorageService`.
+- `src/meta/app/MetaApp.ts`, `contracts.ts`, `battleBridge.ts` — loading/error gate (кнопка
+  «Играть»/карта не показываются до `ready`), ленивый роутер 6 экранов с `ScreenHandle.destroy()`
+  и защитой от устаревших загрузок, HTML-модалка настроек, `showChestFlow` с однократным
+  открытием сундука, обработка `onBattleEnd`/`onExitRequest`/`onOpenSettingsRequest`; мост
+  лениво создаёт Phaser-игру, хранит `BattleStartRequest`, синхронизирует `GameSettings` в
+  `AudioService`/сцену, усыпляет/будит цикл и останавливает/перезапускает сцену.
+- `src/game/GameScene.ts` — мета-режим поверх существующего боя: `BattleModifiers`
+  (HP/урон/топливо/прицел/золотой скин) и `enemyScaling`, маппинг уровня 1..30 на 4
+  `LEVELS` по кругу, оружие `battleWeaponId ?? bazooka` + уровень прокачки (урон/радиус),
+  накопление `BattleResultStats`, `emitBattleEnd` без старого Phaser-результата, пауза
+  «Выход» → меню и «Настройки» → HTML-модалка (старый оверлей не открывается), синхронизация
+  тряски/громкости; legacy-режим без runtime сохранён.
+- `src/game/view/AudioService.ts` — `setMusicVolume(0..1)`/`setSfxVolume(0..1)` при сохранении
+  `setMusicEnabled/setSoundEnabled`; всё в try/catch, без Web Audio — тихий no-op.
+- `src/ui/meta/**` — дизайн-система `theme.css` (фиолетово-индиговый стиль, 3D-кнопки,
+  красные точки, модалки, адаптив 640×360/844×390/1280×720, safe-area,
+  `prefers-reduced-motion`), UI-kit (`dom`, `icons`, `tankSvg`, `Button3D`, `NotificationDot`,
+  `CurrencyPill`, `Modal`) и экраны: `CampaignMap` (30 узлов, биомы, боссы/подарки, мини-танк,
+  сундук 0/4 с пульсацией, винстрик `🔥 N ×множитель`, тизеры, точки Ангар/Магазин/Прогресс),
+  `Hangar` + `WeaponModal` (подиум, звёзды, 6 пушек, статы с `+N`, мощь, карусель танков,
+  мастерство 0/30 и бонусы), `Shop` (3 сундука + витрина 3 карточек, таймеры/тикер),
+  `ProgressRoad`, `Achievements`, `League`, `LootFlow` (ПОБЕДА/ПОРАЖЕНИЕ/сундук: 3 карты `?`
+  → 3D-переворот → награды, «ДАЛЬШЕ»/«В МЕНЮ»/«ПОВТОРИТЬ»), `SettingsModal` (громкость
+  музыки/эффектов, язык ru/en, вибрация, тряска, сброс прогресса с подтверждением).
+- `index.html`, `src/main.ts` — `#ui-root`, inline data-favicon, boot без создания Phaser:
+  loading gate → `StorageService.init()` → `MetaStore.init()`, подписка настроек store →
+  `battle.applySettings`, параллельная загрузка шрифтов; при 30-м уровне кампании «ДАЛЬШЕ» в
+  LootFlow возвращает на карту (не перезапускает 30-й уровень).
+- Обновлены `docs/ARCHITECTURE.md` (§1.3 — мета-слой), `README.md`; заполнен `CHANGELOG.md`.
+
+**Проверки:** `npm run typecheck` — без ошибок; `npm run build` — успешно; `npm test` —
+15 наборов, 195 тестов (8 наборов/103 теста боя и настроек + 7 наборов/92 теста мета-слоя),
+все зелёные. Ручной smoke в headless Chrome (CDP, dev + production preview): loading gate
+только до `ready`; карта/все 6 экранов/настройки; дебаунс 700 мс + flush при закрытии/
+`pagehide`/`visibilitychange`; перезагрузка сохраняет настройки; прогресс/сброс прогресса;
+покупка танков (Крио/Титан), апгрейд танка и оружия, покупка карточки магазина; бесплатный
+сундук и боевой сундук (однократное начисление), 4 победы → сундук 4/4 пульсирует
+(`tt-map-chest-pulse`) и открывается; винстрик `🔥 3 ×1.2`; LootFlow победа/поражение/сундук
+и все переходы; бой на Phaser (ленивый чанк только при входе в бой), пауза → HTML-настройки
+(старый Phaser-оверлей скрыт, Esc закрывает модалку без снятия паузы) → Заново/Выход;
+10 рестартов без роста слушателей/интервалов/AudioContext; `#rotate-overlay` в портрете;
+адаптив 640×360/844×390/1280×720 (исправлены обрезка «Пройдено»/точки на правом краю карты
+и подписи цены в Ангаре на 640×360); VK-режим `?vk_app_id=1` без моста: gate ~2 с, таймаут
+`VKWebAppInit`, fallback на `localStorage`, запись настроек в local; сценарий без Web Audio —
+без ошибок; консоль без ошибок, favicon 404 устранён. Бандл: Phaser-чанк
+`dist/assets/config-*.js` 1523.14 KiB raw / 398.71 KiB gzip (Vite: 1559.69 kB / 412.56 kB)
+грузится лениво; старт ≈ 49 KiB JS gzip + 5 KiB CSS; суммарно все JS-чанки ≈ 492 KiB gzip
+(zlib). Dev/preview-серверы и headless Chrome остановлены, временный smoke-хук удалён.
+
+**Что не менялось / ограничения:** ядро боя `core/*` и `configs/*` не менялось; сигнатурные
+оружия танков — только мета-конфиги/уровни/UI, в бою fallback на базуку (доступны
+базука/граната/дробовик); язык `ru/en` и вибрация сохраняются в `game_settings`, но полной
+локализации и вибрации в бою нет; реальный VK Mini App не запускался (VK Storage проверен
+моками и локальным fallback); «Поделиться танком» (PNG-карточка) не входит; VK Ads/платежи/
+облачные лиги не подключались.
+
 ## Визуальный редизайн в стиле Tank Stars (`7c3cf97`)
 
 **Что сделано:**

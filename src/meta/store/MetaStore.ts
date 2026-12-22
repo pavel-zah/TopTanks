@@ -1,0 +1,658 @@
+// Реактивный store мета-игры TopTanks: единое состояние между StorageService,
+// чистой логикой (S3–S5) и UI. Без Phaser/DOM; импорты `.ts` для Node 24 type stripping.
+
+import { getProgressReward, getTankConfig } from '../config/index.ts';
+import type { CalendarReward } from '../config/index.ts';
+import { createDefaultProgress, createDefaultSettings } from '../defaults.ts';
+import {
+  applyTankCards,
+  applyTankUpgrade,
+  applyWeaponUpgrade,
+  buyTank as buyTankLogic,
+  claimAchievement as claimAchievementLogic,
+  claimProgressReward as claimProgressRewardLogic,
+} from '../logic/progression.ts';
+import {
+  applyBattleResult as applyBattleResultLogic,
+  buyShopCard as buyShopCardLogic,
+  openChest as openChestLogic,
+  refreshShopIfNeeded,
+} from '../logic/rewards.ts';
+import {
+  applyBattleProgressEvent,
+  applyBattleStatsToMissions,
+  applyMetaActionToMissions,
+  claimDailyBonusChest as claimDailyBonusChestLogic,
+  claimMissionReward as claimMissionRewardLogic,
+  ensureDailyMissions,
+  rerollDailyMission,
+} from '../logic/missions.ts';
+import { claimLoginReward as claimLoginRewardLogic } from '../logic/loginCalendar.ts';
+import { selectAvatar as selectAvatarLogic } from '../logic/avatars.ts';
+import {
+  buyBooster as buyBoosterLogic,
+  consumeEquippedBoosters,
+  getCoinRewardMultiplier,
+  grantFreeCaptains,
+  selectCaptain as selectCaptainLogic,
+  toggleBoosterEquip as toggleBoosterEquipLogic,
+  unlockCaptain as unlockCaptainLogic,
+  upgradeSkill as upgradeSkillLogic,
+} from '../logic/loadout.ts';
+import {
+  addLifetimeCoins,
+  recordTankBought,
+  recordWeaponUpgrade,
+  updateLifetimeStats,
+} from '../logic/lifetimeStats.ts';
+import { claimAchievementTier as claimAchievementTierLogic } from '../logic/achievementsTiers.ts';
+import { applyBattleTrophies } from '../logic/leagues.ts';
+import { buildBattleRequest } from '../logic/battle.ts';
+import { isHangarWeaponUnlocked } from '../logic/selectors.ts';
+import type { StorageService } from '../storage/StorageService.ts';
+import { normalizeSettings } from '../storage/serialization.ts';
+import { ACHIEVEMENT_TIER_IDS } from '../types.ts';
+import type {
+  AchievementTierId,
+  BattleProgressEvent,
+  BattleResultStats,
+  BattleRewardSummary,
+  BattleStartRequest,
+  ChestKind,
+  ChestOpenResult,
+  DailyMissionState,
+  GameProgress,
+  GameSettings,
+  LootCard,
+  ShopCard,
+} from '../types.ts';
+
+export type MetaStoreStatus = 'loading' | 'ready' | 'error';
+
+export interface MetaStoreState {
+  status: MetaStoreStatus;
+  settings: GameSettings;
+  progress: GameProgress;
+}
+
+export type Unsubscribe = () => void;
+
+export interface MetaStoreDeps {
+  storage: StorageService;
+  now?: () => number;
+  rng?: () => number;
+}
+
+type ProgressActionResult = { progress: GameProgress; ok: boolean };
+
+/** Результат клейма ступени многоуровневого достижения. */
+export interface ClaimAchievementTierOutcome {
+  ok: boolean;
+  tier?: number;
+  gems?: number;
+  nextAvailable?: boolean;
+}
+
+/** Результат получения награды календаря входа. */
+export interface ClaimLoginRewardOutcome {
+  ok: boolean;
+  reward?: CalendarReward;
+  loot?: LootCard[];
+}
+
+/** Глубоко замораживает state, чтобы подписчики не могли случайно его мутировать. */
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value;
+  if (!Object.isFrozen(value)) Object.freeze(value);
+  const record = value as unknown as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    deepFreeze(record[key]);
+  }
+  return value;
+}
+
+function mergeVolume(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(1, Math.max(0, value));
+}
+
+function mergeLanguage(
+  value: GameSettings['language'] | undefined,
+  fallback: GameSettings['language'],
+): GameSettings['language'] {
+  return value === 'ru' || value === 'en' ? value : fallback;
+}
+
+function mergeBoolean(value: boolean | undefined, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/** Сливает patch с текущими настройками и нормализует значения (объёмы 0..1, ru/en, boolean). */
+function mergeSettings(current: GameSettings, patch: Partial<GameSettings>): GameSettings {
+  const merged: GameSettings = {
+    musicVolume: mergeVolume(patch.musicVolume, current.musicVolume),
+    sfxVolume: mergeVolume(patch.sfxVolume, current.sfxVolume),
+    language: mergeLanguage(patch.language, current.language),
+    vibration: mergeBoolean(patch.vibration, current.vibration),
+    shake: mergeBoolean(patch.shake, current.shake),
+  };
+  return normalizeSettings(merged);
+}
+
+function findShopCard(progress: GameProgress, cardId: string): ShopCard | undefined {
+  return progress.shop.cards.find((card) => card.id === cardId);
+}
+
+function toNonNegativeInt(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+/** Число реально открытых танков в сохранении. */
+function countUnlockedTanks(progress: GameProgress): number {
+  let count = 0;
+  for (const tank of Object.values(progress.tanks)) {
+    if (tank && tank.unlocked === true) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** Синхронизирует tanksBought: не меньше числа открытых танков (стартовый считается). */
+function syncTanksBought(progress: GameProgress): GameProgress {
+  const owned = countUnlockedTanks(progress);
+  const current = toNonNegativeInt(progress.meta.lifetimeStats.tanksBought);
+  if (owned <= current) {
+    return progress;
+  }
+  return {
+    ...progress,
+    meta: {
+      ...progress.meta,
+      lifetimeStats: {
+        ...progress.meta.lifetimeStats,
+        tanksBought: owned,
+      },
+    },
+  };
+}
+
+/** Сумма монет из карточек лута сундука. */
+function sumLootCoins(loot: readonly LootCard[]): number {
+  let total = 0;
+  for (const card of loot) {
+    if (card.kind === 'coins') {
+      total += toNonNegativeInt(card.amount);
+    }
+  }
+  return total;
+}
+
+export class MetaStore {
+  private readonly storage: StorageService;
+  private readonly now: () => number;
+  private readonly rng: () => number;
+  private readonly listeners = new Set<(state: MetaStoreState) => void>();
+  private state: Readonly<MetaStoreState>;
+  private initPromise: Promise<void> | null = null;
+  /** In-memory очередь выполненных миссий для тостов UI (не сохраняется). */
+  private pendingCompletedMissions: DailyMissionState[] = [];
+
+  constructor(deps: MetaStoreDeps) {
+    this.storage = deps.storage;
+    this.now = deps.now ?? (() => Date.now());
+    this.rng = deps.rng ?? (() => Math.random());
+    this.state = deepFreeze({
+      status: 'loading',
+      settings: createDefaultSettings(),
+      progress: createDefaultProgress(),
+    });
+  }
+
+  /** Загружает сохранения и переводит store в ready; при ошибке — дефолты и ready. */
+  init(): Promise<void> {
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = this.loadInitialState();
+    return this.initPromise;
+  }
+
+  getState(): Readonly<MetaStoreState> {
+    return this.state;
+  }
+
+  subscribe(listener: (state: MetaStoreState) => void): Unsubscribe {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  updateSettings(patch: Partial<GameSettings>): void {
+    const settings = mergeSettings(this.state.settings, patch);
+    this.setState({
+      status: this.state.status,
+      settings,
+      progress: this.state.progress,
+    });
+    this.persistSettings(settings);
+  }
+
+  flushSettings(): Promise<void> {
+    return this.storage.flush();
+  }
+
+  /**
+   * Итог боя: гарантирует миссии дня, начисляет награды с множителем «Мародёра»,
+   * двигает миссии/статистику/трофеи и выдаёт бесплатных капитанов на 3 уровне.
+   */
+  applyBattleResult(stats: BattleResultStats): BattleRewardSummary {
+    const now = this.now();
+    let progress = ensureDailyMissions(this.state.progress, now, this.rng);
+    const coinMultiplier = getCoinRewardMultiplier(progress);
+    const base = applyBattleResultLogic(progress, stats, now, this.rng, coinMultiplier);
+    progress = base.progress;
+
+    const missionResult = applyBattleStatsToMissions(progress, stats);
+    progress = missionResult.progress;
+    this.enqueueCompleted(missionResult.completed);
+
+    progress = updateLifetimeStats(progress, stats, base.summary.coins);
+    progress = applyBattleTrophies(progress, stats.outcome).progress;
+    progress = grantFreeCaptains(progress);
+    this.commitProgress(progress);
+    return base.summary;
+  }
+
+  /** Live-событие боя: обновляет миссии дня и возвращает только что выполненные. */
+  trackBattleProgress(event: BattleProgressEvent): DailyMissionState[] {
+    const current = this.state.progress;
+    const ensured = ensureDailyMissions(current, this.now(), this.rng);
+    const result = applyBattleProgressEvent(ensured, event);
+    const completed = result.completed.map((mission) => ({ ...mission }));
+    if (result.progress !== current) {
+      this.commitProgress(result.progress);
+    }
+    if (completed.length > 0) {
+      this.pendingCompletedMissions.push(...completed.map((mission) => ({ ...mission })));
+    }
+    return completed;
+  }
+
+  /** Забирает накопленные выполненные миссии для тостов (очищает очередь). */
+  drainCompletedMissions(): DailyMissionState[] {
+    const completed = this.pendingCompletedMissions;
+    this.pendingCompletedMissions = [];
+    return completed;
+  }
+
+  /** Бесплатный реролл одной активной незавершённой миссии (1 раз в день). */
+  rerollMission(missionId: string): boolean {
+    const current = this.state.progress;
+    const result = rerollDailyMission(current, missionId, this.rng, this.now());
+    if (result.ok) {
+      this.commitProgress(result.progress);
+      return true;
+    }
+    if (result.progress !== current) {
+      this.commitProgress(result.progress);
+    }
+    return false;
+  }
+
+  /** Забирает награду выполненной миссии; монеты/XP/уровень учитываются в мете. */
+  claimMission(missionId: string): boolean {
+    const current = this.state.progress;
+    const ensured = ensureDailyMissions(current, this.now(), this.rng);
+    const result = claimMissionRewardLogic(ensured, missionId);
+    if (!result.ok) {
+      if (ensured !== current) {
+        this.commitProgress(ensured);
+      }
+      return false;
+    }
+    let next = result.progress;
+    if (result.reward && result.reward.coins > 0) {
+      next = addLifetimeCoins(next, result.reward.coins);
+    }
+    next = grantFreeCaptains(next);
+    this.commitProgress(next);
+    return true;
+  }
+
+  /** Забирает бонусный сундук за 3/3 выполненных миссий дня. */
+  claimDailyBonusChest(): boolean {
+    const current = this.state.progress;
+    const ensured = ensureDailyMissions(current, this.now(), this.rng);
+    const result = claimDailyBonusChestLogic(ensured);
+    if (!result.ok) {
+      if (ensured !== current) {
+        this.commitProgress(ensured);
+      }
+      return false;
+    }
+    let next = result.progress;
+    if (result.reward && result.reward.coins > 0) {
+      next = addLifetimeCoins(next, result.reward.coins);
+    }
+    this.commitProgress(next);
+    return true;
+  }
+
+  /** Забирает награду дня календаря входа; сундук дней 6/7 двигает миссию «chests2». */
+  claimLoginReward(): ClaimLoginRewardOutcome {
+    const current = this.state.progress;
+    const now = this.now();
+    const ensured = ensureDailyMissions(current, now, this.rng);
+    const result = claimLoginRewardLogic(ensured, now, this.rng);
+    if (!result.ok) {
+      if (ensured !== current) {
+        this.commitProgress(ensured);
+      }
+      return { ok: false };
+    }
+    let next = result.progress;
+    let coinsEarned = result.reward?.coins ?? 0;
+    const loot = result.loot;
+    if (loot) {
+      coinsEarned += sumLootCoins(loot);
+      const missionResult = applyMetaActionToMissions(next, 'chest_opened');
+      next = missionResult.progress;
+      this.enqueueCompleted(missionResult.completed);
+    }
+    next = addLifetimeCoins(next, coinsEarned);
+    this.commitProgress(next);
+    const outcome: ClaimLoginRewardOutcome = { ok: true };
+    if (result.reward) {
+      outcome.reward = result.reward;
+    }
+    if (loot) {
+      outcome.loot = loot;
+    }
+    return outcome;
+  }
+
+  /** Выбирает открытый аватар игрока. */
+  selectAvatar(avatarId: string): boolean {
+    const current = this.state.progress;
+    const result = selectAvatarLogic(current, avatarId);
+    if (!result.ok) {
+      return false;
+    }
+    if (result.progress.selectedAvatarId !== current.selectedAvatarId) {
+      this.commitProgress(result.progress);
+    }
+    return true;
+  }
+
+  openChest(kind: ChestKind): ChestOpenResult | null {
+    const result = openChestLogic(this.state.progress, kind, this.now(), this.rng);
+    if (!result) return null;
+    const missionResult = applyMetaActionToMissions(result.progress, 'chest_opened');
+    this.enqueueCompleted(missionResult.completed);
+    const next = addLifetimeCoins(missionResult.progress, sumLootCoins(result.loot));
+    this.commitProgress(next);
+    return { kind, loot: result.loot };
+  }
+
+  upgradeTank(tankId: string): boolean {
+    const result = applyTankUpgrade(this.state.progress, tankId);
+    if (!result.ok) return false;
+    const missionResult = applyMetaActionToMissions(result.progress, 'upgrade_tank_or_weapon');
+    this.enqueueCompleted(missionResult.completed);
+    this.commitProgress(missionResult.progress);
+    return true;
+  }
+
+  buyTank(tankId: string): boolean {
+    const result = buyTankLogic(this.state.progress, tankId);
+    if (!result.ok) return false;
+    const next = syncTanksBought(recordTankBought(result.progress));
+    this.commitProgress(next);
+    return true;
+  }
+
+  selectTank(tankId: string): void {
+    const progress = this.state.progress;
+    const tank = progress.tanks[tankId];
+    const config = getTankConfig(tankId);
+    if (!tank || !tank.unlocked || !config) return;
+
+    let weaponId = progress.selectedWeaponId;
+    const weaponValid =
+      config.weaponIds.includes(weaponId) &&
+      isHangarWeaponUnlocked(tankId, weaponId, progress);
+    if (!weaponValid) {
+      const fallback = config.weaponIds.find((id) =>
+        isHangarWeaponUnlocked(tankId, id, progress),
+      );
+      if (!fallback) return;
+      weaponId = fallback;
+    }
+
+    if (progress.selectedTankId === tankId && progress.selectedWeaponId === weaponId) {
+      return;
+    }
+    this.commitProgress({ ...progress, selectedTankId: tankId, selectedWeaponId: weaponId });
+  }
+
+  selectWeapon(tankId: string, weaponId: string): void {
+    const progress = this.state.progress;
+    const tank = progress.tanks[tankId];
+    if (!tank || !tank.unlocked) return;
+    if (!isHangarWeaponUnlocked(tankId, weaponId, progress)) return;
+    if (progress.selectedTankId === tankId && progress.selectedWeaponId === weaponId) {
+      return;
+    }
+    // Выбор пушки чужого (но открытого) танка синхронно переключает и танк,
+    // чтобы selectedWeaponId всегда принадлежал selectedTankId.
+    this.commitProgress({ ...progress, selectedTankId: tankId, selectedWeaponId: weaponId });
+  }
+
+  upgradeWeapon(tankId: string, weaponId: string): boolean {
+    const result = applyWeaponUpgrade(this.state.progress, tankId, weaponId);
+    if (!result.ok) return false;
+    const withUpgradeCount = recordWeaponUpgrade(result.progress);
+    const missionResult = applyMetaActionToMissions(withUpgradeCount, 'upgrade_tank_or_weapon');
+    this.enqueueCompleted(missionResult.completed);
+    this.commitProgress(missionResult.progress);
+    return true;
+  }
+
+  claimProgressReward(level: number): boolean {
+    const result = claimProgressRewardLogic(this.state.progress, level, this.rng);
+    if (!result.ok) return false;
+    let next = result.progress;
+    const reward = getProgressReward(level);
+    if (reward?.kind === 'coins' && reward.amount && reward.amount > 0) {
+      next = addLifetimeCoins(next, reward.amount);
+    }
+    next = grantFreeCaptains(next);
+    this.commitProgress(next);
+    return true;
+  }
+
+  /** Legacy-достижения S10 (до UI-спринта): остаются рабочими. */
+  claimAchievement(id: string): boolean {
+    return this.applyProgressResult(claimAchievementLogic(this.state.progress, id));
+  }
+
+  /** Забирает следующую ступень (Бронза → Серебро → Золото) многоуровневой ачивки. */
+  claimAchievementTier(id: string): ClaimAchievementTierOutcome {
+    if (!(ACHIEVEMENT_TIER_IDS as readonly string[]).includes(id)) {
+      return { ok: false };
+    }
+    const result = claimAchievementTierLogic(this.state.progress, id as AchievementTierId);
+    if (!result.ok) {
+      return { ok: false };
+    }
+    this.commitProgress(result.progress);
+    return {
+      ok: true,
+      tier: result.tier,
+      gems: result.gems,
+      nextAvailable: result.nextAvailable,
+    };
+  }
+
+  buyBooster(boosterId: string): boolean {
+    return this.applyProgressResult(buyBoosterLogic(this.state.progress, boosterId));
+  }
+
+  toggleBoosterEquip(boosterId: string): boolean {
+    return this.applyProgressResult(toggleBoosterEquipLogic(this.state.progress, boosterId));
+  }
+
+  upgradeSkill(skillId: string): boolean {
+    return this.applyProgressResult(upgradeSkillLogic(this.state.progress, skillId));
+  }
+
+  unlockCaptain(captainId: string): boolean {
+    return this.applyProgressResult(unlockCaptainLogic(this.state.progress, captainId));
+  }
+
+  selectCaptain(captainId: string | null): boolean {
+    return this.applyProgressResult(selectCaptainLogic(this.state.progress, captainId));
+  }
+
+  buyShopCard(cardId: string): boolean {
+    const current = this.state.progress;
+    const result = buyShopCardLogic(current, cardId);
+    if (!result.ok) return false;
+    const card = findShopCard(current, cardId);
+    if (!card) return false;
+    // buyShopCard из logic/rewards.ts только списывает монеты и помечает карточку купленной.
+    // Начисляем содержимое здесь: и tank_cards, и weapon_cards увеличивают cards танка
+    // (отдельной валюты карточек оружия в сохранении нет — см. applyChestLoot в rewards.ts).
+    const nextProgress = applyTankCards(result.progress, card.tankId, card.amount);
+    this.commitProgress(nextProgress);
+    return true;
+  }
+
+  refreshShop(): void {
+    const progress = this.state.progress;
+    const next = refreshShopIfNeeded(progress, this.now(), this.rng);
+    if (next === progress) return;
+    this.commitProgress(next);
+  }
+
+  /**
+   * Готовит запрос на бой (с бустерами/навыками/капитаном) и списывает надетые
+   * бустеры при старте боя. Возвращает null, если store ещё не готов.
+   */
+  prepareBattleRequest(): BattleStartRequest | null {
+    if (this.state.status !== 'ready') {
+      return null;
+    }
+    const current = this.state.progress;
+    const request = buildBattleRequest(current);
+    const consumed = consumeEquippedBoosters(current);
+    if (consumed !== current) {
+      this.commitProgress(consumed);
+    }
+    return request;
+  }
+
+  async resetProgress(): Promise<void> {
+    await this.storage.resetProgress();
+    const fresh = this.prepareProgress(createDefaultProgress());
+    this.pendingCompletedMissions = [];
+    this.setState({
+      status: this.state.status,
+      settings: this.state.settings,
+      progress: fresh,
+    });
+    try {
+      await this.storage.saveProgress(fresh);
+    } catch (error) {
+      console.error('[MetaStore] saveProgress after reset failed', error);
+    }
+  }
+
+  private async loadInitialState(): Promise<void> {
+    let settings: GameSettings;
+    let progress: GameProgress;
+    try {
+      const loaded = await Promise.all([
+        this.storage.loadSettings(),
+        this.storage.loadProgress(),
+      ]);
+      settings = loaded[0];
+      progress = loaded[1];
+    } catch (error) {
+      console.error('[MetaStore] init failed, using default state', error);
+      settings = createDefaultSettings();
+      progress = createDefaultProgress();
+    }
+
+    const refreshed = this.prepareProgress(progress);
+    if (refreshed !== progress) {
+      this.persistProgress(refreshed);
+    }
+    this.setState({ status: 'ready', settings, progress: refreshed });
+  }
+
+  /** Миссии дня, tanksBought, бесплатные капитаны и витрина магазина. */
+  private prepareProgress(progress: GameProgress): GameProgress {
+    const now = this.now();
+    let next = ensureDailyMissions(progress, now, this.rng);
+    next = syncTanksBought(next);
+    next = grantFreeCaptains(next);
+    next = refreshShopIfNeeded(next, now, this.rng);
+    return next;
+  }
+
+  private applyProgressResult(result: ProgressActionResult): boolean {
+    if (!result.ok) return false;
+    if (result.progress !== this.state.progress) {
+      this.commitProgress(result.progress);
+    }
+    return true;
+  }
+
+  private enqueueCompleted(missions: readonly DailyMissionState[]): void {
+    if (missions.length === 0) return;
+    this.pendingCompletedMissions.push(...missions.map((mission) => ({ ...mission })));
+  }
+
+  private commitProgress(progress: GameProgress): void {
+    this.setState({
+      status: this.state.status,
+      settings: this.state.settings,
+      progress,
+    });
+    this.persistProgress(progress);
+  }
+
+  private setState(next: MetaStoreState): void {
+    this.state = deepFreeze(next);
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(this.state);
+      } catch (error) {
+        console.error('[MetaStore] listener failed', error);
+      }
+    }
+  }
+
+  private persistSettings(settings: GameSettings): void {
+    try {
+      const task = this.storage.saveSettings(settings);
+      void Promise.resolve(task).catch((error) => {
+        console.error('[MetaStore] saveSettings failed', error);
+      });
+    } catch (error) {
+      console.error('[MetaStore] saveSettings failed', error);
+    }
+  }
+
+  private persistProgress(progress: GameProgress): void {
+    try {
+      const task = this.storage.saveProgress(progress);
+      void Promise.resolve(task).catch((error) => {
+        console.error('[MetaStore] saveProgress failed', error);
+      });
+    } catch (error) {
+      console.error('[MetaStore] saveProgress failed', error);
+    }
+  }
+}

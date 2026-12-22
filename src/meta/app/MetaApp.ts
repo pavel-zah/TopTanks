@@ -1,0 +1,715 @@
+// Корневой контроллер HTML-меню TopTanks (S6): loading gate, роутер экранов,
+// модалки настроек/Loot Flow, запуск боя через BattleLauncher и обработка его событий.
+
+import { clear, createButton3D, createToastManager, el } from '../../ui/meta/index';
+import type { Button3DHandle, Button3DScheme, ToastOptions } from '../../ui/meta/index';
+import { openSettingsModal } from '../../ui/meta/screens/SettingsModal';
+import { CAMPAIGN_TOTAL_LEVELS } from '../config/index.ts';
+import { getLeagueSummary } from '../logic/selectors.ts';
+import type { LeagueSummary } from '../logic/selectors.ts';
+import { getDailyMissionTemplate } from '../missionsConfig.ts';
+import type { MetaStore, MetaStoreStatus } from '../store/MetaStore.ts';
+import type {
+  BattleEndPayload,
+  BattleLauncher,
+  BattleOutcome,
+  BattleRewardSummary,
+  ChestKind,
+  ChestOpenResult,
+} from '../types.ts';
+import type {
+  LootAction,
+  LootFlowOptions,
+  ScreenContext,
+  ScreenHandle,
+  ScreenId,
+  ScreenModule,
+} from './contracts.ts';
+
+export interface MetaAppOptions {
+  root: HTMLElement;
+  store: MetaStore;
+  battle: BattleLauncher;
+}
+
+export interface MetaApp {
+  destroy(): void;
+  navigate(id: ScreenId): void;
+  showScreen(id: ScreenId): void;
+  startBattle(): void;
+  openSettings(): void;
+  showChestFlow(kind: ChestKind): void;
+}
+
+interface LootFlowModule {
+  openLootFlow(options: LootFlowOptions): ScreenHandle;
+}
+
+type AppScreen = 'menu' | 'battle';
+type PlaceholderScreen = 'loading' | 'error';
+
+const SCREEN_LOADERS: Readonly<Record<ScreenId, () => Promise<ScreenModule>>> = {
+  hub: () => import('../../ui/meta/screens/Hub'),
+  campaign: () => import('../../ui/meta/screens/CampaignMap'),
+  missions: () => import('../../ui/meta/screens/Missions'),
+  skills: () => import('../../ui/meta/screens/Skills'),
+  hangar: () => import('../../ui/meta/screens/Hangar'),
+  shop: () => import('../../ui/meta/screens/Shop'),
+  progress: () => import('../../ui/meta/screens/ProgressRoad'),
+  achievements: () => import('../../ui/meta/screens/Achievements'),
+  league: () => import('../../ui/meta/screens/League'),
+};
+
+const CHEST_UNAVAILABLE_MESSAGES: Readonly<Record<ChestKind, string>> = {
+  battle: 'Боевой сундук сейчас недоступен.',
+  map: 'Сундук за победы ещё не готов.',
+  free: 'Бесплатный сундук ещё не готов.',
+  heroic: 'Недостаточно кристаллов для героического сундука.',
+  epic: 'Недостаточно кристаллов для эпического сундука.',
+};
+
+const STYLE_ID = 'tt-s6-app-styles';
+
+const APP_CSS = `
+.tt-app-gate {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 12px;
+}
+.tt-app-gate__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 22px 20px;
+  text-align: center;
+}
+.tt-app-gate__spinner {
+  width: 52px;
+  height: 52px;
+  border: 5px solid rgba(196, 181, 253, 0.25);
+  border-top-color: #fde047;
+  border-right-color: #a3e635;
+  border-radius: 50%;
+  animation: tt-app-spin 0.9s linear infinite;
+}
+@keyframes tt-app-spin {
+  to { transform: rotate(360deg); }
+}
+.tt-app-gate__text { margin: 0; color: var(--tt-text-soft); font-size: 15px; font-weight: 700; }
+.tt-app-gate__note { margin: 0; color: var(--tt-text-muted); font-size: 12px; font-weight: 600; line-height: 1.4; }
+.tt-app-gate__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+
+@media (max-height: 460px) {
+  .tt-app-gate__card { gap: 7px; padding: 14px 16px; }
+  .tt-app-gate__spinner { width: 40px; height: 40px; border-width: 4px; }
+  .tt-app-gate__text { font-size: 13px; }
+  .tt-app-gate__note { font-size: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-app-gate__spinner { animation: none; }
+}
+`;
+
+function ensureAppStyles(): void {
+  if (document.getElementById(STYLE_ID)) {
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = APP_CSS;
+  document.head.append(style);
+}
+
+/**
+ * Обёртка store для Loot Flow 'chest': MetaApp уже открыл сундук (store.openChest),
+ * поэтому повторный вызов ctx.store.openChest(kind) из S7 LootFlow возвращает тот же
+ * результат и не списывает награду/кристаллы дважды. Остальные методы идут в реальный store.
+ */
+function createPreopenedChestStore(
+  store: MetaStore,
+  kind: ChestKind,
+  result: ChestOpenResult,
+): MetaStore {
+  return new Proxy(store, {
+    get(target, prop, receiver) {
+      if (prop === 'openChest') {
+        return (requested: ChestKind): ChestOpenResult | null => {
+          if (requested === kind) {
+            return result;
+          }
+          return target.openChest(requested);
+        };
+      }
+      const value: unknown = Reflect.get(target, prop, receiver);
+      if (typeof value === 'function') {
+        return (value as (...args: unknown[]) => unknown).bind(target);
+      }
+      return value;
+    },
+  });
+}
+
+export function createMetaApp(options: MetaAppOptions): MetaApp {
+  ensureAppStyles();
+
+  const { root, store, battle } = options;
+
+  const screenRoot = el('div', { attrs: { id: 'meta-screen-root' } });
+  const modalsRoot = el('div', { attrs: { id: 'meta-modals' } });
+  root.append(screenRoot, modalsRoot);
+
+  let destroyed = false;
+  let inBattle = false;
+  let activeScreen: ScreenId | PlaceholderScreen | null = null;
+  let activeHandle: ScreenHandle | null = null;
+  let navToken = 0;
+  let lastStatus: MetaStoreStatus = store.getState().status;
+
+  let lootHandle: ScreenHandle | null = null;
+  let lootToken = 0;
+  let settingsHandle: ScreenHandle | null = null;
+
+  const toasts = createToastManager(modalsRoot);
+
+  function applyAppScreen(screen: AppScreen): void {
+    document.body.dataset.appScreen = screen;
+  }
+
+  applyAppScreen('menu');
+
+  function showToast(message: string, options?: ToastOptions): void {
+    if (destroyed) {
+      return;
+    }
+    toasts.show(message, options);
+  }
+
+  /** Показывает тосты для накопленных выполненных миссий (очередь store очищается). */
+  function showCompletedMissionToasts(): void {
+    if (destroyed) {
+      return;
+    }
+    const completed = store.drainCompletedMissions();
+    for (const mission of completed) {
+      const template = getDailyMissionTemplate(mission.id);
+      const title = template?.title ?? mission.id;
+      showToast(`✅ Миссия выполнена: ${title}!`);
+    }
+  }
+
+  // --- Плейсхолдеры loading/error -------------------------------------------
+
+  function destroyActiveScreen(): void {
+    navToken += 1;
+    const handle = activeHandle;
+    activeHandle = null;
+    activeScreen = null;
+    if (handle) {
+      try {
+        handle.destroy();
+      } catch (error) {
+        console.error('[MetaApp] screen destroy failed', error);
+      }
+    }
+    clear(screenRoot);
+  }
+
+  function mountPlaceholder(
+    kind: PlaceholderScreen,
+    card: HTMLElement,
+    cleanup?: () => void,
+  ): void {
+    destroyActiveScreen();
+    activeScreen = kind;
+    activeHandle = {
+      destroy(): void {
+        cleanup?.();
+        card.remove();
+      },
+    };
+    screenRoot.append(card);
+  }
+
+  function showLoadingGate(): void {
+    const card = el(
+      'div',
+      { className: 'tt-app-gate' },
+      el(
+        'div',
+        { className: 'tt-panel tt-app-gate__card' },
+        el('div', { className: 'tt-app-gate__spinner', attrs: { 'aria-hidden': 'true' } }),
+        el('h1', { className: 'tt-title', text: 'TopTanks' }),
+        el('p', { className: 'tt-app-gate__text', text: 'Загрузка прогресса…' }),
+        el('p', {
+          className: 'tt-app-gate__note',
+          text: 'Подождите немного — сохранения скоро загрузятся.',
+        }),
+      ),
+    );
+    mountPlaceholder('loading', card);
+  }
+
+  function showErrorGate(
+    title: string,
+    message: string,
+    actions: ReadonlyArray<{
+      label: string;
+      scheme?: Button3DScheme;
+      onClick: () => void;
+    }>,
+  ): void {
+    const buttonHandles: Button3DHandle[] = [];
+    const actionsRow = el('div', { className: 'tt-app-gate__actions' });
+    for (const action of actions) {
+      const handle = createButton3D({
+        label: action.label,
+        scheme: action.scheme ?? 'neutral',
+        size: 'sm',
+        onClick: action.onClick,
+      });
+      buttonHandles.push(handle);
+      actionsRow.append(handle.element);
+    }
+    const card = el(
+      'div',
+      { className: 'tt-app-gate' },
+      el(
+        'div',
+        { className: 'tt-panel tt-app-gate__card' },
+        el('h1', { className: 'tt-title', text: title }),
+        el('p', { className: 'tt-app-gate__note', text: message }),
+        actionsRow,
+      ),
+    );
+    mountPlaceholder('error', card, () => {
+      for (const handle of buttonHandles) {
+        handle.destroy();
+      }
+    });
+  }
+
+  function showStatusError(): void {
+    showErrorGate(
+      'Не удалось загрузить игру',
+      'Сохранение недоступно или повреждено. Попробуйте повторить загрузку.',
+      [
+        {
+          label: 'Повторить',
+          scheme: 'green',
+          onClick: () => {
+            void store
+              .init()
+              .then(() => {
+                if (destroyed) {
+                  return;
+                }
+                lastStatus = store.getState().status;
+                handleStatusChange(lastStatus);
+              })
+              .catch((error) => {
+                console.error('[MetaApp] store.init retry failed', error);
+              });
+          },
+        },
+      ],
+    );
+  }
+
+  function showScreenLoadError(id: ScreenId): void {
+    showErrorGate(
+      'Не удалось открыть экран',
+      'Проверьте подключение и попробуйте ещё раз.',
+      [
+        {
+          label: 'Повторить',
+          scheme: 'green',
+          onClick: () => mountScreen(id),
+        },
+        {
+          label: 'В меню',
+          scheme: 'neutral',
+          onClick: () => mountScreen('hub'),
+        },
+      ],
+    );
+  }
+
+  // --- Роутер экранов -------------------------------------------------------
+
+  function mountScreen(id: ScreenId): void {
+    if (destroyed) {
+      return;
+    }
+    destroyActiveScreen();
+    activeScreen = id;
+    const token = navToken;
+    SCREEN_LOADERS[id]()
+      .then((module) => {
+        if (destroyed || token !== navToken) {
+          return;
+        }
+        let handle: ScreenHandle;
+        try {
+          handle = module.mount(screenRoot, screenContext);
+        } catch (error) {
+          console.error(`[MetaApp] failed to mount screen "${id}"`, error);
+          if (!destroyed && token === navToken) {
+            showScreenLoadError(id);
+          }
+          return;
+        }
+        if (destroyed || token !== navToken) {
+          try {
+            handle.destroy();
+          } catch (error) {
+            console.error('[MetaApp] stale screen destroy failed', error);
+          }
+          return;
+        }
+        activeHandle = handle;
+      })
+      .catch((error) => {
+        console.error(`[MetaApp] failed to load screen "${id}"`, error);
+        if (!destroyed && token === navToken) {
+          showScreenLoadError(id);
+        }
+      });
+  }
+
+  function navigate(id: ScreenId): void {
+    if (destroyed) {
+      return;
+    }
+    if (!inBattle) {
+      applyAppScreen('menu');
+    }
+    mountScreen(id);
+  }
+
+  function showScreen(id: ScreenId): void {
+    navigate(id);
+  }
+
+  function handleStatusChange(status: MetaStoreStatus): void {
+    if (destroyed) {
+      return;
+    }
+    if (status === 'loading') {
+      if (activeScreen !== 'loading') {
+        showLoadingGate();
+      }
+      return;
+    }
+    if (status === 'error') {
+      if (activeScreen !== 'error') {
+        showStatusError();
+      }
+      return;
+    }
+    // ready: loading/error placeholder заменяем живым хабом.
+    if (activeScreen === null || activeScreen === 'loading' || activeScreen === 'error') {
+      navigate('hub');
+    }
+  }
+
+  // --- Бой, лут и настройки -------------------------------------------------
+
+  function closeLootFlow(): void {
+    lootToken += 1;
+    const handle = lootHandle;
+    lootHandle = null;
+    if (handle) {
+      try {
+        handle.destroy();
+      } catch (error) {
+        console.error('[MetaApp] lootFlow destroy failed', error);
+      }
+    }
+  }
+
+  function openLootFlowWithOptions(lootOptions: LootFlowOptions): void {
+    closeLootFlow();
+    const token = lootToken;
+    import('../../ui/meta/screens/LootFlow')
+      .then((module: LootFlowModule) => {
+        if (destroyed || token !== lootToken) {
+          return;
+        }
+        let handle: ScreenHandle;
+        try {
+          handle = module.openLootFlow(lootOptions);
+        } catch (error) {
+          console.error('[MetaApp] openLootFlow failed', error);
+          showToast('Не удалось открыть окно наград.');
+          return;
+        }
+        if (destroyed || token !== lootToken) {
+          try {
+            handle.destroy();
+          } catch (error) {
+            console.error('[MetaApp] stale lootFlow destroy failed', error);
+          }
+          return;
+        }
+        lootHandle = handle;
+      })
+      .catch((error) => {
+        console.error('[MetaApp] failed to load LootFlow', error);
+        if (!destroyed && token === lootToken) {
+          showToast('Не удалось открыть окно наград.');
+        }
+      });
+  }
+
+  function returnToMenu(): void {
+    if (destroyed) {
+      return;
+    }
+    closeLootFlow();
+    inBattle = false;
+    try {
+      battle.exitBattle();
+    } catch (error) {
+      console.error('[MetaApp] battle.exitBattle failed', error);
+    }
+    applyAppScreen('menu');
+    navigate('hub');
+  }
+
+  function startBattle(): void {
+    if (destroyed) {
+      return;
+    }
+    const request = store.prepareBattleRequest();
+    if (!request) {
+      return;
+    }
+    inBattle = true;
+    applyAppScreen('battle');
+    try {
+      battle.startBattle(request);
+    } catch (error) {
+      console.error('[MetaApp] battle.startBattle failed', error);
+      returnToMenu();
+    }
+  }
+
+  function handleBattleLootAction(action: LootAction): void {
+    if (destroyed) {
+      return;
+    }
+    closeLootFlow();
+    if (action === 'next') {
+      // После последнего уровня кампании «ДАЛЬШЕ» не запускает его заново, а возвращает в хаб.
+      if (store.getState().progress.maxCompletedLevel >= CAMPAIGN_TOTAL_LEVELS) {
+        returnToMenu();
+        return;
+      }
+      startBattle();
+      return;
+    }
+    if (action === 'retry') {
+      startBattle();
+      return;
+    }
+    if (action === 'menu') {
+      returnToMenu();
+      return;
+    }
+    // 'close' в боевом flow не должен оставлять игрока на пустом экране боя.
+    if (inBattle) {
+      returnToMenu();
+    }
+  }
+
+  /** Тост о повышении дивизиона или месте в таблице лиги после победного боя. */
+  function showLeagueProgressToast(leagueBefore: LeagueSummary, outcome: BattleOutcome): void {
+    if (outcome !== 'win') {
+      return;
+    }
+    const leagueAfter = getLeagueSummary(store.getState().progress);
+    if (leagueAfter.leagueIndex > leagueBefore.leagueIndex) {
+      showToast(`🏆 Новая лига: ${leagueAfter.league.name}!`, { tone: 'reward' });
+      return;
+    }
+    if (
+      leagueAfter.leagueIndex === leagueBefore.leagueIndex &&
+      leagueAfter.rank < leagueBefore.rank
+    ) {
+      showToast(
+        `📈 Вы поднялись на ${leagueAfter.rank}-е место в лиге «${leagueAfter.league.name}»!`,
+        { tone: 'reward' },
+      );
+    }
+  }
+
+  function onBattleEnd(payload: BattleEndPayload): void {
+    if (destroyed) {
+      return;
+    }
+    let summary: BattleRewardSummary;
+    let leagueBefore: LeagueSummary | null = null;
+    try {
+      leagueBefore = getLeagueSummary(store.getState().progress);
+      summary = store.applyBattleResult(payload.stats);
+    } catch (error) {
+      console.error('[MetaApp] applyBattleResult failed', error);
+      returnToMenu();
+      return;
+    }
+    if (leagueBefore) {
+      showLeagueProgressToast(leagueBefore, payload.outcome);
+    }
+    showCompletedMissionToasts();
+    const mode = payload.outcome === 'win' ? 'battle-win' : 'battle-lose';
+    const lootOptions: LootFlowOptions = {
+      mode,
+      kind: 'battle',
+      summary,
+      ctx: { store },
+      onAction: (action) => handleBattleLootAction(action),
+    };
+    openLootFlowWithOptions(lootOptions);
+  }
+
+  function showChestFlow(kind: ChestKind): void {
+    if (destroyed) {
+      return;
+    }
+    if (store.getState().status !== 'ready') {
+      return;
+    }
+    let result: ChestOpenResult | null;
+    try {
+      result = store.openChest(kind);
+    } catch (error) {
+      console.error('[MetaApp] openChest failed', error);
+      showToast('Не удалось открыть сундук.');
+      return;
+    }
+    if (!result) {
+      showToast(CHEST_UNAVAILABLE_MESSAGES[kind]);
+      return;
+    }
+    const sessionStore = createPreopenedChestStore(store, kind, result);
+    const lootOptions: LootFlowOptions = {
+      mode: 'chest',
+      kind,
+      ctx: { store: sessionStore },
+      onAction: () => {
+        closeLootFlow();
+      },
+    };
+    openLootFlowWithOptions(lootOptions);
+  }
+
+  function closeSettings(): void {
+    const handle = settingsHandle;
+    settingsHandle = null;
+    if (handle) {
+      try {
+        handle.destroy();
+      } catch (error) {
+        console.error('[MetaApp] settings modal destroy failed', error);
+      }
+    }
+  }
+
+  function openSettings(): void {
+    if (destroyed || settingsHandle) {
+      return;
+    }
+    settingsHandle = openSettingsModal(modalsRoot, screenContext, () => {
+      settingsHandle = null;
+    });
+  }
+
+  const screenContext: ScreenContext = {
+    store,
+    navigate: (id) => navigate(id),
+    startBattle: () => startBattle(),
+    openSettings: () => openSettings(),
+    showChestFlow: (kind) => showChestFlow(kind),
+    toast: (message) => showToast(message),
+  };
+
+  // --- Подписки -------------------------------------------------------------
+
+  const unsubscribeStore = store.subscribe((state) => {
+    if (destroyed) {
+      return;
+    }
+    // Мета-действия (сундук, улучшение, календарь) кладут выполненные миссии в очередь
+    // до commitProgress — забираем их сразу, чтобы тосты не накапливались до боя.
+    showCompletedMissionToasts();
+    if (state.status !== lastStatus) {
+      lastStatus = state.status;
+      handleStatusChange(state.status);
+    }
+  });
+
+  const unsubBattleProgress = battle.onBattleProgress((event) => {
+    if (destroyed) {
+      return;
+    }
+    try {
+      store.trackBattleProgress(event);
+    } catch (error) {
+      console.error('[MetaApp] trackBattleProgress failed', error);
+      return;
+    }
+    // trackBattleProgress кладёт завершённые миссии в pending-очередь после commitProgress,
+    // поэтому drain после вызова — единственный источник тостов без дублей.
+    showCompletedMissionToasts();
+  });
+  const unsubBattleEnd = battle.onBattleEnd((payload) => onBattleEnd(payload));
+  const unsubExitRequest = battle.onExitRequest(() => {
+    if (!destroyed) {
+      returnToMenu();
+    }
+  });
+  const unsubOpenSettings = battle.onOpenSettingsRequest(() => {
+    if (!destroyed) {
+      openSettings();
+    }
+  });
+
+  handleStatusChange(lastStatus);
+
+  function destroy(): void {
+    if (destroyed) {
+      return;
+    }
+    destroyed = true;
+    navToken += 1;
+    lootToken += 1;
+    unsubscribeStore();
+    unsubBattleProgress();
+    unsubBattleEnd();
+    unsubExitRequest();
+    unsubOpenSettings();
+    closeLootFlow();
+    closeSettings();
+    destroyActiveScreen();
+    toasts.destroy();
+    screenRoot.remove();
+    modalsRoot.remove();
+  }
+
+  return {
+    destroy,
+    navigate,
+    showScreen,
+    startBattle,
+    openSettings,
+    showChestFlow,
+  };
+}

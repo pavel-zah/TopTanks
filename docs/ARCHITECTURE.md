@@ -4,7 +4,9 @@
 структура ДЗ2** — она реализована срезами 1–9; ниже отмечено, что осталось на ДЗ3/ДЗ4.
 Поверх среза 9 выполнен визуальный редизайн в стиле Tank Stars (`7c3cf97`, см. отдельный
 раздел ниже и `docs/REDESIGN_CONTRACTS.md`); игровая логика `core/*` и `configs/*` при этом
-не менялась.
+не менялась. Поверх боя добавлен HTML/CSS-мета-слой (главное меню, прогрессия, магазин,
+ангар, VK Games Storage, спринты S0–S12 из `docs/MAIN_MENU_SPRINTS.md`) — см. §1.3; ядро
+боя `core/*` и `configs/*` не переписывалось (в `GameScene.ts` только мета-интеграция S11).
 
 Статус на срез 9 + редизайн `7c3cf97` (финальная сборка ДЗ2):
 - срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
@@ -1127,6 +1129,193 @@ type`; не мутирует рельеф, бочки, ящики и профи�
   с срез 8 подключены к сцене (кампания подряд, флаги `enabledMechanics`);
 - `src/game/configs/index.ts` — реэкспорт типов/конфигов (сцена импортирует напрямую);
 - `src/game/core/events.ts` — `ANALYTICS_EVENTS`, `AnalyticsEvent`, `AnalyticsParams`.
+
+### 1.3. Мета-слой: главное меню, прогрессия и VK Games Storage (S0–S12)
+
+Мета-слой — HTML/CSS/TS-обвязка вокруг Phaser-боя; ядро боя (`core/*`, `configs/*`) им не
+переписывается. Контракты и спринты — `docs/MAIN_MENU_SPRINTS.md`, ТЗ — `main-menu.md`.
+
+**Поток запуска (`src/main.ts`, `index.html`)**
+- `index.html`: `#game` + `#ui-root` (+ `#rotate-overlay`), inline data-favicon;
+  `body.dataset.appScreen = 'menu' | 'battle'`.
+- `boot()`: `dataset.appScreen = 'menu'`, `installAudioUnlock()` (первый `pointerdown`/`keydown`
+  → `audio.unlock()`), параллельно `waitForFonts(1.5 с)`; `getStorageService()` →
+  `new MetaStore` → `createBattleLauncher({ getWeaponLevel })` → `createMetaApp(...)`
+  (сразу монтирует loading gate, пока `store.status === 'loading'`), подписка
+  `store → battle.applySettings(settings)`; затем `await storage.init()` и `await store.init()`
+  (ошибки ловятся; `MetaStore` при ошибке отдаёт дефолты и статус `ready`).
+- Phaser-игра при загрузке не создаётся: `config.ts` импортируется лениво из `battleBridge`
+  при первом `startBattle`.
+
+**Хранилище (`src/meta/storage/StorageService.ts`, `serialization.ts`)**
+- Ключи ровно `game_settings` и `game_progress`; JSON верхнего уровня
+  `{ ...data, version: 1, updatedAt }` (компактный, `updatedAt: number`).
+- `init()` идемпотентен: в ВК-окружении (`isVkEnvironment()` — `vk_app_id`/`vk_user_id`/
+  `vk_platform` в query/hash или VK User-Agent) ждёт `VKWebAppInit` (таймаут 2 с) и только
+  потом вызывает `VKWebAppStorageGet({ keys })`; вне ВК загрузка не блокируется — читает
+  `localStorage` сразу (фоновая попытка `VKWebAppInit` молча игнорируется). Ошибка
+  `VKWebAppInit`/`StorageGet` → `console.error` и fallback на `localStorage`; все обращения к
+  `localStorage` в try/catch (SecurityError не роняет игру).
+- `saveSettings` — debounce 700 мс (500–1000 по чек-листу), повторный вызов перезапускает
+  таймер; `flush()` пишет немедленно; `pagehide`/`visibilitychange(hidden)` → `flush()`;
+  закрытие настроек вызывает `flushSettings()`. `saveProgress` — сразу через очередь записей;
+  `resetProgress()` пишет дефолтный прогресс (VK `VKWebAppStorageSet` или local). Ошибка
+  `VKWebAppStorageSet` → лог + копия в `localStorage`.
+- Лимит 4096 байт UTF-8 проверяется перед записью (`TextEncoder`); превышение → лог + копия в
+  `localStorage`, в VK не отправляется. Максимальное валидное состояние < 4096 (тест).
+- Нормализация: битый JSON/не объект/массив → дефолты; частично валидные поля сохраняются,
+  диапазоны/уровни/звёзды/объёмы клампятся, id проверяются; миграция legacy
+  `toptanks.settings.v1` (`{ music, sound, shake }` → объёмы/shake) при пустом `game_settings`.
+- `getStorageService()` — singleton; опции для тестов (мок bridge/local, `debounceMs`, `now`,
+  `initTimeoutMs`). Тесты `StorageService.test.mjs` — 29 тестов (порядок VK init→get, debounce/
+  flush, ошибки Set/Get, SecurityError, reset, лимит, максимальное состояние, нормализация,
+  legacy).
+
+**Конфиги и чистая логика (`src/meta/config/*`, `src/meta/logic/*`)**
+- `config/tanks.ts` — 5 танков (`avanguard`, `cryo`, `inferno`, `titan`, `groza`): тир,
+  редкость, цвета, статы/рост (Авангард 600/150/200, +15/+5/+5), цены (Крио 1000 монет,
+  Инферно 2500, Титан 25 кристаллов/3-й уровень, Гроза — Тир II), 6 пушек, звёзды.
+- `config/weapons.ts` — мета-пушки (6 слотов на танк; слоты 5/6 за 2★/3★), `battleWeaponId`
+  только у `bazooka`/`grenade`/`shotgun`; остальные — мета-уровень/UI + fallback на базуку.
+- `config/progression.ts` — 30 уровней кампании, `PLAYER_PROGRESS_REWARDS` (уровни 1–20:
+  монеты/детали/кристаллы/сундуки/Тир II), `MASTERY_BONUSES` (5/10/15/20/25/30),
+  `xpForPlayerLevel`, `getEnemyScaling(1..30)`, биомы/боссы/подарки.
+- `config/economy.ts` — цены апгрейда танка (1..20) и оружия (0..5), сундуки (`battle`, `map`,
+  `free` — 4 ч/3 боя, `heroic` — 10 кристаллов, `epic` — 20), витрина из 3 карточек
+  (15 мин/3 боя), множители винстрика, лиги и локальные боты.
+- `config/achievements.ts` — 4 достижения (`sniper`, `acid_bath`, `demolitionist`, `collector`).
+- `logic/progression.ts` — статы (уровень + звёзды + мастерство), превью апгрейда, мощь,
+  покупка/апгрейд танков и оружия, звёзды из карточек, XP/уровень, награды шкалы, достижения,
+  лига, `getBattleModifiers`.
+- `logic/rewards.ts` — `calculateBattleRewards`/`applyBattleResult` (победа/поражение,
+  винстрик, сундук 0..4, XP, рекорды, витрина), `generateChestLoot` (ровно 3 карточки),
+  `applyChestLoot`, `canOpenChest`/`openChest`, `generateShopCards`/`refreshShopIfNeeded`/
+  `buyShopCard`.
+- `logic/battle.ts` — `buildBattleRequest(progress, level?)`; `logic/selectors.ts` —
+  `shouldShowHangarBadge`, `shouldShowShopBadge`, `shouldShowProgressBadge`,
+  `shouldShowAchievementsBadge`, `getWinStreakMultiplier`, `isHangarWeaponUnlocked`.
+- Модули без Phaser/DOM/VK; тесты — `config/config.test.mjs`, `logic/*.test.mjs`
+  (набор конфигов + 4 набора логики).
+
+**Состояние (`src/meta/store/MetaStore.ts`)**
+- `state = { status: 'loading' | 'ready' | 'error', settings, progress }` (deep-freeze);
+  `init()` грузит settings+progress, обновляет витрину и ставит `ready`; ошибки → дефолты +
+  `ready`.
+- Действия: `updateSettings` (сразу state + `storage.saveSettings`), `flushSettings`,
+  `applyBattleResult`, `openChest`, `upgradeTank`, `buyTank`, `selectTank`, `selectWeapon`,
+  `upgradeWeapon`, `claimProgressReward`, `claimAchievement`, `buyShopCard`, `refreshShop`,
+  `resetProgress(): Promise<void>`. Сохранение прогресса — `storage.saveProgress`; подписчики
+  уведомляются синхронно. `MetaStore.test.mjs` — 19 тестов.
+
+**Приложение и роутер (`src/meta/app/MetaApp.ts`, `contracts.ts`)**
+- `SCREEN_LOADERS` — ленивые `import()` шести экранов: `campaign`, `hangar`, `shop`,
+  `progress`, `achievements`, `league`; stub-экранов больше нет.
+- Loading gate (`.tt-app-gate`): пока `status === 'loading'` — спиннер и «Загрузка
+  прогресса…», карта/кнопка «Играть» не рендерятся; после `ready` монтируется `campaign`;
+  `error` — экран с «Повторить» (`store.init()`); ошибка загрузки чанка экрана — «Не удалось
+  открыть экран» / «Повторить» / «На карту».
+- `mountScreen`/`destroyActiveScreen`: перед сменой экрана вызывается `handle.destroy()`
+  предыдущего; `navToken` отбрасывает устаревшие async-загрузки; `destroy()` приложения
+  снимает подписки store/battle, закрывает LootFlow/SettingsModal и чистит таймеры тостов.
+- `ScreenContext`: `store`, `navigate(id)`, `startBattle()`, `openSettings()`,
+  `showChestFlow(kind)`; `ScreenHandle { destroy() }`, `ScreenMount`, `LootFlowOptions`.
+- `startBattle()`: `buildBattleRequest(progress)` → `body.dataset.appScreen = 'battle'` →
+  `battle.startBattle(request)` (при исключении — возврат в меню). `returnToMenu()`: закрывает
+  LootFlow, `battle.exitBattle()`, `appScreen = 'menu'`, `navigate('campaign')`.
+- `battle.onBattleEnd`: `store.applyBattleResult(stats)` → `openLootFlow({ mode: 'battle-win' |
+  'battle-lose', summary })`; действия LootFlow: `next` → следующий бой (после 30-го уровня
+  кампании — возврат на карту, не перезапуск 30-го), `retry` → тот же бой, `menu` → карта.
+  `onExitRequest` → `returnToMenu()`, `onOpenSettingsRequest` → HTML-модалка настроек.
+- `showChestFlow(kind)`: заранее вызывает `store.openChest(kind)`; при `null` — toast с
+  причиной; для LootFlow store оборачивается в Proxy, чтобы повторный `openChest(kind)` вернул
+  тот же результат и награда не начислилась дважды.
+
+**Мост боя (`src/meta/app/battleBridge.ts`)**
+- `createBattleLauncher()`: Phaser-игра создаётся лениво (`import('../../game/config')` →
+  `createGame('game')`) при первом `startBattle`; `game.loop.wake()/sleep()` и
+  `sceneHandle.scene.stop()/start()/restart()` обеспечивают цикл меню↔бой↔рестарт без
+  пересоздания игры. `BattleRuntime` (`getBattleRuntime()`) отдаёт сцене активную
+  `MetaBattleSession` (нормализованный `BattleStartRequest`, `battleWeaponId`, уровень оружия,
+  множители урона/радиуса), настройки с подпиской и `emitBattleEnd`/`emitExitRequest`/
+  `emitOpenSettingsRequest`.
+- `applySettings(settings)` нормализует `GameSettings` и вызывает
+  `audio.setMusicVolume/setSfxVolume`; `GameScene` через `subscribeSettings` синхронизирует
+  `shake` (и флаги музыки/звука по громкости > 0). Ошибка создания Phaser → лог и возврат в
+  меню через `emitExitRequest`.
+
+**Экраны и UI (`src/ui/meta/**`)**
+- `theme.css`: фиолетово-индиговый фон с паттерном, 3D-кнопки, красные точки, прогресс-бары,
+  модалки, адаптив (`max-width: 720px`, `max-height: 460px`, `min-width: 1280px`),
+  `prefers-reduced-motion`. Слои: `#ui-root` z-index 40 (fixed inset 0, `pointer-events: none`),
+  `#meta-modals` z-index 45 (бэкдроп `pointer-events: auto`), `#rotate-overlay` z-index 50.
+  `body[data-app-screen="menu"]` скрывает `#game`, `"battle"` скрывает `#meta-screen-root` и
+  фон меню, оставляя `#meta-modals` для LootFlow/настроек поверх canvas.
+- UI-kit: `dom.ts` (`el`, `clear`, `formatNumber`), `icons.ts` (inline SVG), `tankSvg.ts`
+  (SVG 5 танков), `components/Button3D`, `NotificationDot`, `CurrencyPill`, `Modal`
+  (монтируется в `#meta-modals`, Esc закрывает верхнюю модалку, возврат фокуса).
+- `CampaignMap.ts`: верхняя панель (настройки, звезда уровня + XP → Progress, капсулы
+  кристаллов/монет/деталей); svg-дорога из 30 узлов по 3 биомам (каждые 10), босс каждый 5-й,
+  подарок каждый 4-й/10-й, мини-танк на текущем уровне; сундук `0/4` (при 4/4 пульсирует
+  `.is-ready` и открывает `showChestFlow('map')`); кнопка «Ангар» + точка
+  (`shouldShowHangarBadge`); большая кнопка `▶ N` / «Пройдено» (заблокирована при завершённой
+  кампании); нижний блок «Магазин» + точка (`shouldShowShopBadge`, тикер 30 с) и тизеры
+  «Выживание»/«Турнир ботов»; значок винстрика `🔥 N ×множитель`. Подписка на store,
+  ResizeObserver, очистка в `destroy()`.
+- `Hangar.ts` + `WeaponModal.ts`: подиум с танком и 5 звёздами, полоса 6 пушек (4 открыты,
+  2 за 2★/3★), правая панель (имя, мощь, прогресс до звезды, 3 стата с `+N` из
+  `getTankUpgradePreview`, цена, «Улучшить»), нижняя карусель 5 танков (выбор/покупка),
+  сайдбар «Прогресс»/«Достижения»/«Рейтинг»/«Назад» с точками; WeaponModal — мастерство
+  `0/30`, 6 бонусов, прокачка пушек за детали и выбор оружия.
+- `Shop.ts`: вкладки «Сундуки» (бесплатный с таймером/3 боями и точками, героический — 10,
+  эпический — 20 кристаллов) и «Карточки» (3 товара витрины, покупка за монеты, таймер
+  обновления и прогресс 3 боёв, тикер 1 с → `refreshShop`).
+- `ProgressRoad.ts` (лента наград ур. 1–20, «Забрать», автоскролл к текущему/доступному),
+  `Achievements.ts` (4 карточки с прогрессом, наградой и «Забрать»), `League.ts` (звание,
+  таблица 14 строк с игроком, автоскролл).
+- `LootFlow.ts`: `mode: 'battle-win' | 'battle-lose' | 'chest'`. Победа — карточка «ПОБЕДА»
+  с сундуком и сводкой наград → «ОТКРЫТЬ» (`openChest('battle')` один раз) → 3 карты `?`
+  (розовая/синяя/розовая) → переворот с каскадом/вспышкой → «ЗАКРЫТЬ» → «ДАЛЬШЕ»/«В МЕНЮ»;
+  поражение — «ПОРАЖЕНИЕ», утешительные награды, «ПОВТОРИТЬ»/«В МЕНЮ»; сундук — сразу 3 карты
+  → переворот → «ЗАКРЫТЬ» (`onAction('close')`). Таймеры/слушатели чистятся в `destroy()`.
+- `SettingsModal.ts`: слайдеры музыки/эффектов 0–100%, язык `ru`/`en`, тумблеры вибрации и
+  тряски, сброс прогресса с подтверждением («Сбросить прогресс» → «Точно сбросить?», 4 с),
+  строка статуса. Закрытие любым способом → `store.flushSettings()`; `pagehide`/
+  `visibilitychange` дополнительно сбрасывают настройки в `StorageService`.
+
+**Интеграция боя (`src/game/GameScene.ts`, S11 + S12)**
+- В `create()` при наличии `getBattleRuntime()` и активной `MetaBattleSession`:
+  `applyMetaCampaign(campaignLevel)` мапит уровень 1..30 на
+  `LEVELS[(level - 1) % LEVELS.length]`; `resetState()` применяет `hpMultiplier`/
+  `fuelMultiplier` к `playerMaxHp`/`playerMaxFuel`, `enemyScaling.hpMultiplier` к
+  `enemyMaxHp`, `enemyScaling.damageMultiplier` к `enemyDamageMultiplier`; `applyDamage`
+  умножает урон игрока на `modifiers.damageMultiplier` и `weaponDamageMultiplier`, золотой скин
+  — тинт/скин; `getAimLengthMultiplier()` влияет на длину предпросмотра/«призрака»;
+  стартовое оружие — `getWeaponConfig(battleWeaponId) ?? bazooka`, `getEffectiveBlastProfile`
+  масштабирует радиус/кратер по уровню оружия; HUD уровня показывает
+  `УРОВЕНЬ N/30 · NAME`. BattleStartRequest не менялся — уровень оружия подставляется через
+  опцию `getWeaponLevel` в `battleBridge` из `main.ts`.
+- `BattleResultStats` копится в `metaStats` (урон, урон по игроку, ходы, длительность, серия
+  попаданий, сбросы в кислоту, взрывы бочек рядом с врагом); `endBattle()` в мета-режиме не
+  показывает старый Phaser-результат, а вызывает `runtime.emitBattleEnd({ outcome, stats })`
+  (MetaApp открывает LootFlow).
+- Пауза: «Выход» → `emitExitRequest()` (MetaApp → `battle.exitBattle()` → карта), «Настройки»
+  → `emitOpenSettingsRequest()` (HTML-модалка; Phaser-оверлей настроек в мета-режиме не
+  показывается), «Продолжить»/«Заново» работают как раньше (сцена перезапускается с тем же
+  `BattleStartRequest`). `syncMetaSettings` подписан на настройки моста, `onShutdown`
+  отписывается. Legacy-режим без runtime (Phaser-меню/настройки/результат и
+  `PlatformAdapter` с `toptanks.settings.v1`) сохранён для обратной совместимости; в обычном
+  запуске runtime всегда есть.
+
+**VK-чек-лист (§3 `docs/MAIN_MENU_SPRINTS.md`) и бандл:** порядок `VKWebAppInit` →
+`StorageGet` и debounce/flush покрыты `StorageService.test.mjs`; в браузере проверены loading
+gate (VK-режим с `?vk_app_id=1` без моста: gate ~2 с, таймаут `VKWebAppInit`, fallback на
+`localStorage`), отсутствие VK-запросов до `init`, запись `game_settings`/`game_progress` с
+`version`/`updatedAt`, сброс прогресса и отсутствие Web Audio. Реальный VK Mini App не
+запускался — проверено моками и локальным fallback. Production-сборка S12: Phaser-чанк
+`dist/assets/config-*.js` — 1523.14 KiB raw / 398.71 KiB gzip (в выводе Vite — 1559.69 kB /
+412.56 kB), грузится лениво только при входе в бой; стартовая загрузка — ≈49 KiB JS gzip
+(+5 KiB CSS), суммарно все JS-чанки ≈ 492 KiB gzip (zlib). Тесты: `npm test` — 15 наборов,
+195 тестов.
 
 ## 2. Целевая структура (план ДЗ2 реализован срезами 1–9; дальше — ДЗ3/ДЗ4)
 
