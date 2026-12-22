@@ -1104,7 +1104,8 @@ export class GameScene extends Phaser.Scene {
   /** Танк из SVG-спрайтов SpriteFactory: корпус, башня, ствол и отдельная контактная тень. */
   private createTankView(x: number, side: TankSide): TankView {
     const surfaceY = this.terrain.surfaceYAt(x);
-    const sprites = SpriteFactory.createTank(this, side);
+    const tankId = side === 'player' ? this.meta?.request.tankId : undefined;
+    const sprites = SpriteFactory.createTank(this, side, tankId);
     sprites.root.setPosition(x, surfaceY);
     sprites.shadow.setPosition(x, surfaceY + TANK_FX.shadowOffsetY);
     sprites.root.rotation = this.getSlopeRotation(x);

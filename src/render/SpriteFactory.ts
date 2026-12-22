@@ -56,9 +56,72 @@ const SIZE = {
 } as const;
 
 // Ключи текстур с префиксом spr-.
+type PlayerTankVariantId = 'avanguard' | 'cryo' | 'inferno' | 'titan' | 'groza';
+
+interface PlayerTankPalette {
+  primary: string;
+  light: string;
+  dark: string;
+  shadow: string;
+}
+
+const PLAYER_TANK_IDS: readonly PlayerTankVariantId[] = [
+  'avanguard',
+  'cryo',
+  'inferno',
+  'titan',
+  'groza',
+];
+
+const FALLBACK_TANK_VARIANT: PlayerTankVariantId = 'avanguard';
+
+// Палитры боевых спрайтов совпадают с цветами танков в мета-конфиге.
+const PLAYER_TANK_PALETTES: Readonly<Record<PlayerTankVariantId, PlayerTankPalette>> = {
+  avanguard: { primary: '#fbbf24', light: '#fef3c7', dark: '#b45309', shadow: '#7c2d12' },
+  cryo: { primary: '#38bdf8', light: '#e0f2fe', dark: '#0369a1', shadow: '#0c4a6e' },
+  inferno: { primary: '#f97316', light: '#fde68a', dark: '#b91c1c', shadow: '#7f1d1d' },
+  titan: { primary: '#8a9a4b', light: '#e7d7a8', dark: '#6b4f2a', shadow: '#3f2d18' },
+  groza: { primary: '#facc15', light: '#ede9fe', dark: '#7c3aed', shadow: '#4c1d95' },
+};
+
+const PLAYER_TANK_KEYS: Readonly<
+  Record<PlayerTankVariantId, { body: string; turret: string; barrel: string }>
+> = {
+  avanguard: {
+    body: 'spr-tank-avanguard-body',
+    turret: 'spr-tank-avanguard-turret',
+    barrel: 'spr-tank-avanguard-barrel',
+  },
+  cryo: {
+    body: 'spr-tank-cryo-body',
+    turret: 'spr-tank-cryo-turret',
+    barrel: 'spr-tank-cryo-barrel',
+  },
+  inferno: {
+    body: 'spr-tank-inferno-body',
+    turret: 'spr-tank-inferno-turret',
+    barrel: 'spr-tank-inferno-barrel',
+  },
+  titan: {
+    body: 'spr-tank-titan-body',
+    turret: 'spr-tank-titan-turret',
+    barrel: 'spr-tank-titan-barrel',
+  },
+  groza: {
+    body: 'spr-tank-groza-body',
+    turret: 'spr-tank-groza-turret',
+    barrel: 'spr-tank-groza-barrel',
+  },
+};
+
+function normalizePlayerTankId(tankId: string | undefined): PlayerTankVariantId {
+  if (tankId === 'cryo' || tankId === 'inferno' || tankId === 'titan' || tankId === 'groza') {
+    return tankId;
+  }
+  return FALLBACK_TANK_VARIANT;
+}
+
 const KEY = {
-  playerBody: 'spr-tank-player-body',
-  playerTurret: 'spr-tank-player-turret',
   enemyBody: 'spr-tank-enemy-body',
   enemyTurret: 'spr-tank-enemy-turret',
   tankBarrel: 'spr-tank-barrel',
@@ -131,107 +194,311 @@ function svgToDataUri(svg: string): string {
   return `data:image/svg+xml;base64,${btoa(binary)}`;
 }
 
-// --- Танк игрока (золотой, округлые формы, смотрит вправо) ---
+// --- Боевые спрайты танков игрока (5 вариантов, смотрят вправо) ---
 
-function playerBodySvg(): string {
+function playerTankBodySvg(tankId: PlayerTankVariantId): string {
+  const c = PLAYER_TANK_PALETTES[tankId];
+  const p = tankId;
   const treads = [8.4, 16.4, 24.4, 32.4, 40.4, 48.4, 56.4, 64.4]
     .map(
       (x) =>
-        `<rect x="${x}" y="41.3" width="5.4" height="2.3" rx="1.1" fill="#8a5a24" opacity="0.55"/>`,
+        `<rect x="${x}" y="41.3" width="5.4" height="2.3" rx="1.1" fill="${c.shadow}" opacity="0.6"/>`,
     )
     .join('');
   const wheels = [14, 26, 38, 50, 62]
     .map(
       (cx) => `
-    <circle cx="${cx}" cy="35.8" r="5.5" fill="url(#pb-wheel)" stroke="${P.shadow}" stroke-width="0.8" stroke-opacity="0.55"/>
-    <circle cx="${cx}" cy="35.8" r="2.6" fill="${P.shadow}"/>
-    <circle cx="${cx}" cy="35.8" r="1.1" fill="${P.light}"/>`,
+    <circle cx="${cx}" cy="35.8" r="5.5" fill="url(#${p}-wheel)" stroke="${c.shadow}" stroke-width="0.8" stroke-opacity="0.55"/>
+    <circle cx="${cx}" cy="35.8" r="2.6" fill="${c.shadow}"/>
+    <circle cx="${cx}" cy="35.8" r="1.1" fill="${c.light}"/>`,
     )
     .join('');
 
+  const hullShapes: Readonly<Record<PlayerTankVariantId, string>> = {
+    avanguard:
+      'M 8 33 L 6 26 Q 6 20.5 12 19 L 48 12 Q 57 10 64 14 L 72 21 Q 75.5 24.5 73 28.5 L 70 33 Z',
+    cryo: 'M 8 33 L 7 25 L 15 17 L 45 11 L 62 13 L 72 21 L 73 27 L 70 33 Z',
+    inferno: 'M 8 33 L 6 25 L 11 18 L 42 12 L 62 14 L 73 22 L 70 33 Z',
+    titan: 'M 8 33 L 5 24 L 9 17 L 44 11 L 65 14 L 74 22 L 71 33 Z',
+    groza: 'M 8 33 L 6 25 L 13 18 L 46 11 L 63 13 L 74 23 L 70 33 Z',
+  };
+
+  const extras: Readonly<Record<PlayerTankVariantId, string>> = {
+    avanguard: `
+  <path d="M 51 21.5 L 56 24 L 51 26.5" stroke="${c.shadow}" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 56 21.5 L 61 24 L 56 26.5" stroke="${c.shadow}" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+    cryo: `
+  <path d="M 10 18.5 L 12.5 7.5 L 15.5 17.5 Z" fill="#bae6fd" stroke="#0369a1" stroke-width="0.6"/>
+  <path d="M 15 17 L 18.5 5.5 L 21.5 15.5 Z" fill="#e0f2fe" stroke="#0369a1" stroke-width="0.6"/>
+  <path d="M 21 15.5 L 24.5 8.5 L 26.5 14.5 Z" fill="#7dd3fc" stroke="#0369a1" stroke-width="0.6"/>
+  <path d="M 14 25.5 L 30 22.5" stroke="#e0f2fe" stroke-width="1.4" opacity="0.75" stroke-linecap="round"/>`,
+    inferno: `
+  <rect x="2" y="14.5" width="18" height="15.5" rx="7" fill="#dc2626" stroke="${c.shadow}" stroke-width="0.9"/>
+  <rect x="5.5" y="15" width="2.2" height="14.5" fill="#7f1d1d" opacity="0.7"/>
+  <rect x="12.5" y="15" width="2.2" height="14.5" fill="#7f1d1d" opacity="0.7"/>
+  <path d="M 14 17.5 Q 20 14 22 17" stroke="#fde68a" stroke-width="1.6" fill="none" opacity="0.7" stroke-linecap="round"/>
+  <path d="M 20 22 Q 26 19.5 30 21.5" stroke="#7f1d1d" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  <rect x="52" y="20" width="8" height="3.2" rx="1.2" fill="#fde68a" opacity="0.6"/>`,
+    titan: `
+  <rect x="9" y="21.5" width="55" height="8.5" rx="2.2" fill="${c.dark}" opacity="0.88"/>
+  <path d="M 17 21.5 V 30 M 27 21.5 V 30 M 37 21.5 V 30 M 47 21.5 V 30 M 57 21.5 V 30" stroke="${c.shadow}" stroke-width="1.1" opacity="0.65"/>
+  <rect x="59" y="16.5" width="12.5" height="10.5" rx="2.4" fill="${c.light}" opacity="0.35"/>
+  <circle cx="14" cy="25.6" r="1.1" fill="${c.light}" opacity="0.85"/>
+  <circle cx="32" cy="25.6" r="1.1" fill="${c.light}" opacity="0.85"/>
+  <circle cx="52" cy="25.6" r="1.1" fill="${c.light}" opacity="0.85"/>`,
+    groza: `
+  <path d="M 10 21.5 L 26 18.5 L 26 23.5 L 10 26.5 Z" fill="${c.dark}" opacity="0.9"/>
+  <path d="M 36 19.5 L 37.8 23 L 41.5 23.4 L 38.7 25.9 L 39.5 29.4 L 36 27.5 L 32.5 29.4 L 33.3 25.9 L 30.5 23.4 L 34.2 23 Z" fill="${c.light}" opacity="0.95"/>
+  <path d="M 46 19 L 60 21.5" stroke="${c.dark}" stroke-width="2.2" opacity="0.85" stroke-linecap="round"/>`,
+  };
+
   const body = `
   <defs>
-    <linearGradient id="pb-hull" x1="0.1" y1="0" x2="0.55" y2="1">
-      <stop offset="0" stop-color="${P.light}"/>
-      <stop offset="0.4" stop-color="${P.main}"/>
-      <stop offset="1" stop-color="${P.dark}"/>
+    <linearGradient id="${p}-hull" x1="0.1" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.4" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
     </linearGradient>
-    <linearGradient id="pb-front" x1="0" y1="0" x2="0.6" y2="1">
-      <stop offset="0" stop-color="#fff3b0"/>
-      <stop offset="0.55" stop-color="${P.main}"/>
-      <stop offset="1" stop-color="${P.dark}"/>
+    <linearGradient id="${p}-front" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.55" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
     </linearGradient>
-    <linearGradient id="pb-track" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#6b4420"/>
-      <stop offset="0.45" stop-color="#3f2710"/>
-      <stop offset="1" stop-color="#26170a"/>
+    <linearGradient id="${p}-track" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${c.dark}"/>
+      <stop offset="0.45" stop-color="#2f2418"/>
+      <stop offset="1" stop-color="#17110a"/>
     </linearGradient>
-    <radialGradient id="pb-wheel" cx="0.35" cy="0.3" r="0.75">
-      <stop offset="0" stop-color="${P.light}"/>
-      <stop offset="0.55" stop-color="${P.dark}"/>
-      <stop offset="1" stop-color="${P.shadow}"/>
+    <radialGradient id="${p}-wheel" cx="0.35" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.55" stop-color="${c.dark}"/>
+      <stop offset="1" stop-color="${c.shadow}"/>
     </radialGradient>
   </defs>
-  <rect x="4" y="28" width="68" height="16" rx="8" fill="url(#pb-track)"/>
-  <path d="M 8 30.6 L 68 30.6" stroke="#8a5a24" stroke-width="1" opacity="0.4"/>
+  <rect x="4" y="28" width="68" height="16" rx="8" fill="url(#${p}-track)"/>
+  <path d="M 8 30.6 L 68 30.6" stroke="${c.light}" stroke-width="1" opacity="0.3"/>
   ${wheels}
   ${treads}
-  <path d="M 8 33 L 6 26 Q 6 20.5 12 19 L 48 12 Q 57 10 64 14 L 72 21 Q 75.5 24.5 73 28.5 L 70 33 Z" fill="url(#pb-hull)"/>
-  <path d="M 12.5 19 L 48 12.2 Q 56.5 10.4 63.4 14 L 54 18.2 Q 47 20 40 20.8 L 15 23.6 Z" fill="${P.light}" opacity="0.5"/>
-  <path d="M 8.4 31 L 69.5 31 L 68.8 33 L 9.4 33 Z" fill="${P.shadow}" opacity="0.9"/>
-  <path d="M 64 14 L 72 21 Q 75.5 24.5 73 28.5 L 70 33 L 62.5 33 L 63.5 27.5 L 60.5 19.5 Z" fill="url(#pb-front)"/>
-  <path d="M 63.6 14.6 L 61.3 20 L 62.5 33" stroke="${P.shadow}" stroke-width="1.1" fill="none" opacity="0.6"/>
-  <path d="M 64.6 15.2 L 71.8 21.8" stroke="#fff6c9" stroke-width="1.6" fill="none" opacity="0.85" stroke-linecap="round"/>
-  <path d="M 65.6 22.8 L 70.6 27.6 M 64.4 26.8 L 68.4 30.6" stroke="#fff3b0" stroke-width="1.5" fill="none" opacity="0.7" stroke-linecap="round"/>
-  <path d="M 12 19.4 L 48 12.6 Q 56.5 10.8 63.4 14.4" stroke="#fff6c9" stroke-width="2.2" fill="none" opacity="0.9" stroke-linecap="round"/>
-  <path d="M 10.6 24.6 L 17.5 23.1 M 11.2 27.2 L 18 25.7" stroke="${P.shadow}" stroke-width="1.7" fill="none" opacity="0.6" stroke-linecap="round"/>
-  <circle cx="13" cy="21.4" r="0.9" fill="${P.shadow}" opacity="0.65"/>
-  <circle cx="20" cy="19.9" r="0.9" fill="${P.shadow}" opacity="0.65"/>
-  <ellipse cx="38" cy="15.4" rx="17" ry="5.2" fill="${P.shadow}" opacity="0.55"/>
-  <ellipse cx="38" cy="14" rx="16" ry="4.4" fill="${P.dark}"/>
-  <path d="M 24 13.2 Q 38 9.6 52 13.2" stroke="${P.light}" stroke-width="1.4" fill="none" opacity="0.85" stroke-linecap="round"/>`;
+  <path d="${hullShapes[tankId]}" fill="url(#${p}-hull)"/>
+  <path d="M 12.5 19 L 48 12.2 Q 56.5 10.4 63.4 14 L 54 18.2 Q 47 20 40 20.8 L 15 23.6 Z" fill="${c.light}" opacity="0.42"/>
+  <path d="M 8.4 31 L 69.5 31 L 68.8 33 L 9.4 33 Z" fill="${c.shadow}" opacity="0.9"/>
+  <path d="M 64 14 L 72 21 Q 75.5 24.5 73 28.5 L 70 33 L 62.5 33 L 63.5 27.5 L 60.5 19.5 Z" fill="url(#${p}-front)"/>
+  <path d="M 63.6 14.6 L 61.3 20 L 62.5 33" stroke="${c.shadow}" stroke-width="1.1" fill="none" opacity="0.6"/>
+  <path d="M 64.6 15.2 L 71.8 21.8" stroke="#ffffff" stroke-width="1.6" fill="none" opacity="0.85" stroke-linecap="round"/>
+  <path d="M 65.6 22.8 L 70.6 27.6 M 64.4 26.8 L 68.4 30.6" stroke="${c.light}" stroke-width="1.5" fill="none" opacity="0.7" stroke-linecap="round"/>
+  <path d="M 12 19.4 L 48 12.6 Q 56.5 10.8 63.4 14.4" stroke="#ffffff" stroke-width="2.2" fill="none" opacity="0.8" stroke-linecap="round"/>
+  <path d="M 10.6 24.6 L 17.5 23.1 M 11.2 27.2 L 18 25.7" stroke="${c.shadow}" stroke-width="1.7" fill="none" opacity="0.55" stroke-linecap="round"/>
+  <circle cx="13" cy="21.4" r="0.9" fill="${c.shadow}" opacity="0.65"/>
+  <circle cx="20" cy="19.9" r="0.9" fill="${c.shadow}" opacity="0.65"/>
+  <ellipse cx="38" cy="15.4" rx="17" ry="5.2" fill="${c.shadow}" opacity="0.55"/>
+  <ellipse cx="38" cy="14" rx="16" ry="4.4" fill="${c.dark}"/>
+  <path d="M 24 13.2 Q 38 9.6 52 13.2" stroke="${c.light}" stroke-width="1.4" fill="none" opacity="0.85" stroke-linecap="round"/>
+  ${extras[tankId]}`;
   return svgDoc(SIZE.tankBody.w, SIZE.tankBody.h, body);
 }
 
-function playerTurretSvg(): string {
-  const dome = 'M 2.5 17 C 2.5 8.5 8.5 3.5 19 3.5 C 28.5 3.5 35.5 8 35.5 16.5 C 35.5 23.5 30.5 28.5 22.5 28.5 L 15.5 28.5 C 7.5 28.5 2.5 24 2.5 17 Z';
-  const body = `
+function playerTankTurretSvg(tankId: PlayerTankVariantId): string {
+  const c = PLAYER_TANK_PALETTES[tankId];
+  const p = tankId;
+  const defs = `
   <defs>
-    <linearGradient id="pt-dome" x1="0.15" y1="0" x2="0.85" y2="1">
-      <stop offset="0" stop-color="${P.light}"/>
-      <stop offset="0.45" stop-color="${P.main}"/>
-      <stop offset="1" stop-color="${P.dark}"/>
+    <linearGradient id="${p}-tower" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.45" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
     </linearGradient>
-    <linearGradient id="pt-shade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="${P.shadow}" stop-opacity="0"/>
-      <stop offset="1" stop-color="${P.shadow}" stop-opacity="0.6"/>
+    <linearGradient id="${p}-tower-shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${c.shadow}" stop-opacity="0"/>
+      <stop offset="1" stop-color="${c.shadow}" stop-opacity="0.6"/>
     </linearGradient>
-    <radialGradient id="pt-hatch" cx="0.35" cy="0.3" r="0.8">
-      <stop offset="0" stop-color="#fff3b0"/>
-      <stop offset="0.55" stop-color="${P.main}"/>
-      <stop offset="1" stop-color="${P.dark}"/>
+    <radialGradient id="${p}-hatch" cx="0.35" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.55" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
     </radialGradient>
-    <clipPath id="pt-clip"><path d="${dome}"/></clipPath>
-  </defs>
-  <path d="${dome}" fill="url(#pt-dome)"/>
-  <rect x="0" y="17" width="38" height="14" fill="url(#pt-shade)" clip-path="url(#pt-clip)"/>
-  <ellipse cx="17" cy="8.4" rx="9.5" ry="2.8" fill="#fff6c9" opacity="0.8"/>
-  <path d="M 9.5 9.5 C 12 6.5 16 5 20.5 5" stroke="#fffbe0" stroke-width="1.6" fill="none" opacity="0.85" stroke-linecap="round"/>
-  <circle cx="18" cy="16.5" r="7.4" fill="${P.dark}" opacity="0.7"/>
-  <circle cx="18" cy="16.5" r="6.5" fill="url(#pt-hatch)" stroke="${P.shadow}" stroke-width="1" stroke-opacity="0.6"/>
-  <circle cx="18" cy="16.5" r="3.8" fill="none" stroke="${P.shadow}" stroke-width="0.9" opacity="0.5"/>
-  <circle cx="18" cy="16.5" r="1.3" fill="${P.shadow}"/>
-  <path d="M 13.8 13.4 Q 15.8 11.6 18.6 11.8" stroke="#fff6c9" stroke-width="1.3" fill="none" opacity="0.85" stroke-linecap="round"/>
-  <rect x="30.5" y="13" width="6" height="5.6" rx="2" fill="${P.shadow}" opacity="0.8"/>
-  <rect x="31.2" y="13.6" width="4.6" height="3.4" rx="1.4" fill="#fff3b0"/>
-  <circle cx="8.6" cy="13.2" r="1.1" fill="${P.shadow}" opacity="0.65"/>
-  <circle cx="29" cy="12.4" r="1.1" fill="${P.shadow}" opacity="0.65"/>
-  <circle cx="29.8" cy="20.6" r="1.1" fill="${P.shadow}" opacity="0.65"/>
-  <circle cx="8.8" cy="20.8" r="1.1" fill="${P.shadow}" opacity="0.65"/>`;
+  </defs>`;
+
+  let body: string;
+  if (tankId === 'cryo') {
+    body = `${defs}
+  <path d="M 5 22 L 7 11 L 16 4 L 28 4 L 36 12 L 34 26 L 24 30 L 10 28 Z" fill="url(#${p}-tower)"/>
+  <path d="M 7 11 L 16 4 L 28 4 L 21 9 L 12 10 Z" fill="${c.light}" opacity="0.55"/>
+  <path d="M 27 6 L 30 0.8 L 32 7 Z" fill="#bae6fd" stroke="#0369a1" stroke-width="0.6"/>
+  <path d="M 31 9 L 35 4.5 L 35.5 11 Z" fill="#e0f2fe" stroke="#0369a1" stroke-width="0.6"/>
+  <path d="M 12 24 L 27 22" stroke="#e0f2fe" stroke-width="1.4" opacity="0.8" stroke-linecap="round"/>
+  <rect x="14" y="14" width="10" height="9" rx="2.2" fill="${c.dark}" opacity="0.75"/>
+  <circle cx="19" cy="18.5" r="3" fill="url(#${p}-hatch)" stroke="${c.shadow}" stroke-width="0.8"/>
+  <circle cx="30" cy="17" r="2.4" fill="${c.light}" opacity="0.85"/>
+  <circle cx="30" cy="23" r="2.4" fill="${c.light}" opacity="0.7"/>`;
+  } else if (tankId === 'inferno') {
+    body = `${defs}
+  <path d="M 3 17 L 7 8 L 24 6 L 36 14 L 34 27 L 8 29 Z" fill="url(#${p}-tower)"/>
+  <path d="M 7 8 L 24 6 L 35 13 L 26 11 L 11 12 Z" fill="${c.light}" opacity="0.55"/>
+  <path d="M 18 23 C 13.5 20 15 14.5 18.5 11 C 19.5 14.5 23 15.5 21.5 19.5 C 21 21.5 19.5 23.5 18 23 Z" fill="#fde047" stroke="#b45309" stroke-width="0.7"/>
+  <rect x="9" y="21" width="7" height="3.2" rx="1.4" fill="${c.shadow}" opacity="0.65"/>
+  <rect x="25" y="19" width="8" height="3.2" rx="1.4" fill="${c.shadow}" opacity="0.55"/>
+  <circle cx="28" cy="12" r="2.4" fill="url(#${p}-hatch)" stroke="${c.shadow}" stroke-width="0.8"/>`;
+  } else if (tankId === 'titan') {
+    body = `${defs}
+  <path d="M 3 24 L 5 10 L 10 5 L 30 5 L 36 12 L 35 25 L 28 30 L 8 29 Z" fill="url(#${p}-tower)"/>
+  <path d="M 5 10 L 10 5 L 30 5 L 34 11 L 12 12 Z" fill="${c.light}" opacity="0.45"/>
+  <rect x="7" y="16" width="27" height="10" rx="2.4" fill="${c.dark}" opacity="0.72"/>
+  <path d="M 12 16 V 26 M 20 16 V 26 M 28 16 V 26" stroke="${c.shadow}" stroke-width="1" opacity="0.55"/>
+  <circle cx="16" cy="18.2" r="1" fill="${c.light}" opacity="0.85"/>
+  <circle cx="24" cy="18.2" r="1" fill="${c.light}" opacity="0.85"/>
+  <circle cx="16" cy="23.8" r="1" fill="${c.light}" opacity="0.85"/>
+  <circle cx="24" cy="23.8" r="1" fill="${c.light}" opacity="0.85"/>
+  <circle cx="19" cy="11" r="4" fill="url(#${p}-hatch)" stroke="${c.shadow}" stroke-width="1"/>
+  <path d="M 15.5 9.2 Q 18 7.4 21 8.2" stroke="#ffffff" stroke-width="1.2" fill="none" opacity="0.8" stroke-linecap="round"/>`;
+  } else if (tankId === 'groza') {
+    const tubes = [
+      [9, 11],
+      [19, 11],
+      [29, 11],
+      [9, 19],
+      [19, 19],
+      [29, 19],
+    ]
+      .map(
+        ([cx, cy]) =>
+          `<circle cx="${cx}" cy="${cy}" r="3.1" fill="#1e1b4b" stroke="${c.light}" stroke-width="0.8"/><circle cx="${cx - 0.8}" cy="${cy - 0.8}" r="1" fill="${c.primary}" opacity="0.85"/>`,
+      )
+      .join('');
+    body = `${defs}
+  <rect x="2" y="4" width="34" height="24" rx="4" fill="url(#${p}-tower)" stroke="${c.shadow}" stroke-width="0.9"/>
+  <rect x="2" y="21" width="34" height="5.4" rx="2.4" fill="${c.dark}" opacity="0.9"/>
+  <rect x="4" y="5.5" width="30" height="3" rx="1.5" fill="${c.light}" opacity="0.7"/>
+  ${tubes}
+  <rect x="6" y="27.6" width="26" height="2.2" rx="1.1" fill="${c.light}" opacity="0.55"/>`;
+  } else {
+    const dome =
+      'M 2.5 17 C 2.5 8.5 8.5 3.5 19 3.5 C 28.5 3.5 35.5 8 35.5 16.5 C 35.5 23.5 30.5 28.5 22.5 28.5 L 15.5 28.5 C 7.5 28.5 2.5 24 2.5 17 Z';
+    body = `${defs}
+  <clipPath id="${p}-clip"><path d="${dome}"/></clipPath>
+  <rect x="23" y="4.6" width="10" height="2.5" rx="1.2" fill="${c.shadow}"/>
+  <path d="M 32 3.8 L 37 3.4" stroke="#e2e8f0" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="${dome}" fill="url(#${p}-tower)"/>
+  <rect x="0" y="17" width="38" height="14" fill="url(#${p}-tower-shade)" clip-path="url(#${p}-clip)"/>
+  <ellipse cx="17" cy="8.4" rx="9.5" ry="2.8" fill="${c.light}" opacity="0.7"/>
+  <path d="M 9.5 9.5 C 12 6.5 16 5 20.5 5" stroke="#ffffff" stroke-width="1.6" fill="none" opacity="0.85" stroke-linecap="round"/>
+  <circle cx="18" cy="16.5" r="7.4" fill="${c.dark}" opacity="0.7"/>
+  <circle cx="18" cy="16.5" r="6.5" fill="url(#${p}-hatch)" stroke="${c.shadow}" stroke-width="1" stroke-opacity="0.6"/>
+  <circle cx="18" cy="16.5" r="3.8" fill="none" stroke="${c.shadow}" stroke-width="0.9" opacity="0.5"/>
+  <circle cx="18" cy="16.5" r="1.3" fill="${c.shadow}"/>
+  <path d="M 13.8 13.4 Q 15.8 11.6 18.6 11.8" stroke="#ffffff" stroke-width="1.3" fill="none" opacity="0.85" stroke-linecap="round"/>
+  <rect x="30.5" y="13" width="6" height="5.6" rx="2" fill="${c.shadow}" opacity="0.8"/>
+  <rect x="31.2" y="13.6" width="4.6" height="3.4" rx="1.4" fill="${c.light}"/>
+  <circle cx="8.6" cy="13.2" r="1.1" fill="${c.shadow}" opacity="0.65"/>
+  <circle cx="29" cy="12.4" r="1.1" fill="${c.shadow}" opacity="0.65"/>
+  <circle cx="29.8" cy="20.6" r="1.1" fill="${c.shadow}" opacity="0.65"/>
+  <circle cx="8.8" cy="20.8" r="1.1" fill="${c.shadow}" opacity="0.65"/>`;
+  }
   return svgDoc(SIZE.tankTurret.w, SIZE.tankTurret.h, body);
 }
 
-// --- Танк врага (алый, угловатый агрессивный силуэт; корпус нарисован «вправо» и зеркалится в createTank) ---
+function playerTankBarrelSvg(tankId: PlayerTankVariantId): string {
+  const c = PLAYER_TANK_PALETTES[tankId];
+  const p = tankId;
+  let body: string;
+  if (tankId === 'cryo') {
+    body = `
+  <defs>
+    <linearGradient id="${p}-tube" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0f9ff"/>
+      <stop offset="0.45" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="2.6" width="43" height="4.4" rx="2.2" fill="url(#${p}-tube)"/>
+  <rect x="0" y="9" width="43" height="4.4" rx="2.2" fill="url(#${p}-tube)"/>
+  <rect x="2" y="3.5" width="35" height="1.2" rx="0.6" fill="#ffffff" opacity="0.75"/>
+  <rect x="2" y="9.9" width="35" height="1.2" rx="0.6" fill="#ffffff" opacity="0.75"/>
+  <rect x="38" y="1.6" width="13" height="5.2" rx="2" fill="${c.light}" stroke="${c.dark}" stroke-width="0.7"/>
+  <rect x="38" y="8.8" width="13" height="5.2" rx="2" fill="${c.light}" stroke="${c.dark}" stroke-width="0.7"/>
+  <rect x="41" y="3.2" width="8" height="2.2" rx="1.1" fill="${c.dark}" opacity="0.75"/>
+  <rect x="41" y="10.4" width="8" height="2.2" rx="1.1" fill="${c.dark}" opacity="0.75"/>`;
+  } else if (tankId === 'inferno') {
+    body = `
+  <defs>
+    <linearGradient id="${p}-tube" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="0.4" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="2.4" width="42" height="11.2" rx="3" fill="url(#${p}-tube)"/>
+  <rect x="2" y="3.2" width="35" height="2" rx="1" fill="#fff7ed" opacity="0.65"/>
+  <rect x="4" y="2.4" width="4" height="11.2" rx="1.4" fill="${c.shadow}" opacity="0.8"/>
+  <rect x="30" y="2.4" width="4" height="11.2" rx="1.4" fill="${c.shadow}" opacity="0.8"/>
+  <path d="M 37 2.4 L 52 0.8 L 52 15.2 L 37 13.6 Z" fill="#b91c1c" stroke="${c.shadow}" stroke-width="0.8"/>
+  <path d="M 41 4.4 L 50 3.4 L 50 12.6 L 41 11.6 Z" fill="#7f1d1d" opacity="0.8"/>
+  <path d="M 42 7 L 49 6.6 L 49 9.6 L 42 9.2 Z" fill="#fde047" opacity="0.75"/>`;
+  } else if (tankId === 'titan') {
+    body = `
+  <defs>
+    <linearGradient id="${p}-tube" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.4" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="1.8" width="40" height="12.4" rx="3" fill="url(#${p}-tube)" stroke="${c.shadow}" stroke-width="0.7"/>
+  <rect x="2" y="2.8" width="33" height="2.2" rx="1.1" fill="${c.light}" opacity="0.65"/>
+  <rect x="3" y="1.8" width="5" height="12.4" rx="1.6" fill="${c.shadow}" opacity="0.8"/>
+  <rect x="28" y="1.8" width="4" height="12.4" rx="1.4" fill="${c.shadow}" opacity="0.8"/>
+  <rect x="33" y="0.6" width="19" height="14.8" rx="3.2" fill="${c.dark}" stroke="${c.shadow}" stroke-width="0.8"/>
+  <rect x="36" y="2" width="13" height="2.4" rx="1.2" fill="${c.light}" opacity="0.55"/>
+  <rect x="42" y="4.4" width="3" height="8.2" rx="1.5" fill="${c.shadow}" opacity="0.85"/>
+  <circle cx="38" cy="12" r="1" fill="${c.light}" opacity="0.8"/>
+  <circle cx="47" cy="12" r="1" fill="${c.light}" opacity="0.8"/>`;
+  } else if (tankId === 'groza') {
+    body = `
+  <defs>
+    <linearGradient id="${p}-tube" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.45" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="#a16207"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="1.4" width="46" height="13.2" rx="2.6" fill="url(#${p}-tube)" stroke="${c.shadow}" stroke-width="0.8"/>
+  <rect x="2" y="2.4" width="42" height="2" rx="1" fill="#ffffff" opacity="0.55"/>
+  <rect x="4" y="4.6" width="32" height="2.4" rx="1.2" fill="${c.dark}" opacity="0.9"/>
+  <rect x="4" y="9" width="32" height="2.4" rx="1.2" fill="${c.dark}" opacity="0.9"/>
+  <rect x="37" y="4.6" width="6" height="2.4" rx="1.2" fill="${c.dark}" opacity="0.9"/>
+  <rect x="37" y="9" width="6" height="2.4" rx="1.2" fill="${c.dark}" opacity="0.9"/>
+  <circle cx="40" cy="5.8" r="1.4" fill="#fca5a5"/>
+  <circle cx="40" cy="10.2" r="1.4" fill="#fca5a5"/>
+  <circle cx="46" cy="8" r="1.7" fill="#fca5a5" stroke="${c.dark}" stroke-width="0.6"/>
+  <circle cx="49.5" cy="8" r="1.7" fill="#fca5a5" stroke="${c.dark}" stroke-width="0.6"/>`;
+  } else {
+    body = `
+  <defs>
+    <linearGradient id="${p}-tube" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset="0.28" stop-color="#94a3b8"/>
+      <stop offset="0.65" stop-color="#475569"/>
+      <stop offset="1" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="${p}-gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${c.light}"/>
+      <stop offset="0.5" stop-color="${c.primary}"/>
+      <stop offset="1" stop-color="${c.dark}"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="4" width="41" height="8" rx="2" fill="url(#${p}-tube)"/>
+  <rect x="1" y="4.8" width="38" height="2" rx="1" fill="#f8fafc" opacity="0.55"/>
+  <rect x="1" y="10.4" width="38" height="1.4" rx="0.7" fill="#334155" opacity="0.5"/>
+  <rect x="1.5" y="3.2" width="4.8" height="9.6" rx="1.6" fill="url(#${p}-gold)"/>
+  <rect x="2.3" y="4" width="1.4" height="7" rx="0.7" fill="#ffffff" opacity="0.7"/>
+  <rect x="30.6" y="3.6" width="4" height="8.8" rx="1.4" fill="url(#${p}-gold)"/>
+  <rect x="38" y="2.2" width="12" height="11.6" rx="2.6" fill="#64748b"/>
+  <rect x="39.3" y="3" width="9.6" height="1.8" rx="0.9" fill="#f1f5f9" opacity="0.6"/>
+  <rect x="40.3" y="5.2" width="2.2" height="5.6" rx="1" fill="#334155" opacity="0.9"/>
+  <rect x="45.6" y="5.2" width="2.2" height="5.6" rx="1" fill="#334155" opacity="0.9"/>
+  <rect x="39" y="11.4" width="10.4" height="1.4" rx="0.7" fill="#334155" opacity="0.55"/>`;
+  }
+  return svgDoc(SIZE.tankBarrel.w, SIZE.tankBarrel.h, body);
+}
 
 function enemyBodySvg(): string {
   const treads = [8, 16.8, 25.6, 34.4, 43.2, 52, 60.8]
@@ -764,8 +1031,6 @@ function shadowSvg(): string {
 // Собирает полный реестр SVG-ассетов (один раз за жизнь страницы).
 function buildAssets(): readonly SvgAsset[] {
   const assets: SvgAsset[] = [
-    { key: KEY.playerBody, ...SIZE.tankBody, svg: playerBodySvg() },
-    { key: KEY.playerTurret, ...SIZE.tankTurret, svg: playerTurretSvg() },
     { key: KEY.enemyBody, ...SIZE.tankBody, svg: enemyBodySvg() },
     { key: KEY.enemyTurret, ...SIZE.tankTurret, svg: enemyTurretSvg() },
     { key: KEY.tankBarrel, ...SIZE.tankBarrel, svg: tankBarrelSvg() },
@@ -782,6 +1047,12 @@ function buildAssets(): readonly SvgAsset[] {
   for (const kind of ['medkit', 'weapon', 'utility'] as const) {
     assets.push({ key: CRATE_KEYS[kind], ...SIZE.crate, svg: crateSvg(kind) });
     assets.push({ key: PICKUP_KEYS[kind], ...SIZE.pickupIcon, svg: pickupIconSvg(kind) });
+  }
+  for (const tankId of PLAYER_TANK_IDS) {
+    const keys = PLAYER_TANK_KEYS[tankId];
+    assets.push({ key: keys.body, ...SIZE.tankBody, svg: playerTankBodySvg(tankId) });
+    assets.push({ key: keys.turret, ...SIZE.tankTurret, svg: playerTankTurretSvg(tankId) });
+    assets.push({ key: keys.barrel, ...SIZE.tankBarrel, svg: playerTankBarrelSvg(tankId) });
   }
   return assets;
 }
@@ -815,9 +1086,12 @@ export class SpriteFactory {
   }
 
   /** Создаёт танк из трёх спрайтов (корпус, башня, ствол) и отдельной контактной тени. */
-  static createTank(scene: Phaser.Scene, side: TankSide): TankSprites {
-    const bodyKey = side === 'player' ? KEY.playerBody : KEY.enemyBody;
-    const turretKey = side === 'player' ? KEY.playerTurret : KEY.enemyTurret;
+  static createTank(scene: Phaser.Scene, side: TankSide, tankId?: string): TankSprites {
+    const variant = normalizePlayerTankId(tankId);
+    const playerKeys = PLAYER_TANK_KEYS[variant];
+    const bodyKey = side === 'player' ? playerKeys.body : KEY.enemyBody;
+    const turretKey = side === 'player' ? playerKeys.turret : KEY.enemyTurret;
+    const barrelKey = side === 'player' ? playerKeys.barrel : KEY.tankBarrel;
 
     const root = scene.add.container(0, 0).setDepth(DEPTH.TANKS);
 
@@ -831,7 +1105,7 @@ export class SpriteFactory {
 
     // Башня: pivot ровно там, откуда логика считает точку дула (root.y - TANK.turretPivotY).
     const turret = scene.add.container(0, -TANK.turretPivotY);
-    const barrel = scene.add.image(0, 0, KEY.tankBarrel).setOrigin(0, 0.5).setScale(LOGIC_SCALE);
+    const barrel = scene.add.image(0, 0, barrelKey).setOrigin(0, 0.5).setScale(LOGIC_SCALE);
     // Ствол добавляется первым, чтобы визуально выходить из-под башни.
     turret.add(barrel);
     const turretImage = scene.add.image(0, 0, turretKey).setOrigin(0.5, 0.5).setScale(LOGIC_SCALE);
