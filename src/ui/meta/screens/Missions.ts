@@ -42,6 +42,13 @@ import type { DailyMissionState, GameProgress, LootCard } from '../../../meta/ty
 const STYLE_ID = 'tt-s7-missions-styles';
 const SCREEN_TITLE = 'МИССИИ И КАЛЕНДАРЬ';
 const BACK_SCREEN = 'hub';
+
+// Иконка реролла миссии (круговая стрелка) вместо юникод-символа.
+const REROLL_ICON_SVG = `
+<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20 4v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
 const TIME_REFRESH_INTERVAL_MS = 30_000;
 const PERCENT_MAX = 100;
 const MIN_TARGET = 1;
@@ -149,9 +156,9 @@ const MISSIONS_CSS = `
 }
 .tt-mis-sec-sub {
   margin: 0;
-  color: var(--tt-text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--tt-text-soft);
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1.3;
 }
 .tt-mis-count {
@@ -160,7 +167,7 @@ const MISSIONS_CSS = `
   gap: 5px;
   flex: 0 0 auto;
   padding: 4px 10px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.58);
   color: var(--tt-text-soft);
@@ -172,7 +179,6 @@ const MISSIONS_CSS = `
 }
 .tt-mis-count .tt-icon { display: block; width: 14px; height: 14px; }
 .tt-mis-count.is-ready {
-  border-color: rgba(253, 224, 71, 0.7);
   background: rgba(120, 80, 10, 0.6);
   color: #fef3c7;
   box-shadow: 0 0 12px rgba(253, 224, 71, 0.25);
@@ -192,7 +198,7 @@ const MISSIONS_CSS = `
   align-items: center;
   gap: 3px;
   padding: 2px 7px 2px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.52);
   color: var(--tt-text-soft);
@@ -203,10 +209,10 @@ const MISSIONS_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .tt-mis-chip svg { display: block; width: 14px; height: 14px; }
-.tt-mis-chip--coins { border-color: rgba(251, 191, 36, 0.45); color: #fef3c7; }
-.tt-mis-chip--parts { border-color: rgba(148, 163, 184, 0.45); color: #e2e8f0; }
-.tt-mis-chip--gems { border-color: rgba(232, 121, 249, 0.45); color: #fae8ff; }
-.tt-mis-chip--xp { border-color: rgba(253, 224, 71, 0.4); color: #fef9c3; }
+.tt-mis-chip--coins { background: rgba(120, 80, 10, 0.55); color: #fef3c7; }
+.tt-mis-chip--parts { background: rgba(51, 65, 85, 0.6); color: #e2e8f0; }
+.tt-mis-chip--gems { background: rgba(112, 26, 117, 0.55); color: #fae8ff; }
+.tt-mis-chip--xp { background: rgba(120, 80, 10, 0.55); color: #fef9c3; }
 
 /* --- Бонусный сундук 3/3 --------------------------------------------------- */
 
@@ -216,7 +222,7 @@ const MISSIONS_CSS = `
   gap: 10px;
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid rgba(253, 224, 71, 0.32);
+  border: 0;
   border-radius: var(--tt-radius-md);
   background:
     linear-gradient(180deg, rgba(253, 224, 71, 0.12), rgba(255, 255, 255, 0.02)),
@@ -224,11 +230,9 @@ const MISSIONS_CSS = `
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .tt-mis-bonus.is-ready {
-  border-color: #fde047;
   animation: tt-mis-ready-pulse 1.5s ease-in-out infinite;
 }
 .tt-mis-bonus.is-claimed {
-  border-color: rgba(163, 230, 53, 0.35);
   background:
     linear-gradient(180deg, rgba(163, 230, 53, 0.08), rgba(255, 255, 255, 0.02)),
     rgba(30, 18, 72, 0.82);
@@ -240,7 +244,7 @@ const MISSIONS_CSS = `
   flex: 0 0 auto;
   width: 48px;
   height: 48px;
-  border: 1px solid rgba(253, 224, 71, 0.5);
+  border: 0;
   border-radius: 14px;
   background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.18), rgba(15, 8, 40, 0.45));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -295,9 +299,9 @@ const MISSIONS_CSS = `
 }
 .tt-mis-bonus__hint {
   margin: 0;
-  color: var(--tt-text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--tt-text-soft);
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1.25;
 }
 .tt-mis-bonus.is-ready .tt-mis-bonus__hint { color: #fef08a; }
@@ -319,8 +323,9 @@ const MISSIONS_CSS = `
 .tt-mis-empty {
   margin: 0;
   padding: 18px 10px;
-  border: 1px dashed var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-md);
+  background: rgba(15, 8, 40, 0.35);
   color: var(--tt-text-muted);
   font-size: 12px;
   font-weight: 700;
@@ -334,14 +339,12 @@ const MISSIONS_CSS = `
   padding: 10px 12px;
 }
 .tt-mis-mission.is-completed {
-  border-color: rgba(163, 230, 53, 0.65);
   box-shadow:
-    0 0 0 2px rgba(163, 230, 53, 0.14),
+    0 0 0 3px rgba(163, 230, 53, 0.35),
     0 6px 14px rgba(8, 3, 28, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .tt-mis-mission.is-claimed {
-  border-color: rgba(163, 230, 53, 0.28);
   background:
     linear-gradient(180deg, rgba(163, 230, 53, 0.06), rgba(255, 255, 255, 0.02)),
     rgba(38, 24, 86, 0.72);
@@ -353,7 +356,7 @@ const MISSIONS_CSS = `
   flex: 0 0 auto;
   width: 48px;
   height: 48px;
-  border: 1px solid rgba(196, 181, 253, 0.45);
+  border: 0;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.18), rgba(15, 8, 40, 0.5));
   box-shadow:
@@ -361,9 +364,24 @@ const MISSIONS_CSS = `
     0 3px 8px rgba(8, 3, 28, 0.35);
 }
 .tt-mis-mission__icon svg { display: block; width: 28px; height: 28px; }
-.tt-mis-mission--a .tt-mis-mission__icon { border-color: rgba(163, 230, 53, 0.55); }
-.tt-mis-mission--b .tt-mis-mission__icon { border-color: rgba(251, 191, 36, 0.55); }
-.tt-mis-mission--c .tt-mis-mission__icon { border-color: rgba(232, 121, 249, 0.55); }
+.tt-mis-mission--a .tt-mis-mission__icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 8px rgba(8, 3, 28, 0.35),
+    0 0 0 3px rgba(163, 230, 53, 0.35);
+}
+.tt-mis-mission--b .tt-mis-mission__icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 8px rgba(8, 3, 28, 0.35),
+    0 0 0 3px rgba(251, 191, 36, 0.35);
+}
+.tt-mis-mission--c .tt-mis-mission__icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 8px rgba(8, 3, 28, 0.35),
+    0 0 0 3px rgba(232, 121, 249, 0.35);
+}
 .tt-mis-mission.is-claimed .tt-mis-mission__icon { filter: saturate(0.75) brightness(0.92); }
 .tt-mis-mission__main {
   display: flex;
@@ -384,7 +402,7 @@ const MISSIONS_CSS = `
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--tt-radius-pill);
   font-size: 10px;
   font-weight: 800;
@@ -393,9 +411,9 @@ const MISSIONS_CSS = `
   text-transform: uppercase;
   white-space: nowrap;
 }
-.tt-mis-diff--a { border-color: rgba(163, 230, 53, 0.45); background: rgba(63, 98, 18, 0.42); color: #d9f99d; }
-.tt-mis-diff--b { border-color: rgba(251, 191, 36, 0.45); background: rgba(120, 80, 10, 0.45); color: #fef3c7; }
-.tt-mis-diff--c { border-color: rgba(232, 121, 249, 0.45); background: rgba(112, 26, 117, 0.45); color: #fae8ff; }
+.tt-mis-diff--a { background: rgba(63, 98, 18, 0.42); color: #d9f99d; }
+.tt-mis-diff--b { background: rgba(120, 80, 10, 0.45); color: #fef3c7; }
+.tt-mis-diff--c { background: rgba(112, 26, 117, 0.45); color: #fae8ff; }
 .tt-mis-ready {
   display: inline-flex;
   align-items: center;
@@ -428,8 +446,8 @@ const MISSIONS_CSS = `
 .tt-mis-mission__desc {
   margin: 0;
   color: var(--tt-text-soft);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -510,7 +528,19 @@ const MISSIONS_CSS = `
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-.tt-mis-reroll__symbol { font-size: 15px; line-height: 1; }
+.tt-mis-reroll__symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  line-height: 1;
+}
+.tt-mis-reroll__symbol svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .tt-mis-reroll:hover:not(:disabled) {
   border-color: rgba(253, 224, 71, 0.6);
   filter: brightness(1.1);
@@ -536,7 +566,7 @@ const MISSIONS_CSS = `
   gap: 5px;
   min-height: 32px;
   padding: 4px 12px;
-  border: 1px solid rgba(163, 230, 53, 0.4);
+  border: 0;
   border-radius: 12px;
   background: rgba(63, 98, 18, 0.42);
   color: #d9f99d;
@@ -662,13 +692,17 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   flex: 0 0 auto;
   width: 40px;
   height: 40px;
-  border: 1px solid rgba(196, 181, 253, 0.26);
+  border: 0;
   border-radius: 12px;
   background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.16), rgba(15, 8, 40, 0.4));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-mis-cal-day__icon svg { display: block; width: 26px; height: 26px; }
-.tt-mis-cal-day--chest .tt-mis-cal-day__icon { border-color: rgba(251, 146, 60, 0.55); }
+.tt-mis-cal-day--chest .tt-mis-cal-day__icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 3px rgba(251, 146, 60, 0.35);
+}
 .tt-mis-cal-day.is-claimed .tt-mis-cal-day__icon { opacity: 0.8; }
 .tt-mis-cal-day.is-future .tt-mis-cal-day__icon {
   filter: saturate(0.5) brightness(0.82);
@@ -687,9 +721,9 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   align-items: center;
   gap: 3px;
   padding: 1px 6px 1px 3px;
-  border: 1px solid rgba(232, 121, 249, 0.45);
+  border: 0;
   border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.5);
+  background: rgba(112, 26, 117, 0.5);
   color: #fae8ff;
   font-size: 10px;
   font-weight: 800;
@@ -716,7 +750,7 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   gap: 4px;
   min-width: 0;
   padding: 6px 8px;
-  border: 1px solid rgba(163, 230, 53, 0.35);
+  border: 0;
   border-radius: 12px;
   background: rgba(63, 98, 18, 0.28);
   color: #ecfccb;
@@ -742,7 +776,7 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   align-items: center;
   gap: 4px;
   padding: 2px 7px 2px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.45);
   color: var(--tt-text-soft);
@@ -828,7 +862,7 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   .tt-mis-grid { gap: 8px; }
   .tt-mis-section { gap: 5px; padding: 7px 8px; }
   .tt-mis-sec-title { font-size: 12px; }
-  .tt-mis-sec-sub { font-size: 10px; }
+  .tt-mis-sec-sub { font-size: 11.5px; }
   .tt-mis-count { padding: 2px 7px; font-size: 10px; }
   .tt-mis-count .tt-icon { width: 12px; height: 12px; }
   .tt-mis-missions__body { gap: 5px; }
@@ -839,7 +873,7 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   .tt-mis-bonus__icon svg { width: 26px; height: 26px; }
   .tt-mis-bonus__main { gap: 3px; }
   .tt-mis-bonus__title { font-size: 11px; }
-  .tt-mis-bonus__hint { font-size: 10px; }
+  .tt-mis-bonus__hint { font-size: 11.5px; }
   .tt-mis-bonus__action .tt-btn { min-width: 112px; }
   .tt-mis-list { gap: 5px; }
   .tt-mis-mission { gap: 8px; padding: 6px 8px; }
@@ -847,7 +881,7 @@ button.tt-mis-cal-day:active { transform: translateY(2px); }
   .tt-mis-mission__icon svg { width: 22px; height: 22px; }
   .tt-mis-mission__main { gap: 3px; }
   .tt-mis-mission__title { font-size: 12px; }
-  .tt-mis-mission__desc { font-size: 10.5px; line-height: 1.25; }
+  .tt-mis-mission__desc { font-size: 11.5px; line-height: 1.25; }
   .tt-mis-mission__side { min-width: 124px; gap: 4px; }
   .tt-mis-mission__count { min-width: 46px; font-size: 10px; }
   .tt-mis-mission__action { min-height: 28px; }
@@ -1612,7 +1646,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el('span', {
           className: 'tt-mis-reroll__symbol',
           attrs: { 'aria-hidden': 'true' },
-          text: '↻',
+          html: REROLL_ICON_SVG,
         }),
         el('span', { text: rerollText }),
       );

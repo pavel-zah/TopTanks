@@ -33,7 +33,7 @@ const PROFILE_CSS = `
   max-width: 280px;
   min-width: 0;
   padding: 1px 8px 1px 1px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: 16px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)),
@@ -132,7 +132,7 @@ const PROFILE_CSS = `
 .tt-profile__level {
   flex: 0 0 auto;
   padding: 1px 6px;
-  border: 1px solid rgba(253, 224, 71, 0.4);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.62);
   color: #fef08a;

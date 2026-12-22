@@ -41,7 +41,7 @@ const TOAST_CSS = `
 .tt-toast {
   max-width: 100%;
   padding: 9px 16px;
-  border: 1px solid rgba(196, 181, 253, 0.45);
+  border: 0;
   border-radius: 999px;
   background: rgba(14, 7, 36, 0.94);
   color: var(--tt-text);
@@ -60,15 +60,15 @@ const TOAST_CSS = `
   transform: translateY(-6px);
 }
 .tt-toast--success {
-  border-color: rgba(134, 239, 172, 0.62);
+  background: rgba(6, 46, 32, 0.95);
   color: #ecfdf5;
 }
 .tt-toast--reward {
-  border-color: rgba(253, 224, 71, 0.68);
+  background: rgba(58, 32, 6, 0.95);
   color: #fef9c3;
 }
 .tt-toast--warning {
-  border-color: rgba(251, 146, 60, 0.72);
+  background: rgba(66, 28, 12, 0.95);
   color: #ffedd5;
 }
 @keyframes tt-toast-in {

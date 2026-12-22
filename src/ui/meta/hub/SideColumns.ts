@@ -51,7 +51,7 @@ const SIDE_COLUMNS_CSS = `
   min-height: 54px;
   margin: 0;
   padding: 7px 8px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: 16px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)),
@@ -70,14 +70,12 @@ const SIDE_COLUMNS_CSS = `
   transition:
     transform 0.08s ease,
     box-shadow 0.08s ease,
-    filter 0.12s ease,
-    border-color 0.12s ease;
+    filter 0.12s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 .tt-side-btn:hover {
   filter: brightness(1.1);
-  border-color: rgba(253, 224, 71, 0.5);
 }
 .tt-side-btn:active {
   transform: translateY(2px);
@@ -100,7 +98,7 @@ const SIDE_COLUMNS_CSS = `
   flex: 0 0 auto;
   width: 34px;
   height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 0;
   border-radius: 12px;
   background: radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.18), rgba(15, 8, 40, 0.5));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -165,7 +163,7 @@ const SIDE_COLUMNS_CSS = `
   flex: 0 0 auto;
   min-width: 34px;
   padding: 2px 7px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.68);
   color: #fef3c7;
@@ -176,7 +174,6 @@ const SIDE_COLUMNS_CSS = `
   white-space: nowrap;
 }
 .tt-side-btn__count--ready {
-  border-color: rgba(255, 255, 255, 0.45);
   background: linear-gradient(180deg, #fde047, #eab308);
   color: #3b2004;
   box-shadow:
@@ -191,7 +188,7 @@ const SIDE_COLUMNS_CSS = `
   align-self: flex-start;
   max-width: 100%;
   padding: 2px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.42);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: linear-gradient(180deg, #a3e635, #65a30d);
   color: #ffffff;
@@ -207,14 +204,12 @@ const SIDE_COLUMNS_CSS = `
 }
 /* Лига: рамка и свечение иконки цветом дивизиона (--league-color задаёт JS). */
 .tt-side-btn--league .tt-side-btn__icon {
-  border-color: var(--league-color, rgba(196, 181, 253, 0.4));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     0 0 10px -2px var(--league-color, rgba(196, 181, 253, 0.4));
 }
 /* Календарь: пульсирует, пока награда за сегодня не получена. */
 .tt-side-btn--calendar.is-attention {
-  border-color: rgba(251, 191, 36, 0.75);
   animation: tt-side-attention 1.8s ease-in-out infinite;
 }
 .tt-side-btn--calendar.is-attention .tt-side-btn__icon {
@@ -249,7 +244,11 @@ const SIDE_COLUMNS_CSS = `
   }
 }
 .tt-side-btn--shop.is-free {
-  border-color: rgba(163, 230, 53, 0.55);
+  box-shadow:
+    0 3px 0 rgba(20, 10, 50, 0.7),
+    0 5px 12px rgba(8, 3, 28, 0.35),
+    0 0 12px rgba(163, 230, 53, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 /* Мобильная раскладка хаба (одна колонка до 760px): карточки сеткой 2 в ряд. */
 @media (max-width: 760px) and (min-height: 461px) {

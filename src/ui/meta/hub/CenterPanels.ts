@@ -40,8 +40,7 @@ const BOOSTERS_ICON_SIZE = 14;
 const STREAK_ICON_SIZE = 15;
 const CLOSE_ICON_SIZE = 14;
 
-const STAR_FILLED = '★';
-const STAR_EMPTY = '☆';
+const STAR_ICON_SIZE = 16;
 const CHEST_LABEL_DEFAULT = 'СУНДУК';
 const CHEST_LABEL_READY = 'ОТКРЫТЬ';
 const EMPTY_INVENTORY_TOAST = 'Бустеры покупаются в магазине';
@@ -161,7 +160,7 @@ function resolveBossBadge(level: number): BossBadgeInfo {
 }
 
 /**
- * Слот НАД танком: название выбранного танка, звёзды эволюции (★ ★ ☆ ☆ ☆)
+ * Слот НАД танком: название выбранного танка, иконки звёзд эволюции
  * и плашка «Мощь: N».
  */
 export function mountTankInfo(slot: HTMLElement, ctx: ScreenContext): ScreenHandle {
@@ -181,6 +180,7 @@ export function mountTankInfo(slot: HTMLElement, ctx: ScreenContext): ScreenHand
       className: 'tt-hub-tank-info__star',
       attrs: { 'aria-hidden': 'true' },
     });
+    star.append(icon('star', STAR_ICON_SIZE));
     starEls.push(star);
     starsEl.append(star);
   }
@@ -211,7 +211,6 @@ export function mountTankInfo(slot: HTMLElement, ctx: ScreenContext): ScreenHand
 
     starEls.forEach((star, index) => {
       const filled = index < stars;
-      star.textContent = filled ? STAR_FILLED : STAR_EMPTY;
       star.classList.toggle('is-filled', filled);
       star.classList.toggle('is-empty', !filled);
     });
@@ -861,7 +860,7 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
 }
 
 /**
- * Слот НАД кнопкой «В БОЙ»: сундук за победы (2/4) и бейдж серии побед (🔥 x3).
+ * Слот НАД кнопкой «В БОЙ»: сундук за победы (2/4) и бейдж серии побед (x3).
  */
 export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): ScreenHandle {
   ensureCenterPanelsStyles();

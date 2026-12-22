@@ -302,7 +302,7 @@ const LOOT_CSS = `
   align-items: center;
   gap: 5px;
   padding: 3px 10px 3px 5px;
-  border: 1px solid rgba(253, 224, 71, 0.35);
+  border: 0;
   border-radius: 999px;
   background: rgba(14, 7, 36, 0.66);
   color: #fff7e6;
@@ -556,8 +556,8 @@ const LOOT_CSS = `
 
 .tt-loot-card__reward-kind {
   max-width: 100%;
-  color: var(--tt-text-muted);
-  font-size: 9px;
+  color: var(--tt-text-soft);
+  font-size: 11.5px;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0.06em;
@@ -567,7 +567,7 @@ const LOOT_CSS = `
 .tt-loot-card__reward-rarity {
   max-width: 100%;
   overflow: hidden;
-  font-size: 9px;
+  font-size: 10.5px;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0.05em;
@@ -802,7 +802,7 @@ const LOOT_CSS = `
 
   .tt-loot-card__reward-kind,
   .tt-loot-card__reward-rarity {
-    font-size: 8px;
+    font-size: 9.5px;
   }
 
   .tt-loot-card__reward-label {

@@ -17,7 +17,7 @@ const SETTINGS_CSS = `
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-md);
   background: rgba(20, 10, 50, 0.45);
 }
@@ -83,7 +83,7 @@ const SETTINGS_CSS = `
   gap: 8px;
   min-height: 34px;
   padding: 4px 8px;
-  border: 1px solid rgba(196, 181, 253, 0.18);
+  border: 0;
   border-radius: 12px;
   background: rgba(15, 8, 40, 0.45);
   color: var(--tt-text-soft);
@@ -99,10 +99,11 @@ const SETTINGS_CSS = `
   flex: 0 0 auto;
   width: 40px;
   height: 22px;
-  border: 1px solid rgba(196, 181, 253, 0.35);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(10, 4, 30, 0.8);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  box-shadow: inset 0 0 0 2px rgba(196, 181, 253, 0.35);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 .tt-settings__switch::after {
   content: "";
@@ -117,7 +118,7 @@ const SETTINGS_CSS = `
   transition: transform 0.15s ease, background 0.15s ease;
 }
 .tt-settings__toggle input:checked + .tt-settings__switch {
-  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4);
   background: linear-gradient(180deg, #a3e635, #65a30d);
 }
 .tt-settings__toggle input:checked + .tt-settings__switch::after {
@@ -133,7 +134,7 @@ const SETTINGS_CSS = `
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid rgba(248, 113, 113, 0.4);
+  border: 0;
   border-radius: var(--tt-radius-md);
   background: rgba(127, 29, 29, 0.22);
 }

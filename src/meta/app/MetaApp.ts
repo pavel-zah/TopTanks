@@ -49,7 +49,7 @@ type AppScreen = 'menu' | 'battle';
 type PlaceholderScreen = 'loading' | 'error';
 
 const SCREEN_LOADERS: Readonly<Record<ScreenId, () => Promise<ScreenModule>>> = {
-  hub: () => import('../../ui/meta/screens/Hub'),
+  hub: () => import('../../ui/meta/screens/CampaignMap'),
   campaign: () => import('../../ui/meta/screens/CampaignMap'),
   missions: () => import('../../ui/meta/screens/Missions'),
   skills: () => import('../../ui/meta/screens/Skills'),
@@ -201,7 +201,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     for (const mission of completed) {
       const template = getDailyMissionTemplate(mission.id);
       const title = template?.title ?? mission.id;
-      showToast(`✅ Миссия выполнена: ${title}!`);
+      showToast(`Миссия выполнена: ${title}!`);
     }
   }
 
@@ -537,7 +537,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     }
     const leagueAfter = getLeagueSummary(store.getState().progress);
     if (leagueAfter.leagueIndex > leagueBefore.leagueIndex) {
-      showToast(`🏆 Новая лига: ${leagueAfter.league.name}!`, { tone: 'reward' });
+      showToast(`Новая лига: ${leagueAfter.league.name}!`, { tone: 'reward' });
       return;
     }
     if (
@@ -545,7 +545,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       leagueAfter.rank < leagueBefore.rank
     ) {
       showToast(
-        `📈 Вы поднялись на ${leagueAfter.rank}-е место в лиге «${leagueAfter.league.name}»!`,
+        `Вы поднялись на ${leagueAfter.rank}-е место в лиге «${leagueAfter.league.name}»!`,
         { tone: 'reward' },
       );
     }

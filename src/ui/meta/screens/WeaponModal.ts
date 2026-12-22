@@ -1,8 +1,17 @@
 // Модалка «Оружие и Мастерство» (S8): слева шкала мастерства 0/30 и 6 бонусов
-// из MASTERY_BONUSES, справа — 6 пушек танка с ромбиками уровня, ценой в шестерёнках,
-// кнопками «УЛУЧШИТЬ» / «ВЫБРАТЬ». Подписана на store и чистит ресурсы при закрытии.
+// из MASTERY_BONUSES, справа — 6 пушек танка с уникальными иконками, ромбиками уровня,
+// ценой в шестерёнках и 3D-кнопками «УЛУЧШИТЬ» / «ВЫБРАТЬ».
+// Подписана на store и чистит ресурсы при закрытии.
 
-import { clear, createButton3D, createModal, el, formatNumber, icon } from '../index';
+import {
+  ICON_NAMES,
+  clear,
+  createButton3D,
+  createModal,
+  el,
+  formatNumber,
+  icon,
+} from '../index';
 import type { Button3DHandle, Button3DScheme, IconName } from '../index';
 import type { ScreenContext, ScreenHandle } from '../../../meta/app/contracts';
 import {
@@ -29,35 +38,46 @@ import type { GameProgress } from '../../../meta/types.ts';
 
 const STYLE_ID = 'tt-s8-weapon-modal';
 const HINT_DURATION_MS = 2200;
-const BONUS_STATE_ICON_SIZE = 14;
-const WEAPON_ICON_SIZE = 26;
-const COST_ICON_SIZE = 14;
+const BONUS_STATE_ICON_SIZE = 18;
+const WEAPON_ICON_SIZE = 30;
+const COST_ICON_SIZE = 16;
 
 const WEAPON_MODAL_CSS = `
 .tt-modal.tt-weapon-modal {
-  width: min(920px, 100%);
-  padding: 12px 14px 12px;
+  width: min(1040px, 100%);
+  padding: 14px 16px 16px;
 }
-.tt-weapon { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.tt-weapon__grid {
-  display: grid;
-  grid-template-columns: minmax(200px, 0.82fr) minmax(0, 1.35fr);
-  gap: 12px;
-  align-items: start;
-  min-width: 0;
-}
-
-/* Левая колонка: мастерство и бонусы */
-.tt-weapon__mastery {
+.tt-weapon {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--tt-panel-border);
-  border-radius: var(--tt-radius-md);
-  background: rgba(20, 10, 50, 0.5);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.tt-weapon__grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 34%) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+  padding: 2px;
+}
+
+/* Левая колонка: крупная карточка мастерства без тонкой рамки */
+.tt-weapon__mastery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 38%),
+    linear-gradient(165deg, #7c3aed 0%, #5b21b6 58%, #4c1d95 100%);
+  box-shadow:
+    0 5px 0 #361270,
+    0 12px 24px rgba(8, 3, 28, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 .tt-weapon__mastery-head {
   display: flex;
@@ -66,63 +86,88 @@ const WEAPON_MODAL_CSS = `
   gap: 8px;
   min-width: 0;
 }
+.tt-weapon__mastery-title {
+  min-width: 0;
+  color: #ffffff;
+  font-size: clamp(16px, 1.8vw, 21px);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
 .tt-weapon__mastery-count {
-  color: #fde68a;
-  font-size: 15px;
-  font-weight: 800;
+  flex: 0 0 auto;
+  color: #fde047;
+  font-size: clamp(20px, 2.2vw, 27px);
+  font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.5);
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.35),
+    0 0 12px rgba(253, 224, 71, 0.45);
 }
-.tt-weapon__mastery .tt-progress { height: 10px; }
-.tt-weapon__mastery-note {
-  margin: 0;
-  color: var(--tt-text-muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.3;
+.tt-weapon__mastery .tt-progress {
+  height: 14px;
+  flex: 0 0 auto;
 }
-.tt-weapon__bonuses { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.tt-weapon__bonuses {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
 .tt-weapon__bonus {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid rgba(196, 181, 253, 0.2);
-  border-radius: 10px;
-  background: rgba(15, 8, 40, 0.45);
-  color: var(--tt-text-muted);
-  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(15, 8, 40, 0.42);
+  color: #ede9fe;
+  transition: background 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
 }
 .tt-weapon__bonus.is-active {
-  border-color: rgba(163, 230, 53, 0.6);
-  background: linear-gradient(180deg, rgba(101, 163, 13, 0.32), rgba(54, 83, 20, 0.28));
-  color: #ecfccb;
+  background: linear-gradient(180deg, rgba(163, 230, 53, 0.42), rgba(77, 124, 15, 0.52));
+  color: #ffffff;
+  box-shadow:
+    0 3px 0 rgba(30, 54, 8, 0.6),
+    inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 .tt-weapon__bonus.is-next {
-  border-color: #fde047;
-  border-style: dashed;
-  color: #fef9c3;
-  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.18);
+  background: linear-gradient(180deg, rgba(253, 224, 71, 0.34), rgba(245, 158, 11, 0.28));
+  color: #fffbe6;
+  box-shadow:
+    inset 0 0 0 3px #fde047,
+    0 3px 0 rgba(120, 70, 6, 0.55);
 }
 .tt-weapon__bonus-threshold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   flex: 0 0 auto;
-  min-width: 46px;
-  padding: 2px 5px;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(10, 4, 30, 0.55);
+  min-width: 40px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(10, 4, 30, 0.62);
   color: #fde68a;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1.25;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.15;
   text-align: center;
   white-space: nowrap;
 }
+.tt-weapon__bonus-threshold .tt-icon {
+  width: 13px;
+  height: 13px;
+}
 .tt-weapon__bonus.is-active .tt-weapon__bonus-threshold {
-  background: rgba(101, 163, 13, 0.55);
-  color: #ffffff;
+  background: #365314;
+  color: #ecfccb;
 }
 .tt-weapon__bonus.is-next .tt-weapon__bonus-threshold {
   background: #fde047;
@@ -131,28 +176,44 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__bonus-text {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.25;
+  font-size: clamp(13px, 1.4vw, 15px);
+  font-weight: 800;
+  line-height: 1.2;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
 }
 .tt-weapon__bonus-state {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
-.tt-weapon__bonus-state svg { display: block; width: 100%; height: 100%; }
-.tt-weapon__bonus.is-active .tt-weapon__bonus-state { color: #a3e635; }
-.tt-weapon__bonus.is-next .tt-weapon__bonus-state { color: #fde047; }
-.tt-weapon__bonus.is-locked .tt-weapon__bonus-state { color: rgba(196, 181, 253, 0.45); }
+.tt-weapon__bonus-state svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tt-weapon__bonus.is-active .tt-weapon__bonus-state {
+  color: #ecfccb;
+}
+.tt-weapon__bonus.is-next .tt-weapon__bonus-state {
+  color: #fffbe6;
+}
+.tt-weapon__bonus.is-locked .tt-weapon__bonus-state {
+  color: #c4b5fd;
+}
 
-/* Правая колонка: список пушек */
-.tt-weapon__list-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* Правая колонка: крупные яркие карточки оружия */
+.tt-weapon__list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
 .tt-weapon__list-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -160,74 +221,97 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__list-title {
   margin: 0;
   min-width: 0;
-  overflow: hidden;
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: clamp(16px, 1.9vw, 22px);
+  font-weight: 900;
   letter-spacing: 0.03em;
-  line-height: 1.2;
-  text-overflow: ellipsis;
+  line-height: 1.15;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.5);
-  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
-.tt-weapon__list-note {
-  flex: 0 0 auto;
-  color: var(--tt-text-muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
+.tt-weapon__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
-.tt-weapon__list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tt-weapon__row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  padding: 7px 8px;
-  border: 1px solid rgba(196, 181, 253, 0.22);
-  border-radius: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 16px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)),
-    rgba(30, 15, 68, 0.6);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
-}
-.tt-weapon__row.is-focused { border-color: rgba(56, 189, 248, 0.7); }
-.tt-weapon__row.is-selectable { cursor: pointer; }
-.tt-weapon__row.is-selectable:hover { border-color: rgba(253, 224, 71, 0.55); }
-.tt-weapon__row.is-selected {
-  border-color: #fde047;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(165deg, #6d28d9 0%, #4c1d95 100%);
   box-shadow:
-    0 0 0 2px rgba(253, 224, 71, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 4px 0 #2e1065,
+    0 8px 14px rgba(8, 3, 28, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.24);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
 }
-.tt-weapon__row.is-locked { background: rgba(18, 9, 42, 0.62); }
-.tt-weapon__row.is-locked .tt-weapon__icon { filter: saturate(0.4) brightness(0.8); }
+.tt-weapon__row.is-selectable {
+  cursor: pointer;
+}
+.tt-weapon__row.is-selectable:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+}
+.tt-weapon__row.is-focused {
+  box-shadow:
+    0 0 0 3px #38bdf8,
+    0 0 16px rgba(56, 189, 248, 0.45),
+    0 4px 0 #2e1065,
+    inset 0 2px 0 rgba(255, 255, 255, 0.24);
+}
+.tt-weapon__row.is-selected {
+  box-shadow:
+    0 0 0 3px #fde047,
+    0 0 16px rgba(253, 224, 71, 0.55),
+    0 4px 0 #2e1065,
+    inset 0 2px 0 rgba(255, 255, 255, 0.3);
+}
+.tt-weapon__row.is-locked {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(165deg, #3b2468 0%, #24123f 100%);
+  box-shadow:
+    0 4px 0 #150a2c,
+    0 6px 10px rgba(8, 3, 28, 0.32),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14);
+}
+.tt-weapon__row.is-locked .tt-weapon__icon {
+  filter: grayscale(0.65) brightness(0.72) saturate(0.5);
+}
 .tt-weapon__icon {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
-  border: 1px solid rgba(253, 224, 71, 0.35);
-  border-radius: 12px;
-  background: linear-gradient(180deg, #5b34aa, #2a155e);
+  width: clamp(44px, 5vw, 58px);
+  height: clamp(44px, 5vw, 58px);
+  border: 0;
+  border-radius: 15px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, #38bdf8 0%, #1d4ed8 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 3px 0 rgba(20, 8, 50, 0.65);
+    0 3px 0 #1e3a8a,
+    inset 0 2px 0 rgba(255, 255, 255, 0.4);
 }
-.tt-weapon__icon .tt-icon {
-  width: ${WEAPON_ICON_SIZE}px;
-  height: ${WEAPON_ICON_SIZE}px;
+.tt-weapon__icon svg {
+  display: block;
+  width: 68%;
+  height: 68%;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
 }
 .tt-weapon__info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -235,175 +319,323 @@ const WEAPON_MODAL_CSS = `
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 5px;
+  gap: 4px 6px;
   min-width: 0;
 }
 .tt-weapon__name {
+  min-width: 0;
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.15;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.5);
-}
-.tt-weapon__desc {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--tt-text-muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.25;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-size: clamp(14px, 1.6vw, 19px);
+  font-weight: 900;
+  line-height: 1.12;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  overflow-wrap: anywhere;
 }
 .tt-weapon__pips-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tt-weapon__pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tt-weapon__pip {
+  width: clamp(8px, 1vw, 11px);
+  height: clamp(8px, 1vw, 11px);
+  border: 0;
+  border-radius: 2px;
+  background: rgba(10, 4, 30, 0.7);
+  box-shadow: inset 0 0 0 2px rgba(196, 181, 253, 0.32);
+  transform: rotate(45deg);
+}
+.tt-weapon__pip.is-filled {
+  background: linear-gradient(135deg, #e9d5ff, #a855f7 55%, #6d28d9);
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.7);
+}
+.tt-weapon__level-text {
+  color: #fef3c7;
+  font-size: clamp(12px, 1.25vw, 15px);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+.tt-weapon__state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #3b2004;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 #b45309;
+}
+.tt-weapon__state-chip.is-lock {
+  background: rgba(10, 4, 30, 0.68);
+  color: #ffffff;
+  box-shadow: 0 2px 0 rgba(4, 2, 14, 0.5);
+}
+.tt-weapon__state-chip .tt-icon {
+  width: 13px;
+  height: 13px;
+  color: currentColor;
+}
+
+.tt-weapon__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  width: clamp(140px, 16vw, 180px);
+  min-width: 0;
+}
+.tt-weapon__buy-row {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
 }
-.tt-weapon__pips { display: inline-flex; align-items: center; gap: 3px; }
-.tt-weapon__pip {
-  width: 8px;
-  height: 8px;
-  border: 1px solid rgba(196, 181, 253, 0.55);
-  border-radius: 1.5px;
-  background: rgba(10, 4, 30, 0.6);
-  transform: rotate(45deg);
-}
-.tt-weapon__pip.is-filled {
-  border-color: #fef08a;
-  background: linear-gradient(135deg, #fef08a, #f59e0b);
-  box-shadow: 0 0 6px rgba(253, 224, 71, 0.6);
-}
-.tt-weapon__level-text {
-  color: var(--tt-text-muted);
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.tt-weapon__state-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border: 1px solid rgba(253, 224, 71, 0.5);
-  border-radius: var(--tt-radius-pill);
-  background: rgba(253, 224, 71, 0.14);
-  color: #fde68a;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-.tt-weapon__state-chip.is-lock {
-  border-color: rgba(196, 181, 253, 0.35);
-  background: rgba(15, 8, 40, 0.55);
-  color: var(--tt-text-muted);
-}
-.tt-weapon__state-chip .tt-icon { width: 11px; height: 11px; }
-
-.tt-weapon__actions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 0 0 auto;
-  width: clamp(118px, 16vw, 150px);
-  min-width: 0;
-}
-.tt-weapon__buy-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .tt-weapon__cost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
   flex: 0 0 auto;
-  min-width: 26px;
   color: #fef3c7;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.1;
+  font-size: clamp(12px, 1.3vw, 15px);
+  font-weight: 900;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
-.tt-weapon__cost .tt-icon { width: ${COST_ICON_SIZE}px; height: ${COST_ICON_SIZE}px; }
-.tt-weapon__cost.is-short { color: #fca5a5; }
-.tt-weapon__cost.is-max { color: #a3e635; font-size: 10px; }
-.tt-weapon__cost.is-locked { color: var(--tt-text-muted); font-size: 10px; }
+.tt-weapon__cost .tt-icon {
+  width: ${COST_ICON_SIZE}px;
+  height: ${COST_ICON_SIZE}px;
+}
+.tt-weapon__cost.is-short {
+  color: #fca5a5;
+}
+.tt-weapon__cost.is-max {
+  color: #a3e635;
+}
+.tt-weapon__cost.is-locked {
+  color: #fde68a;
+}
 .tt-weapon__actions .tt-btn {
   width: 100%;
-  min-height: 28px;
-  padding: 3px 6px;
-  gap: 4px;
-  border-radius: 9px;
-  font-size: 10px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  gap: 6px;
+  border-radius: 11px;
+  font-size: clamp(12px, 1.25vw, 16px);
   letter-spacing: 0.02em;
   box-shadow:
     0 3px 0 var(--tt-btn-edge),
-    0 5px 9px rgba(8, 3, 28, 0.4),
+    0 6px 10px rgba(8, 3, 28, 0.4),
     inset 0 2px 0 rgba(255, 255, 255, 0.36);
 }
 .tt-weapon__actions .tt-btn:active:not(:disabled):not(.is-disabled) {
   transform: translateY(2px);
   box-shadow:
     0 1px 0 var(--tt-btn-edge),
-    0 2px 4px rgba(8, 3, 28, 0.35),
+    0 3px 5px rgba(8, 3, 28, 0.35),
     inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
-.tt-weapon__actions .tt-btn__icon svg { width: 12px; height: 12px; }
-.tt-weapon__buy-row .tt-btn { flex: 1 1 auto; min-width: 0; }
+.tt-weapon__actions .tt-btn__icon svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+.tt-weapon__buy-row .tt-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .tt-weapon__actions .tt-btn.is-current:disabled {
   opacity: 1;
   filter: none;
   transform: none;
   box-shadow:
     0 3px 0 var(--tt-btn-edge),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    0 6px 10px rgba(8, 3, 28, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 
 .tt-weapon__hint {
-  min-height: 16px;
-  color: #fde68a;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.3;
+  min-height: 20px;
+  color: #fde047;
+  font-size: clamp(13px, 1.5vw, 16px);
+  font-weight: 900;
+  line-height: 1.25;
   text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.tt-weapon__hint.is-visible { opacity: 1; }
+.tt-weapon__hint.is-visible {
+  opacity: 1;
+}
 
 @media (max-height: 460px) {
-  .tt-modal.tt-weapon-modal { padding: 8px 10px 8px; }
-  .tt-weapon__grid { gap: 8px; }
-  .tt-weapon__mastery { padding: 7px 8px; gap: 5px; }
-  .tt-weapon__mastery-count { font-size: 13px; }
-  .tt-weapon__mastery .tt-progress { height: 8px; }
-  .tt-weapon__mastery-note { font-size: 9px; line-height: 1.25; }
-  .tt-weapon__bonuses { gap: 4px; }
-  .tt-weapon__bonus { padding: 3px 6px; gap: 5px; }
-  .tt-weapon__bonus-threshold { min-width: 40px; padding: 1px 4px; font-size: 8px; }
-  .tt-weapon__bonus-text { font-size: 10px; }
-  .tt-weapon__list { gap: 4px; }
-  .tt-weapon__list-title { font-size: 11px; }
-  .tt-weapon__list-note { display: none; }
-  .tt-weapon__row { padding: 5px 6px; gap: 6px; border-radius: 10px; }
-  .tt-weapon__icon { width: 34px; height: 34px; border-radius: 10px; }
-  .tt-weapon__icon .tt-icon { width: 23px; height: 23px; }
-  .tt-weapon__name { font-size: 12px; }
-  .tt-weapon__desc { font-size: 9.5px; }
-  .tt-weapon__pip { width: 7px; height: 7px; }
-  .tt-weapon__level-text { font-size: 9px; }
-  .tt-weapon__state-chip { font-size: 8px; padding: 0 5px; }
-  .tt-weapon__actions { width: clamp(108px, 17vw, 132px); gap: 3px; }
+  .tt-modal.tt-weapon-modal {
+    padding: 8px 10px 10px;
+  }
+  .tt-weapon {
+    gap: 4px;
+  }
+  .tt-weapon__grid {
+    gap: 8px;
+    padding: 1px;
+  }
+  .tt-weapon__mastery {
+    padding: 8px;
+    gap: 5px;
+    border-radius: 16px;
+    box-shadow:
+      0 3px 0 #361270,
+      0 6px 12px rgba(8, 3, 28, 0.38),
+      inset 0 2px 0 rgba(255, 255, 255, 0.24);
+  }
+  .tt-weapon__mastery-title {
+    font-size: 13px;
+  }
+  .tt-weapon__mastery-count {
+    font-size: 16px;
+  }
+  .tt-weapon__mastery .tt-progress {
+    height: 10px;
+  }
+  .tt-weapon__bonuses {
+    gap: 4px;
+  }
+  .tt-weapon__bonus {
+    padding: 3px 5px;
+    gap: 5px;
+    border-radius: 9px;
+  }
+  .tt-weapon__bonus.is-active {
+    box-shadow:
+      0 2px 0 rgba(30, 54, 8, 0.6),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
+  .tt-weapon__bonus.is-next {
+    box-shadow:
+      inset 0 0 0 2px #fde047,
+      0 2px 0 rgba(120, 70, 6, 0.55);
+  }
+  .tt-weapon__bonus-threshold {
+    min-width: 30px;
+    padding: 1px 4px;
+    gap: 1px;
+    font-size: 11px;
+  }
+  .tt-weapon__bonus-threshold .tt-icon {
+    width: 10px;
+    height: 10px;
+  }
+  .tt-weapon__bonus-text {
+    font-size: 11px;
+    line-height: 1.15;
+  }
+  .tt-weapon__bonus-state {
+    width: 15px;
+    height: 15px;
+  }
+  .tt-weapon__list-wrap {
+    gap: 5px;
+  }
+  .tt-weapon__list-title {
+    font-size: 13px;
+  }
+  .tt-weapon__list {
+    gap: 5px;
+  }
+  .tt-weapon__row {
+    padding: 4px 6px;
+    gap: 6px;
+    border-radius: 12px;
+    box-shadow:
+      0 3px 0 #2e1065,
+      0 5px 8px rgba(8, 3, 28, 0.32),
+      inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  }
+  .tt-weapon__row.is-focused {
+    box-shadow:
+      0 0 0 2px #38bdf8,
+      0 3px 0 #2e1065,
+      inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  }
+  .tt-weapon__row.is-selected {
+    box-shadow:
+      0 0 0 2px #fde047,
+      0 3px 0 #2e1065,
+      inset 0 2px 0 rgba(255, 255, 255, 0.26);
+  }
+  .tt-weapon__row.is-locked {
+    box-shadow:
+      0 3px 0 #150a2c,
+      0 4px 6px rgba(8, 3, 28, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .tt-weapon__icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    box-shadow:
+      0 2px 0 #1e3a8a,
+      inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  }
+  .tt-weapon__info {
+    gap: 3px;
+  }
+  .tt-weapon__name {
+    font-size: 13px;
+  }
+  .tt-weapon__pips-row {
+    gap: 5px;
+  }
+  .tt-weapon__pips {
+    gap: 3px;
+  }
+  .tt-weapon__pip {
+    width: 7px;
+    height: 7px;
+  }
+  .tt-weapon__level-text {
+    font-size: 11px;
+  }
+  .tt-weapon__state-chip {
+    padding: 1px 6px;
+    font-size: 10px;
+  }
+  .tt-weapon__state-chip .tt-icon {
+    width: 12px;
+    height: 12px;
+  }
+  .tt-weapon__actions {
+    width: clamp(132px, 23vw, 148px);
+    gap: 4px;
+  }
   .tt-weapon__actions .tt-btn {
-    min-height: 24px;
-    padding: 2px 5px;
+    min-height: 26px;
+    padding: 3px 6px;
     gap: 3px;
     border-radius: 8px;
-    font-size: 9.5px;
+    font-size: 11.5px;
     box-shadow:
       0 2px 0 var(--tt-btn-edge),
       inset 0 1px 0 rgba(255, 255, 255, 0.3);
@@ -419,20 +651,36 @@ const WEAPON_MODAL_CSS = `
       0 2px 0 var(--tt-btn-edge),
       inset 0 1px 0 rgba(255, 255, 255, 0.3);
   }
-  .tt-weapon__cost { font-size: 10.5px; }
-  .tt-weapon__cost .tt-icon { width: 13px; height: 13px; }
-  .tt-weapon__hint { min-height: 14px; font-size: 10px; }
+  .tt-weapon__cost {
+    font-size: 12px;
+  }
+  .tt-weapon__cost .tt-icon {
+    width: 13px;
+    height: 13px;
+  }
+  .tt-weapon__hint {
+    min-height: 15px;
+    font-size: 11px;
+  }
 }
 
 @media (max-width: 560px) {
-  .tt-weapon__grid { grid-template-columns: minmax(0, 1fr); }
+  .tt-weapon__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tt-weapon__bonus,
   .tt-weapon__row,
   .tt-weapon__actions .tt-btn,
-  .tt-weapon__hint { transition: none; }
+  .tt-weapon__hint {
+    transition: none;
+  }
+  .tt-weapon__row.is-selectable:hover {
+    transform: none;
+    filter: none;
+  }
 }
 `;
 
@@ -452,6 +700,17 @@ function clamp(value: number, min: number, max: number): number {
 
 function toFiniteInt(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : fallback;
+}
+
+// Уникальная иконка оружия по ключу из конфига; fallback — базовая иконка 'weapon'.
+function resolveWeaponIcon(iconKey: string | undefined): IconName {
+  if (!iconKey) {
+    return 'weapon';
+  }
+  const candidate = `weapon-${iconKey}`;
+  return (ICON_NAMES as readonly string[]).includes(candidate)
+    ? (candidate as IconName)
+    : 'weapon';
 }
 
 export interface WeaponModalOptions {
@@ -533,8 +792,7 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       return;
     }
     if (!isHangarWeaponUnlocked(tankId, weaponId, progress)) {
-      const starLabel = resolveUnlockStarLabel(weaponId);
-      showHint(`«${name}» откроется на ${starLabel}.`);
+      showHint(`«${name}» откроется ${describeUnlockStars(weaponId)}.`);
       return;
     }
     const cost = getWeaponUpgradeCost(tankId, weaponId, progress);
@@ -569,21 +827,26 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       return;
     }
     if (!isHangarWeaponUnlocked(tankId, weaponId, progress)) {
-      const starLabel = resolveUnlockStarLabel(weaponId);
-      showHint(`«${name}» откроется на ${starLabel}.`);
+      showHint(`«${name}» откроется ${describeUnlockStars(weaponId)}.`);
       return;
     }
     store.selectWeapon(tankId, weaponId);
     showHint(`«${name}» выбрано для боя.`);
   }
 
-  function resolveUnlockStarLabel(weaponId: string): string {
+  // Сколько звёзд нужно для открытия слота (null — базовый слот или нет данных).
+  function resolveUnlockStars(weaponId: string): number | null {
     const slotIndex = config.weaponIds.indexOf(weaponId);
     if (slotIndex < INITIAL_UNLOCKED_WEAPON_SLOTS) {
-      return '★';
+      return null;
     }
     const unlockStar = config.weaponUnlockStars[slotIndex - INITIAL_UNLOCKED_WEAPON_SLOTS];
-    return unlockStar !== undefined ? `${unlockStar}★` : '★';
+    return unlockStar !== undefined ? unlockStar : null;
+  }
+
+  function describeUnlockStars(weaponId: string): string {
+    const unlockStar = resolveUnlockStars(weaponId);
+    return unlockStar !== null ? `при ${unlockStar} звёздах` : 'после повышения звёзд';
   }
 
   function renderMastery(progress: GameProgress): HTMLElement {
@@ -607,17 +870,24 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
         : isNext
           ? `Следующая цель: ${bonus.threshold} апгрейдов — ${bonus.label}`
           : `Откроется на ${bonus.threshold} апгрейдах: ${bonus.label}`;
+      const thresholdEl = el(
+        'span',
+        { className: 'tt-weapon__bonus-threshold' },
+        icon('arrow-up', 13),
+        el('span', { text: String(bonus.threshold) }),
+      );
       bonusesList.append(
         el(
           'div',
           {
             className: `tt-weapon__bonus ${stateClass}`,
-            attrs: { title: tooltip, 'data-threshold': String(bonus.threshold) },
+            attrs: {
+              title: tooltip,
+              'aria-label': `Бонус мастерства ${bonus.threshold} апгрейдов: ${bonus.label}. ${tooltip}`,
+              'data-threshold': String(bonus.threshold),
+            },
           },
-          el('span', {
-            className: 'tt-weapon__bonus-threshold',
-            text: `${bonus.threshold} апгрейдов`,
-          }),
+          thresholdEl,
           el('span', { className: 'tt-weapon__bonus-text', text: bonus.label }),
           stateEl,
         ),
@@ -630,7 +900,7 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       el(
         'div',
         { className: 'tt-weapon__mastery-head' },
-        el('span', { className: 'tt-label', text: 'Мастерство' }),
+        el('span', { className: 'tt-weapon__mastery-title', text: 'Мастерство' }),
         el('span', {
           className: 'tt-weapon__mastery-count',
           text: `${count}/${MAX_MASTERY_UPGRADES}`,
@@ -653,10 +923,6 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
           style: { width: `${percent.toFixed(1)}%` },
         }),
       ),
-      el('p', {
-        className: 'tt-weapon__mastery-note',
-        text: 'Каждое улучшение любой пушки усиливает весь танк. Бонусы действуют в бою.',
-      }),
       bonusesList,
     );
   }
@@ -678,21 +944,23 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       const description = meta?.description ?? '';
       const level = getWeaponLevel(tankId, weaponId, progress);
       const unlocked = isHangarWeaponUnlocked(tankId, weaponId, progress);
-      const selected = tankUnlocked && progress.selectedWeaponId === weaponId && tankId === progress.selectedTankId;
+      const selected =
+        tankUnlocked && progress.selectedWeaponId === weaponId && tankId === progress.selectedTankId;
       const unlockStar =
         index >= INITIAL_UNLOCKED_WEAPON_SLOTS
           ? config.weaponUnlockStars[index - INITIAL_UNLOCKED_WEAPON_SLOTS]
           : undefined;
-      const starLabel = unlockStar !== undefined ? `${unlockStar}★` : '★';
+      const unlockPhrase =
+        unlockStar !== undefined ? `при ${unlockStar} звёздах` : 'после повышения звёзд';
       const cost = unlocked ? getWeaponUpgradeCost(tankId, weaponId, progress) : null;
       const canUpgrade =
         unlocked && tankUnlocked && cost !== null && canUpgradeWeapon(progress, tankId, weaponId);
 
-      // Иконка в яркой рамке
+      // Уникальная иконка оружия в яркой 3D-плашке
       const iconWrap = el('div', { className: 'tt-weapon__icon' });
-      iconWrap.append(icon('weapon', WEAPON_ICON_SIZE));
+      iconWrap.append(icon(resolveWeaponIcon(meta?.icon), WEAPON_ICON_SIZE));
 
-      // Название, чип состояния, описание, ромбики уровня
+      // Название, чип состояния, ромбики уровня
       const nameRow = el(
         'div',
         { className: 'tt-weapon__name-row' },
@@ -700,11 +968,15 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       );
       if (!unlocked) {
         const chip = el('span', { className: 'tt-weapon__state-chip is-lock' });
-        chip.append(icon('lock', 11), el('span', { text: starLabel }));
+        chip.append(icon('lock', 13));
+        if (unlockStar !== undefined) {
+          chip.append(el('span', { text: String(unlockStar) }));
+        }
+        chip.append(icon('star', 13));
         nameRow.append(chip);
       } else if (selected) {
         const chip = el('span', { className: 'tt-weapon__state-chip' });
-        chip.append(icon('check', 11), el('span', { text: 'В бою' }));
+        chip.append(icon('check', 13), el('span', { text: 'В бою' }));
         nameRow.append(chip);
       }
 
@@ -725,18 +997,13 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
         'div',
         { className: 'tt-weapon__info' },
         nameRow,
-        el('p', {
-          className: 'tt-weapon__desc',
-          text: description,
-          attrs: description ? { title: description } : undefined,
-        }),
         el(
           'div',
           { className: 'tt-weapon__pips-row' },
           pips,
           el('span', {
             className: 'tt-weapon__level-text',
-            text: `ур. ${level}/${META_WEAPON_MAX_LEVEL}`,
+            text: `УР. ${level}/${META_WEAPON_MAX_LEVEL}`,
           }),
         ),
       );
@@ -745,14 +1012,14 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       let costEl: HTMLElement;
       let upgradeTitle: string;
       if (!unlocked) {
-        const lockTitle = `Откроется на ${starLabel} (сейчас ${stars}★)`;
+        const lockTitle = `Откроется ${unlockPhrase} (сейчас звёзд: ${stars})`;
         costEl = el(
           'span',
           { className: 'tt-weapon__cost is-locked', attrs: { title: lockTitle } },
-          icon('lock', COST_ICON_SIZE),
-          el('span', { text: starLabel }),
+          icon('star', COST_ICON_SIZE),
+          el('span', { text: unlockStar !== undefined ? String(unlockStar) : '—' }),
         );
-        upgradeTitle = `Оружие откроется на ${starLabel}`;
+        upgradeTitle = `Оружие откроется ${unlockPhrase}`;
       } else if (cost === null) {
         costEl = el(
           'span',
@@ -780,9 +1047,10 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       }
 
       const upgradeButton = createButton3D({
-        label: 'Улучшить',
+        label: 'УЛУЧШИТЬ',
         scheme: 'green',
         size: 'sm',
+        icon: 'arrow-up',
         disabled: !canUpgrade,
         onClick: () => handleUpgrade(weaponId),
       });
@@ -791,19 +1059,19 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       dynamicButtons.push(upgradeButton);
 
       // Кнопка «ВЫБРАТЬ»
-      let selectLabel = 'Выбрать';
+      let selectLabel = 'ВЫБРАТЬ';
       let selectDisabled = false;
       let selectScheme: Button3DScheme = 'blue';
       let selectIcon: IconName = 'check';
       let selectTitle = `Выбрать «${name}» для боя`;
       if (!unlocked) {
-        selectLabel = 'Закрыто';
+        selectLabel = 'ЗАКРЫТО';
         selectDisabled = true;
         selectScheme = 'neutral';
         selectIcon = 'lock';
-        selectTitle = `Оружие откроется на ${starLabel}`;
+        selectTitle = `Оружие откроется ${unlockPhrase}`;
       } else if (selected) {
-        selectLabel = 'Выбран';
+        selectLabel = 'ВЫБРАН';
         selectDisabled = true;
         selectScheme = 'gold';
         selectIcon = 'check';
@@ -853,7 +1121,10 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
           className: rowClasses.join(' '),
           attrs: {
             'data-weapon': weaponId,
-            title: unlocked && !selected ? `Нажмите, чтобы выбрать «${name}» для боя` : undefined,
+            title:
+              unlocked && !selected
+                ? `Нажмите, чтобы выбрать «${name}» для боя${description ? ` — ${description}` : ''}`
+                : description || undefined,
           },
           onClick: (event: MouseEvent) => {
             if (!unlocked) {
@@ -882,10 +1153,6 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
         el('h3', {
           className: 'tt-weapon__list-title',
           text: `Оружие · ${config.name}`,
-        }),
-        el('span', {
-          className: 'tt-weapon__list-note',
-          text: 'Клик по строке — выбрать для боя',
         }),
       ),
       list,

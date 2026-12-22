@@ -110,7 +110,7 @@ const SHOP_CSS = `
   flex: 0 0 auto;
   max-width: 100%;
   padding: 4px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-md);
   background: rgba(15, 8, 40, 0.55);
   box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.32);
@@ -256,9 +256,9 @@ const SHOP_CSS = `
 }
 .tt-shop-chest__desc {
   margin: 0;
-  color: var(--tt-text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--tt-text-soft);
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1.3;
 }
 .tt-shop-chest__loot {
@@ -274,7 +274,7 @@ const SHOP_CSS = `
   min-width: 0;
   padding: 3px 6px;
   overflow: hidden;
-  border: 1px solid rgba(196, 181, 253, 0.16);
+  border: 0;
   border-radius: 8px;
   background: rgba(12, 6, 32, 0.45);
   color: var(--tt-text-soft);
@@ -324,7 +324,7 @@ const SHOP_CSS = `
   flex: 0 0 auto;
   min-height: 28px;
   padding: 2px 8px 2px 5px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.6);
   color: #fef3c7;
@@ -335,9 +335,8 @@ const SHOP_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .tt-shop-price svg { display: block; width: 17px; height: 17px; }
-.tt-shop-price.is-short { border-color: rgba(248, 113, 113, 0.55); color: #fca5a5; }
+.tt-shop-price.is-short { background: rgba(127, 29, 29, 0.55); color: #fca5a5; }
 .tt-shop-chest.is-ready {
-  border-color: #fde047;
   animation: tt-shop-ready-pulse 1.4s ease-in-out infinite;
 }
 .tt-shop-chest.is-unaffordable .tt-shop-chest__icon { opacity: 0.78; }
@@ -415,8 +414,9 @@ const SHOP_CSS = `
 .tt-shop-empty {
   grid-column: 1 / -1;
   padding: 24px 12px;
-  border: 1px dashed var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-md);
+  background: rgba(15, 8, 40, 0.35);
   color: var(--tt-text-muted);
   font-size: 13px;
   font-weight: 700;
@@ -428,7 +428,7 @@ const SHOP_CSS = `
   gap: 6px;
   min-width: 0;
 }
-.tt-shop-card.is-purchased { opacity: 0.82; border-color: rgba(163, 230, 53, 0.45); }
+.tt-shop-card.is-purchased { opacity: 0.82; }
 .tt-shop-card.is-unaffordable .tt-shop-card__visual { filter: saturate(0.7); }
 .tt-shop-card__top {
   display: flex;
@@ -443,8 +443,8 @@ const SHOP_CSS = `
   gap: 4px;
   min-width: 0;
   overflow: hidden;
-  color: var(--tt-text-muted);
-  font-size: 10px;
+  color: var(--tt-text-soft);
+  font-size: 11.5px;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.06em;
@@ -463,7 +463,7 @@ const SHOP_CSS = `
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
-  border: 1px solid rgba(163, 230, 53, 0.55);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(63, 98, 18, 0.55);
   color: #d9f99d;
@@ -482,7 +482,7 @@ const SHOP_CSS = `
   justify-content: center;
   height: 76px;
   overflow: hidden;
-  border: 1px solid rgba(196, 181, 253, 0.16);
+  border: 0;
   border-radius: 12px;
   background: radial-gradient(circle at 50% 45%, rgba(124, 92, 214, 0.32), rgba(12, 6, 32, 0.5) 78%);
 }
@@ -509,8 +509,8 @@ const SHOP_CSS = `
 .tt-shop-card__meta-text {
   min-width: 0;
   overflow: hidden;
-  color: var(--tt-text-muted);
-  font-size: 11px;
+  color: var(--tt-text-soft);
+  font-size: 12.5px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
@@ -544,7 +544,7 @@ const SHOP_CSS = `
   flex: 0 0 auto;
   min-height: 28px;
   padding: 2px 8px 2px 5px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.6);
   color: #fef3c7;
@@ -555,7 +555,7 @@ const SHOP_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .tt-shop-card__price svg { display: block; width: 17px; height: 17px; }
-.tt-shop-card__price.is-short { border-color: rgba(248, 113, 113, 0.55); color: #fca5a5; }
+.tt-shop-card__price.is-short { background: rgba(127, 29, 29, 0.55); color: #fca5a5; }
 .tt-shop-card__footer .tt-btn { flex: 1 1 auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
 
 /* --- Вкладка «Бустеры» ---------------------------------------------------- */
@@ -581,9 +581,9 @@ const SHOP_CSS = `
 .tt-shop-boosters__hint {
   margin: 0;
   min-width: 0;
-  color: var(--tt-text-muted);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--tt-text-soft);
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1.3;
 }
 .tt-shop-boosters__slots {
@@ -592,7 +592,7 @@ const SHOP_CSS = `
   gap: 5px;
   flex: 0 0 auto;
   padding: 3px 10px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.58);
   color: var(--tt-text-soft);
@@ -603,7 +603,6 @@ const SHOP_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .tt-shop-boosters__slots.is-full {
-  border-color: rgba(163, 230, 53, 0.62);
   background: rgba(63, 98, 18, 0.55);
   color: #ecfccb;
 }
@@ -628,9 +627,8 @@ const SHOP_CSS = `
 .tt-card.tt-shop-booster[data-booster="super_charge"] { --shop-booster-accent: #fde047; }
 .tt-card.tt-shop-booster[data-booster="repair_kit"] { --shop-booster-accent: #86efac; }
 .tt-card.tt-shop-booster.is-equipped {
-  border-color: rgba(163, 230, 53, 0.65);
   box-shadow:
-    0 0 0 2px rgba(163, 230, 53, 0.16),
+    0 0 0 3px rgba(163, 230, 53, 0.45),
     0 6px 14px rgba(8, 3, 28, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
@@ -648,7 +646,7 @@ const SHOP_CSS = `
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
-  border: 1px solid rgba(196, 181, 253, 0.28);
+  border: 0;
   border-radius: 11px;
   background: radial-gradient(circle at 50% 42%, rgba(124, 92, 214, 0.32), rgba(15, 8, 40, 0.72) 78%);
   color: var(--shop-booster-accent);
@@ -679,7 +677,7 @@ const SHOP_CSS = `
   align-items: center;
   gap: 3px;
   padding: 1px 7px;
-  border: 1px solid rgba(163, 230, 53, 0.55);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(63, 98, 18, 0.55);
   color: #d9f99d;
@@ -695,9 +693,9 @@ const SHOP_CSS = `
 .tt-shop-booster__desc {
   margin: 0;
   flex: 1 1 auto;
-  color: var(--tt-text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--tt-text-soft);
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1.3;
 }
 .tt-shop-booster__meta {
@@ -762,7 +760,7 @@ const SHOP_CSS = `
   .tt-shop-chest__icon { width: 44px; height: 44px; border-radius: 13px; }
   .tt-shop-chest__icon > svg { width: 32px; height: 32px; }
   .tt-shop-chest__name { font-size: 12px; }
-  .tt-shop-chest__desc { font-size: 10px; line-height: 1.25; }
+  .tt-shop-chest__desc { font-size: 11.5px; line-height: 1.25; }
   .tt-shop-loot { gap: 3px; padding: 2px 5px; font-size: 10px; }
   .tt-shop-loot svg { width: 12px; height: 12px; }
   .tt-shop-chest__note { min-height: 13px; font-size: 11px; }
@@ -783,21 +781,21 @@ const SHOP_CSS = `
   .tt-shop-card__visual--weapon svg { width: 48px; height: 48px; }
   .tt-shop-card__owned { top: 4px; right: 4px; padding: 1px 6px; font-size: 9px; }
   .tt-shop-card__name { font-size: 13px; }
-  .tt-shop-card__meta-text { font-size: 10px; }
+  .tt-shop-card__meta-text { font-size: 11px; }
   .tt-shop-card__stars { font-size: 10px; }
   .tt-shop-card__stars svg { width: 12px; height: 12px; }
   .tt-shop-card__price { min-height: 24px; padding: 2px 7px 2px 4px; font-size: 11px; }
   .tt-shop-card__price svg { width: 14px; height: 14px; }
   .tt-shop-card .tt-btn--sm { min-height: 30px; padding: 4px 8px; font-size: 11px; }
   .tt-shop-boosters { gap: 6px; }
-  .tt-shop-boosters__hint { font-size: 10px; }
+  .tt-shop-boosters__hint { font-size: 11.5px; }
   .tt-shop-boosters__slots { padding: 2px 8px; font-size: 11px; }
   .tt-shop-boosters__grid { gap: 6px; }
   .tt-card.tt-shop-booster { gap: 4px; padding: 7px; }
   .tt-shop-booster__icon { width: 30px; height: 30px; border-radius: 9px; }
   .tt-shop-booster__icon svg { width: 18px; height: 18px; }
   .tt-shop-booster__name { font-size: 12px; }
-  .tt-shop-booster__desc { font-size: 10px; line-height: 1.25; }
+  .tt-shop-booster__desc { font-size: 11.5px; line-height: 1.25; }
   .tt-shop-booster__count { font-size: 10px; }
   .tt-shop-booster__price { min-height: 22px; padding: 2px 7px 2px 4px; font-size: 11px; }
   .tt-shop-booster__price svg { width: 14px; height: 14px; }
@@ -1564,11 +1562,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const starInfo = getStarProgress(card.tankId, progress);
     if (starInfo.required === null) {
       view.starsTextEl.textContent = CARD_STARS_MAX_LABEL;
-      view.starsEl.title = 'Максимальное число звёзд ★5';
+      view.starsEl.title = 'Максимальное число звёзд: 5';
     } else {
       const nextStar = Math.min(MAX_TANK_STARS, stars + 1);
       view.starsTextEl.textContent = `${starInfo.current}/${starInfo.required}`;
-      view.starsEl.title = `Карточки танка: ${starInfo.current}/${starInfo.required} до звезды ★${nextStar}`;
+      view.starsEl.title = `Карточки танка: ${starInfo.current}/${starInfo.required} до звезды ${nextStar}`;
     }
   }
 

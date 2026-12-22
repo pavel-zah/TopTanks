@@ -57,7 +57,7 @@ const AVATARS_CSS = `
 .tt-avatars__counter {
   flex: 0 0 auto;
   padding: 3px 10px;
-  border: 1px solid var(--tt-panel-border);
+  border: 0;
   border-radius: var(--tt-radius-pill);
   background: rgba(15, 8, 40, 0.6);
   color: #fef3c7;
@@ -166,11 +166,13 @@ const AVATARS_CSS = `
   width: 28px;
   height: 28px;
   margin: -14px 0 0 -14px;
-  border: 1px solid rgba(196, 181, 253, 0.5);
+  border: 0;
   border-radius: 50%;
   background: rgba(14, 7, 36, 0.84);
   color: #ede9fe;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 2px rgba(196, 181, 253, 0.35);
   pointer-events: none;
 }
 .tt-avatars__lock svg {
