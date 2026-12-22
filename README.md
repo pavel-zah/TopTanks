@@ -9,6 +9,18 @@
 
 ## Что умеет текущая версия (ДЗ №1 + ДЗ №2, срезы 1–9)
 
+- **Визуальный стиль (редизайн `7c3cf97`, Tank Stars style):** тёмная палитра и локальный
+  шрифт Rubik (два woff2-сабсета, кириллица + латиница, DPR-резкость текста), фон с небом,
+  облаками, холмами и параллаксом (`render/BackgroundRenderer.ts`), новый рельеф с крупными
+  пластами грунта, сглаженной кромкой, камнем и обгорелыми кратерами
+  (`view/TerrainRenderer.ts`), отдельная живая кислота с волной и пузырьками
+  (`render/AcidRenderer.ts`), SVG-спрайты 2x (`render/SpriteFactory.ts`: танки с наклоном по
+  склону, отдачей ствола и плавным поворотом башни, бочки, 3 вида ящиков с куполом,
+  снаряды, иконки), пулы VFX (`render/VfxManager.ts`: дульная вспышка, шлейф, слоистый
+  взрыв, тряска, всплывающие тексты урона/подбора, трассер, всплеск кислоты), обновлённый
+  HUD с «таблетками», HP-полосами с lag-полосой, 3D-кнопками и карточкой оружия
+  (`ui/widgets.ts`), результат боя со статистикой, мобильный `safe-area`/`touch-action` и
+  оверлей поворота экрана (`style.css`, `index.html`).
 - **Стартовое меню при загрузке страницы:** заголовок `TOPTANKS`, текущий уровень и фаза
   кампании, кнопки «ИГРАТЬ» (также `Enter`/`Пробел`), «НАЧАТЬ ЗАНОВО» (появляется, только
   когда есть прогресс: сбрасывает кампанию и сразу запускает уровень 1/фазу 1) и
@@ -219,8 +231,9 @@ ring-out, цепочка бочек (`core/damage.test.mjs`), ящики/ути�
 
 Замеры производительности среза 9 (FPS, память после 10 рестартов, время загрузки, размер
 бандла, время расчёта ИИ) — в [`docs/PERFORMANCE_NOTES.md`](./docs/PERFORMANCE_NOTES.md).
-Бандл среза 9: `dist/assets/index-*.js` 1459.87 kB raw / 384.67 kB gzip (было 1440.97 kB /
-379.52 kB gzip; +5.15 kB gzip), новых ассетов нет. Бюджет ДЗ2 (≤ 450–500 kB gzip)
+Текущий бандл после визуального редизайна (`7c3cf97`): `dist/assets/index-*.js`
+1563.72 kB raw / 414.18 kB gzip + 2 шрифта Rubik woff2 (50.45 kB raw) + CSS 2.56 kB
+(было на срезе 9 — 1459.87 kB raw / 384.67 kB gzip). Бюджет ДЗ2 (≤ 450–500 kB gzip)
 соблюдён.
 
 Стек: TypeScript (strict), Phaser 4, Vite 8. Деплой: GitHub Pages (`.github/workflows/deploy.yml`).
@@ -229,11 +242,20 @@ ring-out, цепочка бочек (`core/damage.test.mjs`), ящики/ути�
 
 ```text
 src/
-  main.ts                         # точка входа + инициализация платформенного адаптера
-  style.css                       # страница вокруг canvas
+  main.ts                         # точка входа: ожидание шрифтов Rubik (≤ 1.5 с) + инициализация платформенного адаптера
+  style.css                       # шрифты @font-face, safe-area, touch-action, оверлей поворота экрана
+  assets/fonts/                   # Rubik woff2 (кириллица + латиница), локально, без сети
+  render/                         # визуальный слой (редизайн): Phaser-рендер без игровой логики
+    BackgroundRenderer.ts         # небо/облака/холмы/силуэты с параллаксом
+    AcidRenderer.ts               # живая кислота: градиент, волна, пузырьки
+    SpriteFactory.ts              # SVG-спрайты 2x: танки, бочки, ящики, купол, снаряды, иконки
+    VfxManager.ts                 # пулы VFX: вспышка, шлейф, взрывы, тряска, тексты, трассер, всплеск
+  ui/
+    theme.ts                      # THEME (палитра/шрифты/радиусы), DEPTH, textStyle, toPhaserColor
+    widgets.ts                    # 3D-кнопки, «таблетки», масштаб HUD для тача
   game/
     constants.ts                  # все игровые числа и цвета (включая AI, AI_PHASE, AI_ERROR, AI_BEHAVIOR, BOT_FX, KNOCKBACK, FALL_DAMAGE, BARREL, CRATE, SETTINGS, TURN, HUD таймера/паузы/«призрака», макеты меню/паузы/настроек)
-    config.ts                     # конфигурация Phaser
+    config.ts                     # конфигурация Phaser (фон из THEME)
     GameScene.ts                  # бой: режимы меню/бой/пауза/настройки, оверлеи, кампания 4 уровня, таймер 30 с и автовыстрел, «призрак», ввод, оружие, ветер, движение, бочки, ящики/утилиты, ИИ-цепочка, фаза 2, HUD, результат
     configs/
       types.ts                    # типы WeaponConfig / LevelConfig / BotProfile и др.
@@ -260,13 +282,14 @@ src/
       settings.test.mjs           # unit-тесты настроек (node --test, без зависимостей)
       events.ts                   # единый список событий аналитики
     view/
-      TerrainRenderer.ts          # отрисовка 2D-рельефа в CanvasTexture (только Phaser)
+      TerrainRenderer.ts          # рельеф 2.0 в CanvasTexture: пласты грунта, кромка, камень, обгорелые кратеры (dirty-redraw)
       AudioService.ts             # процедурный Web Audio singleton: музыка + SFX без ассетов
     platform/PlatformAdapter.ts   # адаптер платформы (singleton mock/localStorage)
     services/AnalyticsService.ts  # единая точка событий аналитики
 docs/
-  ARCHITECTURE.md                 # схема «как есть» (ДЗ2, срез 9) и что осталось на ДЗ3/ДЗ4
-  PERFORMANCE_NOTES.md            # замеры среза 9: бандл, загрузка, FPS, память, 10 рестартов, ИИ
+  ARCHITECTURE.md                 # схема «как есть» (ДЗ2 + визуальный редизайн) и что осталось на ДЗ3/ДЗ4
+  PERFORMANCE_NOTES.md            # замеры среза 9 + бандл после редизайна: FPS, память, 10 рестартов, ИИ
+  REDESIGN_CONTRACTS.md           # контракты модулей визуального редизайна (render/*, ui/*)
   PROJECT_PLAN.md                 # план реализации по ГДД Worms (механики, архитектура, этапы)
   AGENT_WORKFLOW.md               # как вести правки с AI-агентом, шаблоны, срезы ДЗ2
   TANK_STARS_REFERENCE.md         # разбор референса мета-оболочки

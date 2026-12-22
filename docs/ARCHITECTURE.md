@@ -2,8 +2,11 @@
 
 Документ ведём с ДЗ2. Здесь два раздела: **как устроен код сейчас** и **целевая
 структура ДЗ2** — она реализована срезами 1–9; ниже отмечено, что осталось на ДЗ3/ДЗ4.
+Поверх среза 9 выполнен визуальный редизайн в стиле Tank Stars (`7c3cf97`, см. отдельный
+раздел ниже и `docs/REDESIGN_CONTRACTS.md`); игровая логика `core/*` и `configs/*` при этом
+не менялась.
 
-Статус на срез 9 (финальная сборка ДЗ2):
+Статус на срез 9 + редизайн `7c3cf97` (финальная сборка ДЗ2):
 - срез 1: добавлены контракты и данные — `src/game/configs/` (типы + seed-конфиги оружия,
   ботов, уровней) и `src/game/core/events.ts` (реестр событий аналитики);
 - срез 2: 1D-сетка высот заменена 2D-маской рельефа — `src/game/core/terrainMask.ts`
@@ -159,6 +162,27 @@
     Sudden Death/подъём кислоты и предупреждение, мины, огонь/напалм от бочек, боссы/1v2/1v3,
     разные геометрии карт по `mapType`, 9 уровней + босс, сохранение кампании между
     перезагрузками страницы, VK Bridge/Метрика/мета-экраны;
+- визуальный редизайн `7c3cf97` (Tank Stars style, без изменения логики):
+  - дизайн-система `src/ui/theme.ts` (`THEME`: палитра/шрифты/радиусы, `DEPTH` — единые слои
+    сцены, `textStyle`, `toPhaserColor`, `textResolution`), локальные шрифты Rubik
+    (`src/assets/fonts/*.woff2`, `@font-face` в `style.css`), `main.ts` ждёт шрифты до 1.5 с
+    перед `createGame()`, фон Phaser берётся из `THEME` (`config.ts`);
+  - рендер-модули без игровой логики: `src/render/BackgroundRenderer.ts` (небо-градиент,
+    облака, холмы, силуэты, параллакс), `src/render/AcidRenderer.ts` (живая кислота: волна,
+    пузырьки), `src/render/SpriteFactory.ts` (SVG-спрайты 2x: танки, бочки, 3 вида ящиков с
+    куполом, снаряды, иконки), `src/render/VfxManager.ts` (пулы VFX: вспышка, шлейф,
+    слоистый взрыв, тряска с учётом настройки, тексты урона/подбора, трассер, всплеск
+    кислоты), `src/game/view/TerrainRenderer.ts` 2.0 (пласты грунта, сглаженная кромка,
+    камень, обгорелые кратеры, dirty-redraw);
+  - UI-примитивы `src/ui/widgets.ts` (`create3DButton`, `createPill`, `getHudScale`), HUD на
+    «таблетках» с HP-полосами/lag-полосой, 3D-кнопками, карточкой оружия и селектором,
+    обновлённые меню/пауза/настройки/результат со статистикой; мобильные `safe-area`,
+    `touch-action`, оверлей поворота экрана (`index.html`, `style.css`);
+  - в `GameScene.ts` добавлены `preload()` (`SpriteFactory.preload`), `BackgroundRenderer`,
+    `AcidRenderer`, `VfxManager`, спрайты танков/бочек/ящиков/снарядов, наклон танка по
+    склону, отдача ствола и плавный поворот башни; глубина и тексты — через `DEPTH`/
+    `textStyle`/`THEME`; бандл после редизайна 1563.72 kB raw / 414.18 kB gzip + 2 woff2
+    50.45 kB raw (см. `docs/PERFORMANCE_NOTES.md`);
 - `AnalyticsService` использует типы событий из `core/events.ts`; сцена шлёт `turn_start`,
   `weapon_selected`, `shot_fired`, `projectile_hit`, `barrel_exploded`, `unit_knocked`,
   `fall_damage`, `ring_out`, `crate_spawned`, `crate_picked`, `crate_destroyed`,
@@ -169,15 +193,19 @@
   1v3, разные геометрии карт по `mapType`, сохранение кампании между перезагрузками страницы
   не входят в ДЗ2 — это ДЗ3/ДЗ4; пауза/настройки/звук/таймер/«призрак» реализованы в срезе 9.
 
-## 1. Как есть сейчас (ДЗ1 + срезы 1–9, готовность ДЗ2)
+## 1. Как есть сейчас (ДЗ1 + срезы 1–9 + визуальный редизайн `7c3cf97`, готовность ДЗ2)
 
 ### 1.1. Схема
 
 ```mermaid
 flowchart TD
-    Main["main.ts"] --> Platform["getPlatformAdapter()<br/>PlatformAdapter.ts<br/>singleton MockPlatformAdapter (localStorage)"]
-    Main --> Config["createGame('game')<br/>config.ts → Phaser.Game"]
+    Main["main.ts<br/>getPlatformAdapter() + ожидание шрифтов Rubik ≤ 1.5 с"] --> Platform["PlatformAdapter.ts<br/>singleton MockPlatformAdapter (localStorage)"]
+    Main --> Config["createGame('game')<br/>config.ts → Phaser.Game<br/>фон из THEME"]
+    Main --> Fonts["assets/fonts/*.woff2 + @font-face<br/>Rubik (кириллица + латиница)"]
     Config --> Scene["GameScene.ts<br/>Phaser.Scene<br/>mode: menu | playing | paused | settings"]
+    Scene --> Theme["ui/theme.ts<br/>THEME (палитра/шрифты), DEPTH,<br/>textStyle, toPhaserColor"]
+    Scene --> Widgets["ui/widgets.ts<br/>create3DButton, createPill, getHudScale"]
+    Scene --> Render2D["render/*<br/>BackgroundRenderer (параллакс)<br/>AcidRenderer (волна/пузырьки)<br/>SpriteFactory (SVG 2x)<br/>VfxManager (пулы VFX)"]
     Scene --> Constants["constants.ts<br/>все числа/цвета: SETTINGS, TURN, HUD, GHOST_AIM, POWER_GHOST_HUD, MENU_UI, PAUSE_UI, SETTINGS_UI и др."]
     Scene --> SettingsCore["core/settings.ts (срез 9)<br/>parseSettings, serializeSettings,<br/>toggleSetting, setSetting"]
     Scene --> Audio["view/AudioService.ts (срез 9)<br/>singleton Web Audio: музыка + SFX<br/>без ассетов"]
@@ -200,8 +228,10 @@ flowchart TD
     WeaponsCore --> Weapons
     Damage --> Constants
     CratesCore --> Constants
-    Scene --> Renderer["view/TerrainRenderer.ts<br/>CanvasTexture 960×640<br/>dirty-redraw"]
+    Scene --> Renderer["view/TerrainRenderer.ts 2.0<br/>CanvasTexture 960×640<br/>пласты/кромка/камень/обгорелые кратеры<br/>dirty-redraw"]
     Renderer --> Mask
+    Renderer --> Theme
+    Render2D --> Theme
     Scene --> Analytics["services/AnalyticsService.ts<br/>analytics.track()"]
     Scene --> Phaser["Phaser 4:<br/>ввод, update, графика, твины, таймеры"]
     Analytics --> Events["core/events.ts (срез 1)<br/>типы AnalyticsEvent / AnalyticsParams"]
@@ -217,12 +247,15 @@ flowchart TD
 - создаёт платформенный синглтон `getPlatformAdapter()` и вызывает `void platform.init()`
   (`MockPlatformAdapter` на `localStorage`; тот же экземпляр использует `GameScene` для
   загрузки/сохранения настроек);
-- вызывает `createGame('game')` из `src/game/config.ts`.
+- ждёт загрузку шрифтов Rubik (`document.fonts.load` для 700/800, таймаут 1.5 с — при
+  медленной сети/ошибке игра стартует без них) и затем вызывает `createGame('game')` из
+  `src/game/config.ts` (canvas-тексты Phaser не перерисовываются после подмены шрифта).
 
 **Конфигурация Phaser (`src/game/config.ts`)**
-- создаёт `Phaser.Game` (`Phaser.AUTO`) с размерами из `GAME`, фоном из `COLORS.sky`,
+- создаёт `Phaser.Game` (`Phaser.AUTO`) с размерами из `GAME`, фоном из `THEME.colors.bg.skyTop`,
   масштабированием `FIT`/`CENTER_BOTH` и единственной сценой `GameScene`;
-- ассетов, прелоада и дополнительных сцен нет.
+- ассетов, прелоада и дополнительных сцен нет (SVG-спрайты создаются кодом в `preload()`
+  сцены через `SpriteFactory.preload`, шрифты подключены через `@font-face` в `style.css`).
 
 **Сцена (`src/game/GameScene.ts`) — вся логика боя в одном классе**
 - Состояние хода хранится в `TurnStateMachine` (`core/turnState.ts`), локального
@@ -260,11 +293,14 @@ flowchart TD
   getPhaseDamageMultiplier(aiPhase)`, сбрасывает HP/углы/ветер/топливо/флаги движения/
   `barrels`/`crates`/`playerUtilities`/`enemyUtilities`/`retreatInterrupted`, `botAim =
   createAimCorrectionState()`, `botFiredThisTurn = false`, `botTurn = null`, ссылки бейджа/
-  шкалы, `resultAction = 'retry'`) → фон →
-  `new TerrainMask()` + `new TerrainRenderer()` → `createBarrels()` только если есть флаг
+  шкалы, `resultAction = 'retry'`) → `preload()` (`SpriteFactory.preload`) → фон
+  (`new BackgroundRenderer(this)`) → `new TerrainMask()` + `new TerrainRenderer()` +
+  `new AcidRenderer(this, terrain.acidTopY)` + `new VfxManager(this, { isShakeEnabled: () =>
+  settings.shake })` → `createBarrels()` только если есть флаг
   `barrels` (3 бочки из `BARREL.positions` на `terrain.surfaceYAt(x) - BARREL.height / 2`,
-  процедурный `Graphics` в `Container` depth 2) → танки на стартовых
-  `TANK.playerX`/`TANK.enemyX` (`root` на поверхности, `airborne: false`) → HUD (включая
+  спрайты `SpriteFactory.createBarrel`) → танки на стартовых
+  `TANK.playerX`/`TANK.enemyX` (`root` на поверхности, `airborne: false`, спрайты
+  `SpriteFactory.createTank`) → HUD (включая
   карточки оружия, таймер, шкалу ветра/топлива, кнопку «ПАУЗА») → `createOverlays()` (меню,
   пауза, настройки; скрыты, ввод скрытых кнопок выключен) → `createResultLayer()` →
   `updateLevelHud()` → `bindInput()` (клавиши, `Esc`, `Enter`, `pointerdown`/`pointermove`/
@@ -851,19 +887,62 @@ type`; не мутирует рельеф, бочки, ящики и профи�
   пустая колонка → `height`), `destroyAt(centerX, centerY, radius)` — вырезает круг из
   `GROUND` в `EMPTY`, `ROCK` не трогает, возвращает плотный `DirtyCells`
   (`minCol/minRow/maxCol/maxRow` включительно) или `null`, если изменений нет;
-- кислота хранится/запрашивается/рисуется в `TerrainMask`/`TerrainRenderer`; мгновенный
-  ring-out при падении в неё реализован в сцене через `isRingOut` (`core/damage.ts`, срез 6).
-  Подъём кислоты и урон вне падения (Sudden Death) — следующие срезы.
+- кислота хранится/запрашивается в `TerrainMask`, рисуется отдельным `AcidRenderer` (с редизайна
+  `7c3cf97`); мгновенный ring-out при падении в неё реализован в сцене через `isRingOut`
+  (`core/damage.ts`, срез 6). Подъём кислоты и урон вне падения (Sudden Death) — следующие срезы.
 
-`TerrainRenderer` — Phaser только здесь:
-- один раз рисует маску в `CanvasTexture` 960×640 (`textures.createCanvas`), кладёт `Image` с
-  `origin(0, 0)` и depth 1; цвета — из `COLORS` (`terrain*`, `rock*`, `acid*`), параметры
-  отрисовки — из `TERRAIN_RENDER`;
-- `redraw(dirty)` перерисовывает только dirty-прямоугольник (+1 ячейка на кромку поверхности) и
-  вызывает `texture.refresh()`; полной перерисовки карты при взрыве и работы в `update()` нет;
-- на `SHUTDOWN` сцены (`GameScene.onShutdown`) вызывается `destroy()`: удаляются `Image` и
-  текстура (`textures.remove` с проверкой `exists`), при создании существующий ключ тоже
-  безопасно удаляется — рестарт не плодит текстуры и не сыплет warning.
+`TerrainRenderer` 2.0 (редизайн `7c3cf97`) — Phaser только здесь:
+- рисует маску в `CanvasTexture` 960×640 (`textures.createCanvas`), кладёт `Image` с
+  `origin(0, 0)` и depth `DEPTH.TERRAIN`; цвета — из `THEME.colors.terrain`, геометрия/запас
+  dirty-региона — локальные константы `TERRAIN_ART`, ключ текстуры — `TERRAIN_RENDER.textureKey`;
+- крупные скруглённые пласты грунта (детерминированный seed), два прохода сглаживания
+  массива высот, толстая кромка грунта с бликом, камень с гранями/трещинами/прожилками;
+- API `redraw(dirty, crater?)`: перерисовывает только dirty-прямоугольник (+ запас на кромку
+  и обгорелую зону), при переданном `crater { x, y, radius }` накладывает обгорелую кромку
+  (`source-atop`, `radius + 7`) и неровный вырез (`destination-out`), затем `texture.refresh()`;
+  без `crater` — совместимая перерисовка по маске; полной перерисовки карты и работы в
+  `update()` нет;
+- кислоту больше не рисует (её ведёт `AcidRenderer`); на `SHUTDOWN` сцены
+  (`GameScene.onShutdown`) вызывается `destroy()`: удаляются `Image` и текстура (`textures.remove`
+  с проверкой `exists`), рестарт не плодит текстуры и warning.
+
+**Визуальный слой (редизайн `7c3cf97`: `src/ui/*`, `src/render/*`, шрифты, мобильный CSS)**
+
+Модули не меняют игровую логику `core/*`/`configs/*`; контракты — в `docs/REDESIGN_CONTRACTS.md`:
+- `src/ui/theme.ts` — `THEME` (палитра фона/рельефа/актёров/UI, `fontFamily: Rubik`, размеры
+  шрифтов, радиусы), `DEPTH` (единые слои: SKY/CLOUDS/HILLS/TERRAIN/SHADOW/BARRELS/CRATES/
+  TANKS/ACID/PROJECTILE/VFX/OVERLAY_FX/HUD_*/RESULT), `textStyle(sizePx, color, extra?)`
+  (Rubik + `textResolution` = `min(devicePixelRatio, 2)`), `toPhaserColor('#rrggbb')`;
+- `src/ui/widgets.ts` — `create3DButton` (`Button3D`: градиент/грань/тень/иконка/label,
+  `setEnabled`/`setLabel`/`setVisible`/`setPosition`/`destroy`), `createPill` (`Pill`:
+  тёмная полупрозрачная «таблетка» с рамкой), `getHudScale()` (масштаб HUD для touch-экранов);
+- `src/render/BackgroundRenderer.ts` — небо-градиент (CanvasTexture), облака, холмы Безье,
+  силуэты деревьев/столбов, параллакс слоёв (лёгкое смещение от тряски камеры), `update(dtMs)`,
+  `destroy()`;
+- `src/render/AcidRenderer.ts` — живая кислота на `DEPTH.ACID`: вертикальный градиент, яркая
+  кромка, синусоидальная волна, всплывающие пузырьки; `update(dtMs)`, `destroy()`;
+- `src/render/SpriteFactory.ts` — SVG-строки в коде, растеризуются 2x через `scene.load.svg`
+  (`preload(scene)`): `createTank` (body/turret/barrel/shadow), `createBarrel`,
+  `createCrate` (3 вида + купол), `createProjectile`, `createWeaponIcon`, `createPickupIcon`;
+  геометрия согласована с логикой (дуло = pivot + `TANK.barrelLength + TANK.barrelTipOffset`);
+- `src/render/VfxManager.ts` — пулы эффектов: `muzzleFlash`, `spawnProjectileTrail` (троттлинг),
+  `explosion` (слоистый взрыв + тряска с учётом `isShakeEnabled`), `damageText`, `pickupText`,
+  `acidSplash`, `tracer`; `update(dtMs)`, `destroy()`;
+- шрифты/мобильный слой: `src/assets/fonts/rubik-{cyrillic,latin}.woff2` + `@font-face` в
+  `style.css`; `#app` учитывает `env(safe-area-inset-*)`, `touch-action: none` на `#game`/
+  `canvas`, `#rotate-overlay` в `index.html` показывается в портретной ориентации на узких
+  экранах (`@media (orientation: portrait) and (max-width: 639px)`), есть
+  `prefers-reduced-motion`;
+- интеграция в `GameScene.ts`: `preload()` вызывает `SpriteFactory.preload(this)`; в
+  `create()` создаются `BackgroundRenderer`, `AcidRenderer` (обновляются в `update`),
+  `VfxManager`; танки/бочки/ящики/снаряды используют спрайты `SpriteFactory` (наклон танка
+  по склону, плавное следование рельефу, idle-дыхание, отдача ствола, плавный поворот башни);
+  HUD переведён на `createPill`/`create3DButton`/`HUD_LAYOUT`/`RESULT_UI` (HP-полосы с
+  lag-полосой, статус/ветер/угол/сила/топливо в «таблетках», карточка оружия с селектором,
+  3D-кнопки), меню/пауза/настройки/результат стилизованы через `THEME`/`textStyle`, результат
+  показывает статистику боя; `spawnExplosion`/`spawnDamageText`/`spawnAcidSplash`/`drawTracer`/
+  `spawnPickupText` делегируют в `VfxManager`. Игровые константы и `constants.ts` при редизайне
+  не менялись (`HUD_LAYOUT`, `RESULT_UI` — локальные константы `GameScene.ts`).
 
 **Автомат хода (`src/game/core/turnState.ts` + `turnState.test.mjs`)**
 
@@ -1081,14 +1160,24 @@ src/game/
     settings.test.mjs     # [срез 9] unit-тесты настроек (node --test)
     events.ts             # [срез 1] имена событий аналитики
   view/                   # Phaser: рендер, ввод, HUD, эффекты, звук
-    TerrainRenderer.ts    # [срез 2] отрисовка 2D-рельефа в CanvasTexture (dirty-redraw)
+    TerrainRenderer.ts    # [срез 2 + редизайн] рельеф 2.0: пласты, кромка, камень, обгорелые кратеры (dirty-redraw)
     AudioService.ts       # [срез 9] процедурный Web Audio singleton: музыка + SFX без ассетов
+  render/                 # [редизайн 7c3cf97] визуальный слой без игровой логики
+    BackgroundRenderer.ts # фон: небо-градиент, облака, холмы Безье, силуэты, параллакс
+    AcidRenderer.ts       # живая кислота: градиент, волна, пузырьки (DEPTH.ACID)
+    SpriteFactory.ts      # SVG 2x: танки, бочки, ящики/купол, снаряды, иконки; preload()
+    VfxManager.ts         # пулы VFX: вспышка, шлейф, взрывы, тряска, тексты, трассер, всплеск
+  ui/                     # [редизайн 7c3cf97] UI-примитивы и тема
+    theme.ts              # THEME (палитра/шрифты/радиусы), DEPTH, textStyle, toPhaserColor
+    widgets.ts            # create3DButton, createPill, getHudScale
+  assets/fonts/           # Rubik woff2 (кириллица + латиница), @font-face в style.css
   services/
     AnalyticsService.ts   # [есть] приём событий из core/events
   platform/
     PlatformAdapter.ts    # [есть + срез 9] singleton mock/localStorage, позже VK
-  GameScene.ts            # [есть + срезы 3–9] обвязка view + core; режимы меню/бой/пауза/настройки,
-                          # HUD, оверлеи, таймер хода, «призрак», ИИ, результат
+  GameScene.ts            # [есть + срезы 3–9 + редизайн] обвязка view + core; режимы меню/бой/пауза/
+                          # настройки, HUD, оверлеи, таймер хода, «призрак», ИИ, результат,
+                          # интеграция render/*, ui/*, спрайтов, VFX и шрифтов
 ```
 
 ### 2.2. Поток данных (цель)
@@ -1165,6 +1254,10 @@ ring-out в кислоте и досрочное завершение `RETREAT` 
 (линия угла + риска силы), кнопка «ПАУЗА», подавление прицела при клике по кнопкам
 оверлеев, гигиена рестарта (`time.paused`/`tweens`/`removeAllEvents`/`killAll`/токен
 загрузки настроек), `docs/PERFORMANCE_NOTES.md`; 10 рестартов подряд без ошибок/утечек.
+Визуальный редизайн `7c3cf97` — готовы `ui/theme.ts`, `ui/widgets.ts`,
+`render/BackgroundRenderer.ts`, `render/AcidRenderer.ts`, `render/SpriteFactory.ts`,
+`render/VfxManager.ts`, `view/TerrainRenderer.ts` 2.0, локальные шрифты Rubik, мобильный CSS
+и оверлей поворота; логика `core/*`/`configs/*` не менялась, тесты (103) и сборка зелёные.
 Оставшееся на ДЗ3/ДЗ4: содержимое `TURN_START`/`TURN_END` (подъём кислоты и Sudden Death с
 предупреждением), мины, огонь/напалм от бочек, боссы/1v2/1v3, разные геометрии карт по
 `mapType`, сохранение кампании между перезагрузками страницы, утилиты «двойное время

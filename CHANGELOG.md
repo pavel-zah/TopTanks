@@ -2,6 +2,36 @@
 
 Короткий журнал работы над проектом. Не нужно писать длинный отчёт.
 
+## Визуальный редизайн в стиле Tank Stars (`7c3cf97`)
+
+**Что сделано:**
+- Дизайн-система: `src/ui/theme.ts` (`THEME`: палитра, шрифты, радиусы; `DEPTH` — единые слои
+  сцены; `textStyle`, `toPhaserColor`, `textResolution`), локальные шрифты Rubik
+  (`src/assets/fonts/rubik-cyrillic.woff2`, `rubik-latin.woff2`, `@font-face` в `style.css`),
+  `main.ts` ждёт загрузку шрифтов до 1.5 с перед `createGame()`, `config.ts` берёт фон из
+  `THEME`.
+- Фон и окружение: `src/render/BackgroundRenderer.ts` (небо-градиент, облака, холмы Безье,
+  силуэты, параллакс), `src/render/AcidRenderer.ts` (живая кислота: градиент, волна,
+  пузырьки), `src/game/view/TerrainRenderer.ts` 2.0 (крупные пласты грунта, сглаженная
+  кромка, камень с гранями/прожилками, обгорелые кратеры через `source-atop`/
+  `destination-out`, dirty-redraw; API `redraw(dirty, crater?)` совместим).
+- Спрайты и эффекты: `src/render/SpriteFactory.ts` (SVG 2x: корпус/башня/ствол танков с
+  наклоном по склону, отдачей и плавным поворотом, бочки, 3 вида ящиков с куполом,
+  снаряды, иконки), `src/render/VfxManager.ts` (пулы: дульная вспышка, шлейф, слоистый
+  взрыв, тряска с учётом настройки, всплывающие тексты урона/подбора, трассер, всплеск
+  кислоты).
+- Интерфейс: `src/ui/widgets.ts` (`create3DButton`, `createPill`, `getHudScale`), HUD на
+  «таблетках» с HP-полосами и lag-полосой, 3D-кнопками, карточкой оружия и селектором,
+  обновлённые меню/пауза/настройки/результат со статистикой боя; мобильные `safe-area`,
+  `touch-action` и оверлей поворота экрана (`index.html`, `style.css`).
+- Контракты модулей — в `docs/REDESIGN_CONTRACTS.md`.
+
+**Проверки:** `npm run test` — 8 наборов, 103 теста (все зелёные); `npm run typecheck` — без
+ошибок; `npm run build` — успешно; бандл `dist/assets/index-*.js` 1563.72 kB raw / 414.18 kB
+gzip (+ 2 woff2 50.45 kB raw, CSS 2.56 kB) — бюджет ДЗ2 (≤ 450–500 kB gzip) соблюдён.
+Игровая логика, `core/*`, `configs/*`, баланс, события аналитики и функции среза 9 не
+менялись; `GameScene.ts` переведён на `THEME`/`DEPTH`/`textStyle`, спрайты, VFX и виджеты.
+
 ## Подготовка к ДЗ №2 — срез 9: пауза, настройки, финальный HUD и стабильность
 
 **Что сделано:**
