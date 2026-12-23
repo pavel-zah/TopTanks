@@ -8,6 +8,8 @@ import { GAME, WORLD_WIDTH } from '../game/constants';
 import { BIOMES } from '../game/biomesConfig';
 import type { BiomeConfig } from '../game/biomesConfig';
 import { computeCameraViewRect } from '../game/view/viewportLayout';
+import { resolveWindSky } from '../game/core/windVisual';
+import type { WindSkyProfile } from '../game/core/windVisual';
 import { DEPTH } from '../ui/theme';
 
 const TAU = Math.PI * 2;
@@ -48,6 +50,46 @@ const CLOUD_MID_STOP = 0.55;
 const CLOUD_MID_ALPHA = 0.9;
 const CLOUD_FLAT_BOTTOM_RADIUS = 6;
 const MAX_FRAME_DT_MS = 100;
+
+// --- Ветер на небе (S4): частицы и полосы-порывы ---
+const WIND_SKY_FX_DEPTH = DEPTH.CLOUDS + 0.5;
+const SKY_FX_MIN_Y = 36;
+const SKY_FX_MAX_Y = 330;
+const SKY_FX_EDGE_MARGIN = 40;
+const SKY_PARTICLE_POOL_SIZE = 20;
+const SKY_PARTICLE_LENGTH_MIN = 3;
+const SKY_PARTICLE_LENGTH_MAX = 10;
+const SKY_PARTICLE_SPEED_FACTOR_MIN = 0.6;
+const SKY_PARTICLE_SPEED_FACTOR_MAX = 1.4;
+const SKY_PARTICLE_ALPHA_FACTOR_MIN = 0.5;
+const SKY_PARTICLE_BOB_AMPLITUDE = 3;
+const SKY_PARTICLE_BOB_SPEED = 0.002;
+const SKY_STREAK_POOL_SIZE = 6;
+const SKY_STREAK_LENGTH_MIN = 120;
+const SKY_STREAK_LENGTH_MAX = 190;
+const SKY_STREAK_SPEED_FACTOR_MIN = 0.85;
+const SKY_STREAK_SPEED_FACTOR_MAX = 1.2;
+const SKY_STREAK_WIDTH = 2;
+const SKY_PARTICLE_SEED = 0x5f3759df;
+const SKY_STREAK_SEED = 0x1b873593;
+
+interface SkyParticle {
+  x: number;
+  readonly y: number;
+  readonly length: number;
+  readonly speedFactor: number;
+  readonly alphaFactor: number;
+  readonly phase: number;
+  readonly leaf: boolean;
+}
+
+interface SkyStreak {
+  active: boolean;
+  x: number;
+  y: number;
+  length: number;
+  speedFactor: number;
+}
 
 interface CloudBump {
   readonly x: number;
@@ -2103,7 +2145,13 @@ export class BackgroundRenderer {
   private readonly hillsNearBaseY = 0;
   private readonly baseScrollX: number;
   private readonly baseScrollY: number;
+  private readonly skyFxGraphics: Phaser.GameObjects.Graphics;
+  private readonly particles: SkyParticle[] = [];
+  private readonly streaks: SkyStreak[] = [];
+  private readonly streakRandom = createSeededRandom(SKY_STREAK_SEED);
 
+  private skyProfile: WindSkyProfile = resolveWindSky(0);
+  private streakSpawnTimerMs = 0;
   private elapsedMs = 0;
   private destroyed = false;
 
@@ -2136,6 +2184,24 @@ export class BackgroundRenderer {
       (ctx) => drawHillsNear(ctx, this.biome),
     );
     this.createClouds();
+    this.skyFxGraphics = this.scene.add.graphics().setDepth(WIND_SKY_FX_DEPTH);
+    this.initSkyFx();
+  }
+
+  /** Задаёт ветер для эффектов неба (S4); нормализует NaN/выход за [-10, 10]. */
+  setWind(wind: number): void {
+    if (this.destroyed) return;
+    const next = resolveWindSky(wind);
+    const previous = this.skyProfile;
+    if (next.wind === previous.wind) return;
+    this.skyProfile = next;
+    if (next.direction !== previous.direction || next.tier !== previous.tier) {
+      this.resetSkyStreaks();
+    }
+    if (next.direction === 0) {
+      this.resetSkyStreaks();
+      this.skyFxGraphics.clear();
+    }
   }
 
   /** dtMs — время кадра; слои параллакса читают тряску камеры и дрейфуют. */
@@ -2148,13 +2214,18 @@ export class BackgroundRenderer {
     const dtSec = safeDtMs / 1000;
     this.elapsedMs += safeDtMs;
 
+    const profile = this.skyProfile;
+    const cloudDirection = profile.direction * profile.cloudSpeedFactor;
     for (const cloud of this.clouds) {
-      cloud.driftX += cloud.speedPxPerSec * dtSec;
+      cloud.driftX += cloud.speedPxPerSec * cloudDirection * dtSec;
       if (cloud.driftX > WORLD_WIDTH) {
         cloud.driftX = -cloud.width;
+      } else if (cloud.driftX < -cloud.width) {
+        cloud.driftX = WORLD_WIDTH;
       }
     }
 
+    this.updateSkyFx(safeDtMs);
     this.applyParallax();
   }
 
@@ -2170,6 +2241,9 @@ export class BackgroundRenderer {
       cloud.image.destroy();
     }
     this.clouds.length = 0;
+    this.skyFxGraphics.destroy();
+    this.particles.length = 0;
+    this.streaks.length = 0;
 
     for (const key of this.createdKeys) {
       if (this.scene.textures.exists(key)) {
@@ -2248,6 +2322,166 @@ export class BackgroundRenderer {
         driftX: spec.startX,
       });
     }
+  }
+
+  private initSkyFx(): void {
+    const rand = createSeededRandom(SKY_PARTICLE_SEED);
+    for (let i = 0; i < SKY_PARTICLE_POOL_SIZE; i += 1) {
+      this.particles.push({
+        x: rand() * WORLD_WIDTH,
+        y: SKY_FX_MIN_Y + rand() * (SKY_FX_MAX_Y - SKY_FX_MIN_Y),
+        length:
+          SKY_PARTICLE_LENGTH_MIN +
+          rand() * (SKY_PARTICLE_LENGTH_MAX - SKY_PARTICLE_LENGTH_MIN),
+        speedFactor:
+          SKY_PARTICLE_SPEED_FACTOR_MIN +
+          rand() * (SKY_PARTICLE_SPEED_FACTOR_MAX - SKY_PARTICLE_SPEED_FACTOR_MIN),
+        alphaFactor:
+          SKY_PARTICLE_ALPHA_FACTOR_MIN + rand() * (1 - SKY_PARTICLE_ALPHA_FACTOR_MIN),
+        phase: rand() * TAU,
+        leaf: rand() < 0.35,
+      });
+    }
+    for (let i = 0; i < SKY_STREAK_POOL_SIZE; i += 1) {
+      this.streaks.push({
+        active: false,
+        x: 0,
+        y: 0,
+        length: 0,
+        speedFactor: 1,
+      });
+    }
+  }
+
+  private clearSkyStreaks(): void {
+    this.streakSpawnTimerMs = 0;
+    for (const streak of this.streaks) {
+      streak.active = false;
+    }
+  }
+
+  private resetSkyStreaks(): void {
+    this.clearSkyStreaks();
+    this.skyFxGraphics.clear();
+  }
+
+  private countActiveStreaks(): number {
+    let count = 0;
+    for (const streak of this.streaks) {
+      if (streak.active) count += 1;
+    }
+    return count;
+  }
+
+  private updateSkyFx(dtMs: number): void {
+    const g = this.skyFxGraphics;
+    g.clear();
+    const profile = this.skyProfile;
+    if (profile.direction === 0) {
+      // Штиль: старые полосы/частицы не рисуются и не копятся.
+      this.clearSkyStreaks();
+      return;
+    }
+    const dtSec = dtMs / 1000;
+    this.updateSkyParticles(g, profile, dtSec);
+    this.updateSkyStreaks(g, profile, dtMs, dtSec);
+  }
+
+  private updateSkyParticles(
+    g: Phaser.GameObjects.Graphics,
+    profile: WindSkyProfile,
+    dtSec: number,
+  ): void {
+    const count = Math.min(profile.particleCount, this.particles.length);
+    if (count <= 0) return;
+    const dxBase = profile.direction * profile.particleSpeedPxPerSec * dtSec;
+    for (let i = 0; i < count; i += 1) {
+      const particle = this.particles[i];
+      if (!particle) continue;
+      particle.x += dxBase * particle.speedFactor;
+      if (particle.x > WORLD_WIDTH + SKY_FX_EDGE_MARGIN) {
+        particle.x = -SKY_FX_EDGE_MARGIN;
+      } else if (particle.x < -SKY_FX_EDGE_MARGIN) {
+        particle.x = WORLD_WIDTH + SKY_FX_EDGE_MARGIN;
+      }
+      const bob =
+        Math.sin(this.elapsedMs * SKY_PARTICLE_BOB_SPEED + particle.phase) *
+        SKY_PARTICLE_BOB_AMPLITUDE;
+      const y = particle.y + bob;
+      const alpha = profile.particleAlpha * particle.alphaFactor;
+      if (particle.leaf) {
+        // Листочек — короткий наклонный штрих, вытянутый по ветру.
+        g.lineStyle(1.5, 0xffffff, alpha);
+        g.lineBetween(
+          particle.x,
+          y,
+          particle.x - profile.direction * particle.length,
+          y + particle.length * 0.25,
+        );
+      } else {
+        // Пылинка — маленькая светлая точка.
+        g.fillStyle(0xffffff, alpha);
+        g.fillCircle(particle.x, y, Math.max(1, particle.length * 0.28));
+      }
+    }
+  }
+
+  private updateSkyStreaks(
+    g: Phaser.GameObjects.Graphics,
+    profile: WindSkyProfile,
+    dtMs: number,
+    dtSec: number,
+  ): void {
+    const spawnInterval = profile.streakSpawnIntervalMs;
+    if (profile.streakCount <= 0 || spawnInterval <= 0) {
+      // Полосы не нужны, но уже нарисованные частицы не трогаем.
+      this.clearSkyStreaks();
+      return;
+    }
+
+    this.streakSpawnTimerMs += dtMs;
+    while (this.streakSpawnTimerMs >= spawnInterval) {
+      this.streakSpawnTimerMs -= spawnInterval;
+      if (this.countActiveStreaks() < profile.streakCount) {
+        this.spawnSkyStreak(profile);
+      }
+    }
+
+    const dxBase = profile.direction * profile.streakSpeedPxPerSec * dtSec;
+    for (const streak of this.streaks) {
+      if (!streak.active) continue;
+      streak.x += dxBase * streak.speedFactor;
+      const pastRight =
+        profile.direction > 0 &&
+        streak.x - streak.length > WORLD_WIDTH + SKY_FX_EDGE_MARGIN;
+      const pastLeft =
+        profile.direction < 0 &&
+        streak.x + streak.length < -SKY_FX_EDGE_MARGIN;
+      if (pastRight || pastLeft) {
+        streak.active = false;
+        continue;
+      }
+      const tailX = streak.x - profile.direction * streak.length;
+      g.lineStyle(SKY_STREAK_WIDTH, 0xffffff, profile.streakAlpha);
+      g.lineBetween(streak.x, streak.y, tailX, streak.y);
+    }
+  }
+
+  private spawnSkyStreak(profile: WindSkyProfile): void {
+    const streak = this.streaks.find((item) => !item.active);
+    if (!streak) return;
+    const rand = this.streakRandom;
+    streak.active = true;
+    streak.x =
+      profile.direction > 0
+        ? -SKY_FX_EDGE_MARGIN
+        : WORLD_WIDTH + SKY_FX_EDGE_MARGIN;
+    streak.y = SKY_FX_MIN_Y + rand() * (SKY_FX_MAX_Y - SKY_FX_MIN_Y);
+    streak.length =
+      SKY_STREAK_LENGTH_MIN + rand() * (SKY_STREAK_LENGTH_MAX - SKY_STREAK_LENGTH_MIN);
+    streak.speedFactor =
+      SKY_STREAK_SPEED_FACTOR_MIN +
+      rand() * (SKY_STREAK_SPEED_FACTOR_MAX - SKY_STREAK_SPEED_FACTOR_MIN);
   }
 
   private applyParallax(): void {

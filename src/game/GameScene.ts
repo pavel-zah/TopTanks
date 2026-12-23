@@ -32,7 +32,6 @@ import {
   VIRTUAL_STICK,
   WEAPON_FX,
   WEAPON_MECHANICS,
-  WIND,
   WORLD_WIDTH,
 } from './constants';
 import { WEAPONS, getWeaponConfig } from './configs/weapons';
@@ -104,6 +103,8 @@ import {
   isRingOut,
 } from './core/damage';
 import { formatBattleNumber } from './core/damageText';
+import { resolveWindVisual } from './core/windVisual';
+import type { WindVisual } from './core/windVisual';
 import {
   addUtility,
   applyMedkit,
@@ -287,6 +288,11 @@ function easeOutCubic(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
   const inv = 1 - clamped;
   return 1 - inv * inv * inv;
+}
+
+function smoothStep01(value: number): number {
+  const t = Math.min(1, Math.max(0, value));
+  return t * t * (3 - 2 * t);
 }
 
 // Вершины звезды с чередованием внешнего и внутреннего радиусов (искры и эмблемы).
@@ -521,6 +527,36 @@ const BOOSTER_HUD = {
   radius: 10,
   backgroundAlpha: 0.58,
   rowGapFromUtility: 1.6,
+} as const;
+
+// Визуал HUD-индикатора ветра (ui_ux.md §2): тёмная капсула под плашкой статуса,
+// бегущие шевроны/линии потока и крупная белая подпись. Размеры — в design px.
+const WIND_HUD = {
+  paddingX: 12,
+  chevronHalfHeight: 5.5,
+  chevronHalfWidth: 3.6,
+  chevronLineWidth: 2.2,
+  chevronFadeFraction: 0.24,
+  streakLineHeight: 1.6,
+  streakFadeFraction: 0.22,
+  streakLaneFractions: [-0.52, 0.46, -0.2, 0.3, -0.68, 0.66] as const,
+  streakMinLengthFactor: 0.12,
+  streakMaxLengthFactor: 0.22,
+  glowColor: 0xbfe4ff,
+  glowLineWidth: 1.25,
+  glowInset: 0.75,
+  streakColor: 0xd8f1ff,
+  chevronColor: 0xffffff,
+  calmIconColor: 0xffffff,
+  calmIconAlpha: 0.36,
+  calmIconLineWidth: 1.6,
+  calmIconOffsetX: 12,
+  calmIconLengths: [11, 15, 8] as const,
+  calmIconRowOffsets: [-4.5, 0, 4.5] as const,
+  calmTextAlpha: 0.82,
+  textStroke: '#0c101a',
+  textStrokeThickness: 3,
+  shakeWavesPerCycle: 4,
 } as const;
 
 // Визуал виртуальных стиков (Спринт 2): тёмные scrim-базы, светлая ручка, лёгкий акцент луча прицела.
@@ -867,6 +903,8 @@ export class GameScene extends Phaser.Scene {
   private enemyAmmo!: Record<string, number>;
   private wind = 0;
   private previousWind: number | null = null;
+  /** Накопленное реальное время анимации HUD-ветра (мс); сбрасывается на смене ветра. */
+  private windAnimMs = 0;
   private playerFuel: number = MOVEMENT.maxFuel;
   private moveLeftHeld = false;
   private moveRightHeld = false;
@@ -967,7 +1005,6 @@ export class GameScene extends Phaser.Scene {
   private fireButton3D!: Button3D;
   private windGraphics!: Phaser.GameObjects.Graphics;
   private windText!: Phaser.GameObjects.Text;
-  private levelText!: Phaser.GameObjects.Text;
   private utilityText!: Phaser.GameObjects.Text;
   private fuelGraphics!: Phaser.GameObjects.Graphics;
   private turnTimerGraphics!: Phaser.GameObjects.Graphics;
@@ -1110,7 +1147,6 @@ export class GameScene extends Phaser.Scene {
     this.createResultLayer();
     // Раскладываем HUD/оверлеи/результат под текущий размер окна (и safe-area).
     this.applyViewportLayout();
-    this.updateLevelHud();
     this.bindInput();
     this.updateHud();
     this.updateWindHud();
@@ -1146,6 +1182,8 @@ export class GameScene extends Phaser.Scene {
     this.handleOverlayHotkeys();
     this.validatePointerGestures();
     this.background.update(delta);
+    // Живая анимация HUD-ветра идёт по реальному времени кадра (не зависит от hitstop/slow-mo).
+    this.updateWindAnimation(delta);
     if (this.weaponSelectorOpen && !this.isPlayerControl()) {
       this.closeWeaponSelector();
     }
@@ -1375,6 +1413,7 @@ export class GameScene extends Phaser.Scene {
       (this.meta ? safeMultiplier(this.meta.request.enemyScaling.damageMultiplier) : 1);
     this.wind = 0;
     this.previousWind = null;
+    this.windAnimMs = 0;
     this.playerFuel = this.playerMaxFuel;
     this.moveLeftHeld = false;
     this.moveRightHeld = false;
@@ -2197,7 +2236,6 @@ export class GameScene extends Phaser.Scene {
       .setFontSize(L.hpLabelSize);
     this.statusText.setPosition(L.centerX, L.statusY);
     this.updateStatus(this.statusText.text);
-    this.levelText.setPosition(L.centerX, L.levelY).setFontSize(L.levelSize);
     this.windText.setPosition(L.windCenterX, L.windTextY).setFontSize(L.windTextSize);
     this.utilityText.setPosition(L.hpLeftX, L.utilityY).setFontSize(L.utilitySize);
     this.angleText.setPosition(L.anglePillX, L.aimValueY).setFontSize(L.aimValueSize);
@@ -2558,12 +2596,17 @@ export class GameScene extends Phaser.Scene {
     this.statusText = this.add
       .text(L.centerX, L.statusY, '', textStyle(L.statusSize, UI.textLight))
       .setOrigin(0.5, 0.5);
-    this.levelText = this.add
-      .text(L.centerX, L.levelY, '', textStyle(L.levelSize, UI.textMuted))
-      .setOrigin(0.5, 0.5);
     this.windText = this.add
-      .text(L.windCenterX, L.windTextY, '', textStyle(L.windTextSize, UI.textMuted))
-      .setOrigin(0.5, 0);
+      .text(
+        L.windCenterX,
+        L.windTextY,
+        '',
+        textStyle(L.windTextSize, UI.textLight, {
+          stroke: WIND_HUD.textStroke,
+          strokeThickness: Math.max(2, Math.round(WIND_HUD.textStrokeThickness * L.scale)),
+        }),
+      )
+      .setOrigin(0.5, 0.5);
     this.utilityText = this.add.text(
       L.hpLeftX,
       L.utilityY,
@@ -2594,7 +2637,6 @@ export class GameScene extends Phaser.Scene {
       this.hpLabelLeftText,
       this.hpLabelRightText,
       this.statusText,
-      this.levelText,
       this.windText,
       this.utilityText,
       this.angleText,
@@ -7592,7 +7634,7 @@ export class GameScene extends Phaser.Scene {
       L.hpBarY + L.hpBarHeight,
       L.hpLabelY + L.hpLabelSize * 1.4,
       L.utilityY + L.utilitySize * 1.4,
-      L.windTextY + L.windTextSize * 1.4,
+      L.windBarY + L.windBarHeight,
       L.timerY + L.timerHeight,
       L.pauseY + L.pauseHeight / 2,
     );
@@ -8544,6 +8586,7 @@ export class GameScene extends Phaser.Scene {
       this.wind = 0;
       this.previousWind = null;
     }
+    this.windAnimMs = 0;
     this.updateWindHud();
     this.updateSuddenDeathState();
 
@@ -9417,62 +9460,190 @@ export class GameScene extends Phaser.Scene {
     this.statusText.setFontSize(Math.max(L.statusMinSize, Math.round(L.statusSize * scale)));
   }
 
-  /** Строка HUD «УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N» (белый текст). */
-  private updateLevelHud(): void {
-    if (!this.levelText || !this.level) return;
-    this.levelText.setText(this.getLevelPhaseLabel());
-    this.levelText.setColor(UI.textLight);
+  /** Обновляет подпись/стиль HUD-ветра и перерисовывает индикатор (смена ветра, resize). */
+  private updateWindHud(): void {
+    this.background?.setWind(this.wind);
+    if (!this.hudReady || !this.windGraphics || !this.windText || !this.hud) return;
+    const L = this.hud;
+    const visual = resolveWindVisual(this.wind);
+    this.windText.setPosition(L.windCenterX, L.windTextY);
+    this.windText.setFontSize(L.windTextSize);
+    this.windText.setColor(UI.textLight);
+    this.windText.setAlpha(visual.tier === 'calm' ? WIND_HUD.calmTextAlpha : 1);
+    this.windText.setStroke(
+      WIND_HUD.textStroke,
+      Math.max(2, Math.round(WIND_HUD.textStrokeThickness * L.scale)),
+    );
+    this.windText.setText(visual.label);
+    this.drawWindHudFrame();
   }
 
-  /** Перерисовывает шкалу ветра; вызывается только при смене ветра (начало хода). */
-  private updateWindHud(): void {
+  /** Непрерывная анимация HUD-ветра по реальному delta кадра (не зависит от hitstop/slow-mo). */
+  private updateWindAnimation(deltaMs: number): void {
+    if (!this.hudReady || !this.windGraphics || !this.windText || !this.hud) return;
+    const visual = resolveWindVisual(this.wind);
+    if (visual.cycleMs <= 0) return;
+    const safeDelta = Number.isFinite(deltaMs) && deltaMs > 0 ? deltaMs : 0;
+    if (safeDelta <= 0) return;
+    this.windAnimMs = (this.windAnimMs + safeDelta) % visual.cycleMs;
+    this.drawWindHudFrame();
+  }
+
+  /** Полный кадр индикатора ветра: капсула, шевроны/потоки, подпись и вибрация шторма. */
+  private drawWindHudFrame(): void {
     const g = this.windGraphics;
-    if (!g || !this.hud) return;
     const L = this.hud;
-    const centerX = L.windCenterX;
-    const barWidth = L.windBarWidth;
-    const barHeight = L.windBarHeight;
-    const x = centerX - barWidth / 2;
-    const y = L.windBarY;
-    const maxAbs = Math.max(Math.abs(WIND.min), Math.abs(WIND.max));
-    const midY = y + barHeight / 2;
-    const maxLength = barWidth / 2 - L.windArrowReserve;
-
-    g.clear();
-    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
-    g.fillRoundedRect(x, y, barWidth, barHeight, Math.min(6, barHeight / 2));
-    // Центральная отметка.
-    g.fillStyle(toPhaserColor(UI.textLight), 0.85);
-    g.fillRect(centerX - 1, y - 2, 2, barHeight + 4);
-
-    if (this.wind !== 0) {
-      const length = Math.max(6, (Math.abs(this.wind) / maxAbs) * maxLength);
-      g.fillStyle(toPhaserColor(UI.gold), 1);
-      if (this.wind > 0) {
-        g.fillRoundedRect(centerX, y + 2, length, barHeight - 4, 3);
-        g.fillTriangle(
-          centerX + length + L.windArrowTip,
-          midY,
-          centerX + length,
-          y - 1,
-          centerX + length,
-          y + barHeight + 1,
-        );
-      } else {
-        g.fillRoundedRect(centerX - length, y + 2, length, barHeight - 4, 3);
-        g.fillTriangle(
-          centerX - length - L.windArrowTip,
-          midY,
-          centerX - length,
-          y - 1,
-          centerX - length,
-          y + barHeight + 1,
-        );
-      }
+    if (!g || !L || !this.windText) return;
+    const visual = resolveWindVisual(this.wind);
+    const s = L.scale;
+    const cycleMs = visual.cycleMs;
+    const phase = cycleMs > 0 ? (this.windAnimMs % cycleMs) / cycleMs : 0;
+    let shakeX = 0;
+    if (visual.shakePx > 0 && cycleMs > 0) {
+      const wave = Math.sin(
+        (this.windAnimMs / cycleMs) * Math.PI * 2 * WIND_HUD.shakeWavesPerCycle,
+      );
+      shakeX = wave * visual.shakePx * s;
     }
 
-    const sign = this.wind > 0 ? '+' : '';
-    this.windText.setText(`${sign}${this.wind}`);
+    const width = L.windBarWidth;
+    const height = L.windBarHeight;
+    const x = L.windCenterX - width / 2 + shakeX;
+    const y = L.windBarY;
+    const midY = y + height / 2;
+
+    g.clear();
+    // Тёмная полупрозрачная капсула (Dark Scrim) со скруглением 8 design px.
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
+    g.fillRoundedRect(x, y, width, height, L.windBarRadius);
+
+    if (visual.glowAlpha > 0) {
+      const inset = Math.max(0.5, WIND_HUD.glowInset * s);
+      const glowWidth = Math.max(1, width - inset * 2);
+      const glowHeight = Math.max(1, height - inset * 2);
+      g.lineStyle(
+        Math.max(1, WIND_HUD.glowLineWidth * s),
+        WIND_HUD.glowColor,
+        visual.glowAlpha,
+      );
+      g.strokeRoundedRect(
+        x + inset,
+        y + inset,
+        glowWidth,
+        glowHeight,
+        Math.max(0, L.windBarRadius - inset),
+      );
+    }
+
+    if (visual.tier === 'calm') {
+      this.drawCalmWindIcon(g, x, midY, s);
+    } else {
+      this.drawWindStreaks(g, visual, phase, x, y, width, height, s);
+      this.drawWindChevrons(g, visual, phase, x, width, midY, s);
+    }
+
+    this.windText.setPosition(L.windCenterX + shakeX, L.windTextY);
+  }
+
+  /** Тусклая статичная иконка ветра слева в капсуле при штиле. */
+  private drawCalmWindIcon(
+    g: Phaser.GameObjects.Graphics,
+    capsuleX: number,
+    midY: number,
+    scale: number,
+  ): void {
+    const startX = capsuleX + WIND_HUD.calmIconOffsetX * scale;
+    g.lineStyle(
+      Math.max(1, WIND_HUD.calmIconLineWidth * scale),
+      WIND_HUD.calmIconColor,
+      WIND_HUD.calmIconAlpha,
+    );
+    WIND_HUD.calmIconRowOffsets.forEach((rowOffset, index) => {
+      const lineY = midY + rowOffset * scale;
+      const length = WIND_HUD.calmIconLengths[index] * scale;
+      g.lineBetween(startX, lineY, startX + length, lineY);
+    });
+  }
+
+  /** Плавное затухание у краёв капсулы: появление с одного края и исчезание у другого. */
+  private windEdgeFade(t: number, fraction: number): number {
+    const fadeIn = smoothStep01(t / fraction);
+    const fadeOut = smoothStep01((1 - t) / fraction);
+    return fadeIn * fadeOut;
+  }
+
+  /** Тонкие линии потока, бегущие в сторону ветра. */
+  private drawWindStreaks(
+    g: Phaser.GameObjects.Graphics,
+    visual: WindVisual,
+    phase: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    scale: number,
+  ): void {
+    const count = Math.min(visual.streakCount, WIND_HUD.streakLaneFractions.length);
+    if (count <= 0 || visual.direction === 0) return;
+    const pad = WIND_HUD.paddingX * scale;
+    const left = x + pad;
+    const right = x + width - pad;
+    const travel = Math.max(1, right - left);
+    const edgeInset = Math.max(2, 4 * scale);
+    const minX = x + edgeInset;
+    const maxX = x + width - edgeInset;
+    const midY = y + height / 2;
+    const lineWidth = Math.max(1, WIND_HUD.streakLineHeight * scale);
+    const lengthRange = WIND_HUD.streakMaxLengthFactor - WIND_HUD.streakMinLengthFactor;
+
+    for (let i = 0; i < count; i += 1) {
+      const t = ((phase + (i + 0.35) / count) % 1 + 1) % 1;
+      const fade = this.windEdgeFade(t, WIND_HUD.streakFadeFraction);
+      if (fade <= 0.001) continue;
+      const laneY = midY + WIND_HUD.streakLaneFractions[i] * height * 0.36;
+      const lengthFactor =
+        WIND_HUD.streakMinLengthFactor + lengthRange * ((i % 3) / 2);
+      const length = Math.max(2, travel * lengthFactor);
+      const head = left + visual.direction * t * travel;
+      const tail = head - visual.direction * length;
+      const fromX = Math.min(maxX, Math.max(minX, Math.min(tail, head)));
+      const toX = Math.min(maxX, Math.max(minX, Math.max(tail, head)));
+      if (toX - fromX <= 0.5) continue;
+      g.lineStyle(lineWidth, WIND_HUD.streakColor, visual.streakAlpha * fade);
+      g.lineBetween(fromX, laneY, toX, laneY);
+    }
+  }
+
+  /** Угловатые шевроны «>»/«<», бегущие в сторону ветра с затуханием у краёв. */
+  private drawWindChevrons(
+    g: Phaser.GameObjects.Graphics,
+    visual: WindVisual,
+    phase: number,
+    x: number,
+    width: number,
+    midY: number,
+    scale: number,
+  ): void {
+    const count = visual.chevronCount;
+    if (count <= 0 || visual.direction === 0) return;
+    const pad = WIND_HUD.paddingX * scale;
+    const left = x + pad;
+    const right = x + width - pad;
+    const travel = Math.max(1, right - left);
+    const halfH = WIND_HUD.chevronHalfHeight * scale;
+    const halfW = WIND_HUD.chevronHalfWidth * scale;
+    const lineWidth = Math.max(1, WIND_HUD.chevronLineWidth * scale);
+    const dir = visual.direction;
+
+    for (let i = 0; i < count; i += 1) {
+      const t = ((phase + i / count) % 1 + 1) % 1;
+      const fade = this.windEdgeFade(t, WIND_HUD.chevronFadeFraction);
+      if (fade <= 0.001) continue;
+      const px = left + dir * t * travel;
+      g.lineStyle(lineWidth, WIND_HUD.chevronColor, visual.chevronAlpha * fade);
+      g.lineBetween(px - dir * halfW, midY - halfH, px + dir * halfW, midY);
+      g.lineBetween(px + dir * halfW, midY, px - dir * halfW, midY + halfH);
+    }
   }
 
   /** Перерисовывает запас топлива; вызывается при изменении топлива и начале хода. */

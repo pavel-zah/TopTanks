@@ -11,6 +11,8 @@ import {
   computeViewportMetrics,
   computeViewportMetricsFromPixels,
   normalizeSafeArea,
+  STICK_SHIFT_X_RATIO,
+  STICK_SHIFT_Y_RATIO,
 } from './viewportLayout.ts';
 
 function assertClose(actual, expected, epsilon = 1e-6, label = '') {
@@ -18,6 +20,14 @@ function assertClose(actual, expected, epsilon = 1e-6, label = '') {
     Math.abs(actual - expected) <= epsilon,
     `${label}: ${actual} vs ${expected}`,
   );
+}
+
+function rectIntersectsCircle(cx, cy, radius, left, top, right, bottom) {
+  const nearestX = Math.max(left, Math.min(cx, right));
+  const nearestY = Math.max(top, Math.min(cy, bottom));
+  const dx = cx - nearestX;
+  const dy = cy - nearestY;
+  return dx * dx + dy * dy < radius * radius - 1e-6;
 }
 
 test('clampDevicePixelRatio: ограничивает DPR сверху двойкой и не ломается на мусоре', () => {
@@ -253,7 +263,12 @@ test('HUD: при любом размере все элементы в пред�
       // Центральная таблетка, ветер.
       withinX(L.centerX, L.centerPillWidth / 2, 'center pill');
       assert.ok(L.centerPillY - L.centerPillHeight / 2 >= safe.top - 0.5);
-      assert.ok(L.windTextY + L.windTextSize <= c.h, `${label}: ветер в экране`);
+      withinX(L.windCenterX, L.windBarWidth / 2, 'wind capsule');
+      withinY(L.windBarY + L.windBarHeight / 2, L.windBarHeight / 2, 'wind capsule');
+      assert.ok(
+        L.windBarY >= L.centerPillY + L.centerPillHeight / 2 - 0.5,
+        `${label}: капсула ветра ниже центральной плашки`,
+      );
 
       // Таймер (только полоса без числового текста) и пауза.
       assert.ok(L.timerX >= safe.left, `${label}: таймер`);
@@ -273,13 +288,13 @@ test('HUD: при любом размере все элементы в пред�
         L.timerY + L.timerHeight,
         L.pauseY + L.pauseHeight / 2,
         L.viewButtonY + L.viewButtonHeight / 2,
-        L.windTextY + L.windTextSize,
+        L.windBarY + L.windBarHeight,
         L.centerPillY + L.centerPillHeight / 2,
       );
       withinX(L.viewButtonX, L.viewButtonWidth / 2, 'view button');
       withinY(L.viewButtonY, L.viewButtonHeight / 2, 'view button');
       assert.ok(L.viewButtonY - L.viewButtonHeight / 2 >= L.pauseY + L.pauseHeight / 2 + 0.5, `${label}: обзор ниже паузы`);
-      assert.ok(L.viewButtonY - L.viewButtonHeight / 2 >= L.windTextY + L.windTextSize, `${label}: обзор ниже ветра`);
+      assert.ok(L.viewButtonY - L.viewButtonHeight / 2 >= L.windBarY + L.windBarHeight, `${label}: обзор ниже ветра`);
       assert.ok(L.viewButtonY >= L.centerPillY + L.centerPillHeight / 2, `${label}: обзор ниже центральной таблетки`);
       assert.equal('panLeftX' in L, false, `${label}: старых стрелок панорамы нет`);
       assert.equal('panRightX' in L, false, `${label}: старых стрелок панорамы нет`);
@@ -353,13 +368,74 @@ test('HUD: при любом размере все элементы в пред�
       withinY(L.fuelY, L.fuelHeight / 2, 'fuel pill');
       assert.ok(L.fuelPillWidth > 0 && L.fuelPillWidth <= 200 * L.controlScale + 0.5, `${label}: ширина топлива`);
       assert.ok(L.fuelLabelY < L.fuelY, `${label}: подпись топлива над полосой`);
-      assert.ok(
-        L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft - 0.5,
-        `${label}: топливо не перекрывает кнопку выбора оружия`,
-      );
+      const fuelLeft = L.fuelPillX - L.fuelPillWidth / 2;
+      const fuelRight = L.fuelPillX + L.fuelPillWidth / 2;
+      const fuelTop = L.fuelY - L.fuelHeight / 2;
+      const fuelBottom = L.fuelY + L.fuelHeight / 2;
+      if (L.fuelAboveGroup) {
+        assert.ok(
+          fuelBottom <= groupTop - 0.5,
+          `${label}: поднятое топливо выше группы кнопок`,
+        );
+        assert.ok(
+          !rectIntersectsCircle(
+            L.leftStickX,
+            L.leftStickY,
+            L.stickHitRadius,
+            fuelLeft,
+            fuelTop,
+            fuelRight,
+            fuelBottom,
+          ),
+          `${label}: топливо не в зоне левого стика`,
+        );
+        assert.ok(
+          !rectIntersectsCircle(
+            L.rightStickX,
+            L.rightStickY,
+            L.stickHitRadius,
+            fuelLeft,
+            fuelTop,
+            fuelRight,
+            fuelBottom,
+          ),
+          `${label}: топливо не в зоне правого стика`,
+        );
+      } else {
+        assert.ok(
+          L.fuelPillWidth >= 96 * L.controlScale - 0.5,
+          `${label}: топливо в ряду не уже minFuelWidth`,
+        );
+        assert.ok(
+          fuelRight <= groupLeft - 0.5,
+          `${label}: топливо не перекрывает кнопку выбора оружия`,
+        );
+        assert.ok(
+          !rectIntersectsCircle(
+            L.leftStickX,
+            L.leftStickY,
+            L.stickHitRadius,
+            fuelLeft,
+            fuelTop,
+            fuelRight,
+            fuelBottom,
+          ),
+          `${label}: топливо не в зоне левого стика`,
+        );
+        assertClose(
+          fuelLeft,
+          L.fuelStartX,
+          1e-6,
+          `${label}: подпись у левого края топлива`,
+        );
+      }
       assert.ok(
         groupLeft >= L.leftStickX + L.stickBaseRadius - 0.5,
         `${label}: группа правее левого стика`,
+      );
+      assert.ok(
+        groupLeft >= L.leftStickX + L.stickHitRadius - 0.5,
+        `${label}: группа не заходит в зону левого стика`,
       );
 
       // Кнопка выбора оружия и «ОГОНЬ!»: в safe-area, левее правого стика и ниже УГОЛ/СИЛЫ.
@@ -483,6 +559,96 @@ test('HUD: при любом размере все элементы в пред�
   }
 });
 
+test('HUD: центральная плашка компактная, только статус по центру, без полей уровня', () => {
+  for (const c of HUD_CASES) {
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe: c.safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    assert.equal('levelY' in L, false, `${c.name}: в раскладке нет levelY`);
+    assert.equal('levelSize' in L, false, `${c.name}: в раскладке нет levelSize`);
+    assertClose(L.centerPillHeight / L.scale, 44, 1e-6, `${c.name}: высота плашки 44`);
+    assertClose(L.centerPillWidth / L.scale, 310, 1e-6, `${c.name}: ширина плашки 310`);
+    assertClose(L.centerPillRadius / L.scale, 10, 1e-6, `${c.name}: радиус плашки 10`);
+    assertClose(L.statusY, L.centerPillY, 1e-6, `${c.name}: статус по центру плашки`);
+    assert.equal(
+      L.statusSize,
+      Math.max(8, Math.round(17 * L.scale)),
+      `${c.name}: шрифт статуса 17`,
+    );
+    assert.equal(
+      L.statusMinSize,
+      Math.max(8, Math.round(11 * L.scale)),
+      `${c.name}: минимальный шрифт статуса 11`,
+    );
+    assertClose(
+      L.statusHorizontalPadding / L.scale,
+      34,
+      1e-6,
+      `${c.name}: горизонтальный отступ статуса 34`,
+    );
+  }
+});
+
+test('HUD: капсула ветра 196×34 design px, radius 8, под центральной плашкой без пересечений', () => {
+  for (const c of HUD_CASES) {
+    const safe = normalizeSafeArea(c.safe);
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    assertClose(L.windBarWidth / L.scale, 196, 1e-6, `${c.name}: ширина капсулы 196`);
+    assertClose(L.windBarHeight / L.scale, 34, 1e-6, `${c.name}: высота капсулы 34`);
+    assertClose(L.windBarRadius / L.scale, 8, 1e-6, `${c.name}: радиус капсулы 8`);
+    assert.equal(
+      L.windTextSize,
+      Math.max(8, Math.round(18 * L.scale)),
+      `${c.name}: шрифт силы 18`,
+    );
+    assertClose(
+      L.windTextY,
+      L.windBarY + L.windBarHeight / 2,
+      1e-6,
+      `${c.name}: подпись по центру капсулы`,
+    );
+    assert.ok(
+      L.windTextY - L.windTextSize / 2 >= L.windBarY - 0.5,
+      `${c.name}: подпись не выходит сверху капсулы`,
+    );
+    assert.ok(
+      L.windTextY + L.windTextSize / 2 <= L.windBarY + L.windBarHeight + 0.5,
+      `${c.name}: подпись не выходит снизу капсулы`,
+    );
+    const centerBottom = L.centerPillY + L.centerPillHeight / 2;
+    assertClose(
+      L.windBarY - centerBottom,
+      6 * L.scale,
+      1e-6,
+      `${c.name}: зазор 6 design px под плашкой`,
+    );
+    assert.ok(L.windBarY >= centerBottom, `${c.name}: капсула ниже центральной плашки`);
+    const capsuleLeft = L.windCenterX - L.windBarWidth / 2;
+    const capsuleRight = L.windCenterX + L.windBarWidth / 2;
+    const capsuleBottom = L.windBarY + L.windBarHeight;
+    assert.ok(capsuleLeft >= safe.left - 0.5, `${c.name}: капсула слева в safe-area`);
+    assert.ok(capsuleRight <= c.w - safe.right + 0.5, `${c.name}: капсула справа в safe-area`);
+    assert.ok(L.windBarY >= safe.top - 0.5, `${c.name}: капсула сверху в safe-area`);
+    assert.ok(capsuleBottom <= c.h - safe.bottom + 0.5, `${c.name}: капсула снизу в safe-area`);
+    assert.ok(
+      L.viewButtonY - L.viewButtonHeight / 2 >= capsuleBottom - 0.5,
+      `${c.name}: кнопка «Обзор» ниже капсулы ветра`,
+    );
+    assert.equal('windArrowReserve' in L, false, `${c.name}: нет устаревшего windArrowReserve`);
+    assert.equal('windArrowTip' in L, false, `${c.name}: нет устаревшего windArrowTip`);
+  }
+});
+
 test('HUD: кнопка «Обзор» прижата к правому краю паузы и доступна на всех экранах', () => {
   for (const c of HUD_CASES) {
     const L = computeHudLayout({
@@ -553,7 +719,7 @@ test('HUD: панель выбора оружия привязана к прав
   }
 });
 
-test('HUD: кнопка «ОГОНЬ!» компактная, жёлтая геометрия 130×64 и скругление 10', () => {
+test('HUD: кнопка «ОГОНЬ!» 170×80 design px, шрифт 34 и скругление 10', () => {
   for (const c of HUD_CASES) {
     const L = computeHudLayout({
       cssWidth: c.w,
@@ -562,10 +728,231 @@ test('HUD: кнопка «ОГОНЬ!» компактная, жёлтая ге�
       touch: c.touch,
       weaponRows: 3,
     });
-    assertClose(L.fireWidth / L.controlScale, 130, 1e-6, `${c.name}: ширина 130`);
-    assertClose(L.fireHeight / L.controlScale, 64, 1e-6, `${c.name}: высота 64`);
+    assertClose(L.fireWidth / L.controlScale, 170, 1e-6, `${c.name}: ширина 170`);
+    assertClose(L.fireHeight / L.controlScale, 80, 1e-6, `${c.name}: высота 80`);
     assertClose(L.fireRadius / L.controlScale, 10, 1e-6, `${c.name}: радиус 10`);
+    assert.equal(
+      L.fireFontSize,
+      Math.max(8, Math.round(34 * L.controlScale)),
+      `${c.name}: шрифт 34`,
+    );
     assert.ok(L.fireFontSize >= 8);
+  }
+});
+
+test('HUD: стики ровно 1.5× и сдвинуты внутрь на 6–8% safe-area', () => {
+  assert.ok(STICK_SHIFT_X_RATIO >= 0.06 && STICK_SHIFT_X_RATIO <= 0.08);
+  assert.ok(STICK_SHIFT_Y_RATIO >= 0.06 && STICK_SHIFT_Y_RATIO <= 0.08);
+  for (const c of HUD_CASES) {
+    const safe = normalizeSafeArea(c.safe);
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const innerW = c.w - safe.left - safe.right;
+    const innerH = c.h - safe.top - safe.bottom;
+    const margin = 18 * L.controlScale;
+    assertClose(L.stickBaseRadius / L.controlScale, 111, 1e-6, `${c.name}: база 1.5×74`);
+    assertClose(L.stickKnobRadius / L.controlScale, 42, 1e-6, `${c.name}: ручка 1.5×28`);
+    assertClose(L.stickKnobTravel / L.controlScale, 63, 1e-6, `${c.name}: ход 1.5×42`);
+
+    const leftShift = L.leftStickX - (safe.left + margin + L.stickBaseRadius);
+    const rightShift =
+      c.w - safe.right - margin - L.stickBaseRadius - L.rightStickX;
+    const verticalShift =
+      c.h - safe.bottom - margin - L.stickBaseRadius - L.leftStickY;
+    assertClose(leftShift / innerW, STICK_SHIFT_X_RATIO, 1e-6, `${c.name}: сдвиг влево-вправо`);
+    assertClose(rightShift / innerW, STICK_SHIFT_X_RATIO, 1e-6, `${c.name}: сдвиг вправо-влево`);
+    assertClose(verticalShift / innerH, STICK_SHIFT_Y_RATIO, 1e-6, `${c.name}: подъём стиков`);
+    assert.ok(leftShift / innerW >= 0.06 && leftShift / innerW <= 0.08);
+    assert.ok(rightShift / innerW >= 0.06 && rightShift / innerW <= 0.08);
+    assert.ok(verticalShift / innerH >= 0.06 && verticalShift / innerH <= 0.08);
+    assert.ok(leftShift > 0 && verticalShift > 0, `${c.name}: стики сдвинуты внутрь`);
+
+    // Блок УГОЛ/СИЛА привязан к верхнему краю базы левого стика с зазором 17 design px.
+    const pillsBottom = L.aimPillY + L.aimPillHeight / 2;
+    const stickTop = L.leftStickY - L.stickBaseRadius;
+    assertClose(
+      (stickTop - pillsBottom) / L.controlScale,
+      17,
+      1e-6,
+      `${c.name}: зазор УГОЛ/СИЛА над левым стиком`,
+    );
+    assert.ok(
+      L.powerScaleY + L.powerScaleHeight / 2 + L.powerScaleTickOverhang <=
+        L.aimPillY - L.aimPillHeight / 2 + 0.5,
+      `${c.name}: шкала силы выше пилюль`,
+    );
+  }
+});
+
+test('HUD: «ОГОНЬ!» +25–30% и переключатель оружия той же высоты 80 design px', () => {
+  for (const c of HUD_CASES) {
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe: c.safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const fireW = L.fireWidth / L.controlScale;
+    const fireH = L.fireHeight / L.controlScale;
+    assert.ok(fireW >= 170 && fireW <= 185, `${c.name}: ширина ОГОНЬ в 170–185`);
+    assert.ok(fireH >= 74 && fireH <= 80, `${c.name}: высота ОГОНЬ в 74–80`);
+    assert.ok(
+      L.fireWidth / (130 * L.controlScale) >= 1.25 - 1e-6,
+      `${c.name}: ширина выросла на ≥25%`,
+    );
+    assert.ok(
+      L.fireHeight / (64 * L.controlScale) >= 1.25 - 1e-6,
+      `${c.name}: высота выросла на ≥25%`,
+    );
+    assertClose(
+      L.weaponToggleHeight,
+      L.fireHeight,
+      1e-6,
+      `${c.name}: высота переключателя = высоте ОГОНЬ`,
+    );
+    assertClose(
+      L.weaponToggleHeight / L.controlScale,
+      80,
+      1e-6,
+      `${c.name}: высота переключателя 80`,
+    );
+    assertClose(
+      L.weaponToggleWidth / L.controlScale,
+      106,
+      1e-6,
+      `${c.name}: ширина переключателя 106`,
+    );
+    assertClose(
+      L.weaponToggleIconSize / L.controlScale,
+      58,
+      1e-6,
+      `${c.name}: иконка оружия 58`,
+    );
+    assertClose(L.weaponToggleIconOffsetY, 0, 1e-6, `${c.name}: иконка по центру высоты`);
+    assertClose(L.weaponToggleArrowOffsetY, 0, 1e-6, `${c.name}: стрелки по центру высоты`);
+  }
+});
+
+test('HUD: топливо в нижнем ряду или над группой кнопок на узких экранах', () => {
+  const aboveGroupCases = new Set([
+    '4:3',
+    'Портрет планшета',
+    'Узкий телефон',
+    'Мини-телефон портрет',
+  ]);
+  let rowCases = 0;
+  let aboveCases = 0;
+  for (const c of HUD_CASES) {
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe: c.safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const expectAbove = aboveGroupCases.has(c.name);
+    assert.equal(
+      L.fuelAboveGroup,
+      expectAbove,
+      `${c.name}: ожидаемый режим размещения топлива`,
+    );
+    const groupLeft = Math.min(
+      L.weaponToggleX - L.weaponToggleWidth / 2,
+      L.fireX - L.fireWidth / 2,
+    );
+    const groupRight = Math.max(
+      L.weaponToggleX + L.weaponToggleWidth / 2,
+      L.fireX + L.fireWidth / 2,
+    );
+    const groupTop = Math.min(
+      L.weaponToggleY - L.weaponToggleHeight / 2,
+      L.fireY - L.fireHeight / 2,
+    );
+    if (L.fuelAboveGroup) {
+      aboveCases += 1;
+      assert.ok(
+        L.fuelPillX >= groupLeft - 0.5 && L.fuelPillX <= groupRight + 0.5,
+        `${c.name}: поднятое топливо по центру группы`,
+      );
+      assert.ok(
+        L.fuelY + L.fuelHeight / 2 <= groupTop - 0.5,
+        `${c.name}: поднятое топливо выше группы`,
+      );
+      const gap = groupTop - (L.fuelY + L.fuelHeight / 2);
+      assert.ok(gap > 0 && gap <= 12 * L.controlScale, `${c.name}: зазор над группой`);
+    } else {
+      rowCases += 1;
+      assert.ok(
+        L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft - 0.5,
+        `${c.name}: топливо в ряду левее группы`,
+      );
+      assert.ok(
+        L.fuelPillX - L.fuelPillWidth / 2 >=
+          L.leftStickX + L.stickBaseRadius - 0.5,
+        `${c.name}: топливо в ряду правее левого стика`,
+      );
+    }
+  }
+  assert.ok(rowCases > 0 && aboveCases > 0, 'проверены оба режима топлива');
+});
+
+test('HUD: нижний ряд адаптивно ужимается только на тесных экранах', () => {
+  const wide = computeHudLayout({
+    cssWidth: 1280,
+    cssHeight: 720,
+    touch: false,
+    weaponRows: 3,
+  });
+  assertClose(wide.controlScale, wide.scale, 1e-6, 'desktop: controlScale = scale');
+  const touchLandscape = computeHudLayout({
+    cssWidth: 667,
+    cssHeight: 375,
+    touch: true,
+    weaponRows: 3,
+  });
+  assertClose(
+    touchLandscape.controlScale,
+    touchLandscape.scale * 1.15,
+    1e-6,
+    'touch landscape: полный touchControlBoost',
+  );
+  for (const [w, h] of [
+    [360, 640],
+    [900, 1200],
+  ]) {
+    const L = computeHudLayout({
+      cssWidth: w,
+      cssHeight: h,
+      touch: true,
+      weaponRows: 3,
+    });
+    assert.ok(
+      L.controlScale < L.scale * 1.15,
+      `${w}x${h}: нижний ряд ужат под ширину`,
+    );
+    assert.ok(L.controlScale > L.scale, `${w}x${h}: touch-boost сохраняется`);
+    const groupLeft = Math.min(
+      L.weaponToggleX - L.weaponToggleWidth / 2,
+      L.fireX - L.fireWidth / 2,
+    );
+    const groupRight = Math.max(
+      L.weaponToggleX + L.weaponToggleWidth / 2,
+      L.fireX + L.fireWidth / 2,
+    );
+    assert.ok(
+      groupLeft >= L.leftStickX + L.stickHitRadius - 0.5,
+      `${w}x${h}: группа правее зоны левого стика`,
+    );
+    assert.ok(
+      groupRight <= L.rightStickX - L.stickHitRadius + 0.5,
+      `${w}x${h}: группа левее зоны правого стика`,
+    );
   }
 });
 

@@ -67,8 +67,8 @@ const STYLE_ID = 'tt-r2-campaign-map-styles';
 
 const CAMPAIGN_MAP_CSS = `
 .tt-map-screen {
-  --tt-map-rail-left: clamp(112px, 13.5vw, 172px);
-  --tt-map-rail-right: clamp(118px, 14.5vw, 180px);
+  --tt-map-rail-left: clamp(112px, 16.4vw, 184px);
+  --tt-map-rail-right: clamp(118px, 16.9vw, 192px);
   position: relative;
   overflow: hidden;
   border-radius: 14px;
@@ -122,9 +122,9 @@ const CAMPAIGN_MAP_CSS = `
 
 .tt-map-settings.tt-btn {
   flex: 0 0 auto;
-  width: 44px;
-  min-height: 44px;
-  height: 44px;
+  width: 56px;
+  min-height: 56px;
+  height: 56px;
   padding: 0;
   border: none;
   border-radius: 10px;
@@ -143,17 +143,17 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-settings .tt-btn__label { display: none; }
 .tt-map-settings .tt-btn__icon { color: #ffffff; }
 .tt-map-settings .tt-btn__icon svg {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
 }
 
 .tt-xp-badge {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 4px 14px 4px 7px;
+  gap: 10px;
+  min-height: 56px;
+  padding: 4px 16px 4px 8px;
   border: none;
   border-radius: 10px;
   background: rgba(12, 16, 26, 0.58);
@@ -180,8 +180,8 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
 .tt-xp-badge__star svg { display: block; width: 100%; height: 100%; }
@@ -197,7 +197,7 @@ const CAMPAIGN_MAP_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 900;
   line-height: 1;
   color: #ffffff;
@@ -205,8 +205,8 @@ const CAMPAIGN_MAP_CSS = `
   pointer-events: none;
 }
 .tt-xp-badge .tt-progress {
-  width: 106px;
-  height: 10px;
+  width: 132px;
+  height: 12px;
   border-radius: 6px;
 }
 
@@ -217,10 +217,10 @@ const CAMPAIGN_MAP_CSS = `
   min-width: 0;
 }
 .tt-map-currency .tt-currency-pill {
-  min-height: 44px;
-  padding: 4px 16px 4px 8px;
+  min-height: 48px;
+  padding: 4px 15px 4px 7px;
   gap: 8px;
-  font-size: 19px;
+  font-size: 20px;
   border: none;
   border-radius: 10px;
   background: rgba(12, 16, 26, 0.58);
@@ -230,8 +230,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-currency .tt-currency-pill__icon,
 .tt-map-currency .tt-currency-pill__icon svg {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
 }
 .tt-map-currency .tt-currency-pill .tt-currency-pill__value {
   color: #ffffff;
@@ -245,8 +245,8 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   margin-left: 4px;
   padding: 0;
   border: 0;
@@ -264,8 +264,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-plus svg {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   filter: drop-shadow(0 1px 0 rgba(20, 46, 5, 0.55));
 }
 .tt-map-plus:hover { filter: brightness(1.08); }
@@ -674,6 +674,26 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-right > * {
   pointer-events: auto;
 }
+/* Пары «Подарок + Миссии» и «Награда + Ангар» центрируются между верхней
+   панелью и нижними кнопками; пустые зоны группы пропускают клики к карте. */
+.tt-map-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: clamp(28px, 3.5vh, 36px);
+  width: 100%;
+  min-height: 0;
+  pointer-events: none;
+}
+.tt-map-left > .tt-map-rail-group,
+.tt-map-right > .tt-map-rail-group {
+  pointer-events: none;
+}
+.tt-map-rail-group > * {
+  pointer-events: auto;
+}
 
 /* Frameless & Pop-Out кнопки: сама крупная SVG-иллюстрация — кнопка,
    снизу компактная тёмная полупрозрачная плашка с текстом. */
@@ -701,9 +721,17 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-side-btn,
 .tt-map-chest,
 .tt-map-hangar-btn {
-  --tt-prop-art-size: clamp(76px, 7vw, 92px);
   width: 100%;
   min-height: 0;
+}
+.tt-map-side-btn { --tt-prop-art-size: 106px; }
+.tt-map-chest,
+.tt-map-hangar-btn { --tt-prop-art-size: 110px; }
+.tt-map-side-btn .floating-prop-btn__plate,
+.tt-map-chest .floating-prop-btn__plate,
+.tt-map-hangar-btn .floating-prop-btn__plate {
+  margin-top: -14px;
+  padding: 5px 10px 6px;
 }
 .tt-map-side-btn .floating-prop-btn__art,
 .tt-map-chest .floating-prop-btn__art,
@@ -728,7 +756,7 @@ const CAMPAIGN_MAP_CSS = `
   50% { translate: 0 -5px; }
 }
 .tt-map-shop {
-  margin-top: auto;
+  flex: 0 0 auto;
 }
 .tt-map-side-btn.is-ready .tt-map-tile__label {
   color: #ffffff;
@@ -740,8 +768,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-missions .floating-prop-btn__plate {
   flex-direction: row;
-  gap: 6px;
-  padding: 3px 7px 3px 10px;
+  gap: 5px;
+  padding: 4px 5px 4px 7px;
 }
 
 .tt-map-tile__label {
@@ -750,10 +778,10 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   gap: 0;
   color: #ffffff;
-  font-size: 12px;
+  font-size: clamp(12px, 1.75vw, 17px);
   font-weight: 900;
   line-height: 1.05;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-align: center;
   white-space: nowrap;
@@ -763,16 +791,20 @@ const CAMPAIGN_MAP_CSS = `
   font-size: 16px;
   letter-spacing: 0.05em;
 }
+.tt-map-hangar-btn .tt-map-tile__label--big {
+  font-size: 22px;
+  letter-spacing: 0.04em;
+}
 .tt-map-tile__count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 40px;
-  padding: 2px 7px;
+  min-width: clamp(32px, 4vw, 44px);
+  padding: 3px clamp(5px, 0.7vw, 8px);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
-  font-size: 13px;
+  font-size: clamp(13px, 1.85vw, 18px);
   font-weight: 900;
   line-height: 1.05;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -811,7 +843,7 @@ const CAMPAIGN_MAP_CSS = `
   right: 11%;
   bottom: 11%;
   z-index: 2;
-  height: 11px;
+  height: 13px;
   overflow: hidden;
   border-radius: 6px;
   background: rgba(12, 16, 26, 0.72);
@@ -833,14 +865,14 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-chest__count {
   color: #ffffff;
-  font-size: 15px;
+  font-size: 22px;
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-map-chest__label {
   color: #ffffff;
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: 0.05em;
@@ -871,15 +903,15 @@ const CAMPAIGN_MAP_CSS = `
   width: 100%;
 }
 .tt-map-hangar-btn .floating-prop-btn__plate {
-  padding: 3px 12px 5px;
+  padding: 5px 14px 7px;
 }
 
 .tt-map-play-wrap {
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
   gap: 6px;
   width: 100%;
-  margin-top: auto;
 }
 .tt-map-streak {
   display: inline-flex;
@@ -964,17 +996,13 @@ const CAMPAIGN_MAP_CSS = `
   min-width: 0;
   max-width: 264px;
   padding: 8px 12px 8px 9px;
-  border: 0;
+  border: none;
   border-radius: 12px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(165deg, #8b5cf6 0%, #6d28d9 62%, #4c1d95 100%);
+  background: rgba(12, 16, 26, 0.62);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   color: #ffffff;
-  box-shadow:
-    0 5px 0 #2e1065,
-    0 10px 18px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-map-teaser__lock {
@@ -1046,6 +1074,8 @@ const CAMPAIGN_MAP_CSS = `
   height: 7px;
   margin-top: 2px;
   border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 /* --- Компактный ландшафт 640x360 / 844x390 --------------------------------- */
@@ -1093,6 +1123,7 @@ const CAMPAIGN_MAP_CSS = `
 
   .tt-map-left,
   .tt-map-right { gap: 3px; padding: 2px 0 1px; }
+  .tt-map-rail-group { gap: 12px; }
   .tt-map-side-btn,
   .tt-map-chest,
   .tt-map-hangar-btn { --tt-prop-art-size: 76px; }
@@ -1109,6 +1140,7 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 2px 5px 2px 7px; }
   .tt-map-tile__label { font-size: 10px; letter-spacing: 0.02em; }
   .tt-map-tile__label--big { font-size: 12px; }
+  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 12px; }
   .tt-map-tile__count {
     min-width: 30px;
     padding: 1px 5px;
@@ -1171,10 +1203,7 @@ const CAMPAIGN_MAP_CSS = `
     gap: 6px;
     padding: 5px 8px 5px 6px;
     border-radius: 12px;
-    box-shadow:
-      0 4px 0 #2e1065,
-      0 7px 12px rgba(8, 3, 28, 0.42),
-      inset 0 2px 0 rgba(255, 255, 255, 0.32);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
   }
   .tt-map-teaser__lock { width: 32px; height: 32px; }
   .tt-map-teaser__lock svg { width: 17px; height: 17px; }
@@ -1192,58 +1221,123 @@ const CAMPAIGN_MAP_CSS = `
   }
 }
 
-/* --- Десктоп: крупнее акценты ---------------------------------------------- */
+/* --- Узкий портрет (включая 360px): компактная верхняя панель в одну строку - */
 
-@media (min-width: 1280px) and (min-height: 720px) {
-  .tt-map-screen {
-    --tt-map-rail-left: clamp(150px, 13.5vw, 196px);
-    --tt-map-rail-right: clamp(158px, 14.5vw, 204px);
-    border-radius: 14px;
-  }
-  .tt-map-left,
-  .tt-map-right { gap: 12px; padding: 8px 0 4px; }
+@media (max-width: 640px) and (min-height: 481px) {
+  .tt-map-topbar { gap: 2px; padding: 0 2px; }
+  .tt-map-topbar__left,
+  .tt-map-topbar__right { gap: 2px; }
   .tt-map-settings.tt-btn {
     width: 44px;
     min-height: 44px;
     height: 44px;
     border-radius: 10px;
   }
-  .tt-map-settings .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-settings .tt-btn__icon svg { width: 22px; height: 22px; }
   .tt-xp-badge {
-    min-height: 50px;
-    padding: 5px 16px 5px 8px;
-    gap: 9px;
+    min-height: 40px;
+    padding: 3px 5px 3px 3px;
+    gap: 4px;
   }
-  .tt-xp-badge__star { width: 38px; height: 38px; }
-  .tt-xp-badge__level { font-size: 16px; }
-  .tt-xp-badge .tt-progress { width: 126px; height: 10px; border-radius: 6px; }
+  .tt-xp-badge__star { width: 28px; height: 28px; }
+  .tt-xp-badge__level { font-size: 11px; }
+  .tt-xp-badge .tt-progress { width: 32px; height: 8px; border-radius: 6px; }
+  .tt-xp-badge .tt-dot { width: 16px; height: 16px; top: -5px; right: -2px; }
+
   .tt-map-currency .tt-currency-pill {
-    min-height: 50px;
+    min-height: 36px;
+    padding: 2px 7px 2px 4px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .tt-map-currency .tt-currency-pill__icon,
+  .tt-map-currency .tt-currency-pill__icon svg { width: 22px; height: 22px; }
+  .tt-map-plus {
+    width: 22px;
+    height: 22px;
+    margin-left: -7px;
+  }
+  .tt-map-plus svg { width: 12px; height: 12px; }
+
+  /* Боковые колонки на узком экране: помещаются в узкие рельсы без обрезки. */
+  .tt-map-rail-group { gap: 22px; }
+  .tt-map-side-btn { --tt-prop-art-size: clamp(88px, 24vw, 104px); }
+  .tt-map-chest,
+  .tt-map-hangar-btn { --tt-prop-art-size: clamp(92px, 26vw, 108px); }
+  .tt-map-side-btn .floating-prop-btn__plate,
+  .tt-map-chest .floating-prop-btn__plate,
+  .tt-map-hangar-btn .floating-prop-btn__plate {
+    margin-top: -12px;
+    padding: 3px 7px 4px;
+  }
+  .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 3px 5px 3px 7px; }
+  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 3px 10px 5px; }
+  .tt-map-tile__label { font-size: clamp(11.5px, 3.3vw, 12.5px); letter-spacing: 0.02em; }
+  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 20px; letter-spacing: 0.03em; }
+  .tt-map-tile__count {
+    min-width: 34px;
+    padding: 1px 5px;
+    font-size: 14px;
+  }
+  .tt-map-chest__count { font-size: 20px; }
+  .tt-map-chest__label { font-size: 13px; }
+  .tt-map-reward__bar { height: 11px; }
+}
+
+/* --- Десктоп: крупнее акценты ---------------------------------------------- */
+
+@media (min-width: 1280px) and (min-height: 720px) {
+  .tt-map-screen {
+    --tt-map-rail-left: clamp(184px, 14vw, 212px);
+    --tt-map-rail-right: clamp(188px, 15vw, 220px);
+    border-radius: 14px;
+  }
+  .tt-map-left,
+  .tt-map-right { gap: 12px; padding: 8px 0 4px; }
+  .tt-map-settings.tt-btn {
+    width: 56px;
+    min-height: 56px;
+    height: 56px;
+    border-radius: 10px;
+  }
+  .tt-map-settings .tt-btn__icon svg { width: 28px; height: 28px; }
+  .tt-xp-badge {
+    min-height: 56px;
+    padding: 4px 18px 4px 8px;
+    gap: 12px;
+  }
+  .tt-xp-badge__star { width: 46px; height: 46px; }
+  .tt-xp-badge__level { font-size: 18px; }
+  .tt-xp-badge .tt-progress { width: 148px; height: 12px; border-radius: 6px; }
+  .tt-map-currency .tt-currency-pill {
+    min-height: 52px;
     padding: 5px 18px 5px 9px;
     gap: 9px;
     font-size: 22px;
   }
   .tt-map-currency .tt-currency-pill__icon,
-  .tt-map-currency .tt-currency-pill__icon svg { width: 34px; height: 34px; }
-  .tt-map-plus { width: 34px; height: 34px; margin-left: 4px; }
+  .tt-map-currency .tt-currency-pill__icon svg { width: 36px; height: 36px; }
+  .tt-map-plus { width: 36px; height: 36px; margin-left: 4px; }
   .tt-map-plus svg { width: 18px; height: 18px; }
 
-  .tt-map-side-btn,
+  .tt-map-side-btn { --tt-prop-art-size: 108px; }
   .tt-map-chest,
-  .tt-map-hangar-btn { --tt-prop-art-size: 92px; }
+  .tt-map-hangar-btn { --tt-prop-art-size: 112px; }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
   .tt-map-hangar-btn .tt-dot { width: 24px; height: 24px; }
   .tt-map-side-btn .floating-prop-btn__plate,
   .tt-map-chest .floating-prop-btn__plate,
-  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 4px 11px 6px; }
-  .tt-map-missions .floating-prop-btn__plate { gap: 7px; padding: 4px 8px 4px 12px; }
-  .tt-map-tile__label { font-size: 13px; }
+  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 6px 12px 8px; }
+  .tt-map-missions .floating-prop-btn__plate { gap: 8px; padding: 5px 10px 5px 13px; }
+  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 6px 16px 8px; }
+  .tt-map-tile__label { font-size: 18px; }
   .tt-map-tile__label--big { font-size: 18px; }
-  .tt-map-tile__count { font-size: 15px; min-width: 44px; }
-  .tt-map-reward__bar { height: 12px; }
-  .tt-map-chest__count { font-size: 18px; }
-  .tt-map-chest__label { font-size: 12px; }
+  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 24px; }
+  .tt-map-tile__count { font-size: 20px; min-width: 50px; }
+  .tt-map-reward__bar { height: 14px; }
+  .tt-map-chest__count { font-size: 24px; }
+  .tt-map-chest__label { font-size: 15px; }
   .tt-xp-badge .tt-dot { width: 22px; height: 22px; }
   .tt-map-play.tt-btn {
     min-height: 124px;
@@ -1964,14 +2058,19 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     ),
   );
 
+  const leftGroup = el(
+    'div',
+    { className: 'tt-map-rail-group tt-map-left-group' },
+    dailyButton,
+    missionsButton,
+  );
   const leftRail = el(
     'aside',
     {
       className: 'tt-map-left',
       attrs: { 'aria-label': 'Ежедневные активности и магазин' },
     },
-    dailyButton,
-    missionsButton,
+    leftGroup,
     shopButton,
   );
 
@@ -2057,14 +2156,19 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   });
   const playWrap = el('div', { className: 'tt-map-play-wrap' }, streakEl, playButton.element);
 
+  const rightGroup = el(
+    'div',
+    { className: 'tt-map-rail-group tt-map-right-group' },
+    chestButton,
+    hangarButton,
+  );
   const rightRail = el(
     'aside',
     {
       className: 'tt-map-right',
       attrs: { 'aria-label': 'Награды, ангар и запуск боя' },
     },
-    chestButton,
-    hangarButton,
+    rightGroup,
     playWrap,
   );
 

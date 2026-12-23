@@ -51,7 +51,7 @@ export interface HudLayout {
   safe: SafeAreaInsets;
   /** Масштаб верхней панели и таблеток (относительно дизайна 960×640). */
   scale: number;
-  /** Масштаб нижних элементов управления (на сенсоре чуть крупнее). */
+  /** Масштаб нижних элементов управления (на сенсоре чуть крупнее, на узких экранах ужимается под ширину). */
   controlScale: number;
   // Верхние HP-полосы и подписи.
   hpLeftX: number;
@@ -69,7 +69,7 @@ export interface HudLayout {
   hpLabelSize: number;
   utilityY: number;
   utilitySize: number;
-  // Центральная таблетка статуса и уровня.
+  // Центральная таблетка статуса хода.
   centerX: number;
   centerPillY: number;
   centerPillWidth: number;
@@ -79,15 +79,12 @@ export interface HudLayout {
   statusSize: number;
   statusMinSize: number;
   statusHorizontalPadding: number;
-  levelY: number;
-  levelSize: number;
-  // Ветер.
+  // Ветер: компактная тёмная капсула под центральной плашкой, подпись по центру.
   windCenterX: number;
   windBarY: number;
   windBarWidth: number;
   windBarHeight: number;
-  windArrowReserve: number;
-  windArrowTip: number;
+  windBarRadius: number;
   windTextY: number;
   windTextSize: number;
   // Таймер хода: только полоса-шкала без числовых подписей.
@@ -145,6 +142,8 @@ export interface HudLayout {
   fuelY: number;
   fuelPillWidth: number;
   fuelHeight: number;
+  /** На узком экране топливо поднято над группой кнопок вместо нижнего ряда. */
+  fuelAboveGroup: boolean;
   fuelLabelY: number;
   fuelLabelSize: number;
   fuelBarMarginX: number;
@@ -217,6 +216,10 @@ export interface OverlayStageLayout {
   coverHeight: number;
 }
 
+/** Сдвиг виртуальных стиков внутрь от краёв safe-area (доля доступной ширины/высоты). */
+export const STICK_SHIFT_X_RATIO = 0.07;
+export const STICK_SHIFT_Y_RATIO = 0.07;
+
 /** Ограничения масштабирования. */
 export const VIEWPORT_LIMITS = {
   maxDevicePixelRatio: 2,
@@ -245,22 +248,19 @@ const HUD_DESIGN = {
   utilityY: 62,
   utilitySize: 12,
   centerPillWidth: 310,
-  centerPillHeight: 54,
+  centerPillHeight: 44,
   centerPillY: 37,
   centerPillRadius: 10,
-  statusOffsetY: -9,
+  statusOffsetY: 0,
   statusSize: 17,
   statusMinSize: 11,
   statusHorizontalPadding: 34,
-  levelOffsetY: 12,
-  levelSize: 11,
-  windBarY: 72,
-  windBarWidth: 176,
-  windBarHeight: 10,
-  windArrowReserve: 14,
-  windArrowTip: 9,
-  windTextOffsetY: 14,
-  windTextSize: 11,
+  // Ветер: тёмная капсула 196×34 со скруглением 8 design px под плашкой статуса.
+  windGapBelowCenter: 6,
+  windBarWidth: 196,
+  windBarHeight: 34,
+  windBarRadius: 8,
+  windTextSize: 18,
   timerY: 64,
   timerRightMargin: 58,
   timerWidth: 160,
@@ -282,7 +282,7 @@ const HUD_DESIGN = {
   aimPillLeftX: 20,
   aimPillGap: 10,
   // Блок прицела над левым стиком: нижний край пилюль выше базы стика на 17 design px.
-  aimPillBottomOffset: 208,
+  aimPillGapAboveStick: 17,
   aimValueOffsetY: -8,
   aimValueSize: 22,
   aimLabelOffsetY: 14,
@@ -293,10 +293,10 @@ const HUD_DESIGN = {
   powerScaleInset: 1,
   powerScaleTickWidth: 3,
   powerScaleTickOverhang: 2,
-  // Стики: круглые базы в нижних углах, ручка не выходит за базу.
-  stickBaseRadius: 74,
-  stickKnobRadius: 28,
-  stickKnobTravel: 42,
+  // Стики: круглые базы в нижних углах, ровно 1.5× от прежних 74/28/42.
+  stickBaseRadius: 111,
+  stickKnobRadius: 42,
+  stickKnobTravel: 63,
   stickHitPadding: 8,
   stickMargin: 18,
   // Топливо между левым стиком и группой кнопок; группа прижата слева к правому стику.
@@ -311,13 +311,18 @@ const HUD_DESIGN = {
   minFuelWidth: 96,
   groupGapToRightStick: 10,
   fuelGapToGroup: 8,
-  // Кнопка выбора оружия: Dark Scrim с выступом влево (стрелки) и квадратной иконкой 58×58.
+  // Минимальный зазор между левой зоной захвата стика и группой кнопок при расчёте нижнего масштаба.
+  bottomRowMinGap: 4,
+  // Fallback топлива над группой кнопок на узких экранах.
+  fuelAboveGroupGap: 8,
+  fuelAboveGroupPadding: 8,
+  // Кнопка выбора оружия: Dark Scrim высотой 80 (как «ОГОНЬ!»), иконка 58×58 по центру.
   weaponToggleIconSize: 58,
   weaponToggleIconRadius: 8,
   weaponToggleArrowSize: 24,
-  weaponTogglePadTop: 6,
+  weaponTogglePadTop: 11,
   weaponTogglePadRight: 6,
-  weaponTogglePadBottom: 6,
+  weaponTogglePadBottom: 11,
   weaponTogglePadLeft: 12,
   weaponToggleArrowGap: 6,
   weaponToggleRadius: 10,
@@ -325,11 +330,11 @@ const HUD_DESIGN = {
   weaponToggleBadgeRadius: 6,
   weaponToggleBadgeFontSize: 11,
   weaponToggleBadgeInset: 2,
-  // Кнопка «ОГОНЬ!»: компактный прямоугольник 130×64 со скруглением 10.
-  fireWidth: 130,
-  fireHeight: 64,
+  // Кнопка «ОГОНЬ!»: 170×80 (+30.8% / +25% от 130×64) со скруглением 10.
+  fireWidth: 170,
+  fireHeight: 80,
   fireRadius: 10,
-  fireFontSize: 26,
+  fireFontSize: 34,
   toggleFireGap: 10,
   bottomMargin: 14,
   // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ» (CSS px, не масштабируется controlScale).
@@ -353,6 +358,25 @@ const HUD_DESIGN = {
   selectorStatusInset: 8,
   selectorMinRowScale: 0.25,
 } as const;
+
+// Ширина нижнего ряда в design px, при которой группа «переключатель + ОГОНЬ!»
+// помещается между зонами захвата стиков с минимальными зазорами.
+const WEAPON_TOGGLE_DESIGN_WIDTH =
+  HUD_DESIGN.weaponTogglePadLeft +
+  HUD_DESIGN.weaponToggleArrowSize +
+  HUD_DESIGN.weaponToggleArrowGap +
+  HUD_DESIGN.weaponToggleIconSize +
+  HUD_DESIGN.weaponTogglePadRight;
+const BOTTOM_GROUP_DESIGN_WIDTH =
+  WEAPON_TOGGLE_DESIGN_WIDTH + HUD_DESIGN.toggleFireGap + HUD_DESIGN.fireWidth;
+const STICK_HIT_DESIGN_RADIUS =
+  HUD_DESIGN.stickBaseRadius + HUD_DESIGN.stickHitPadding;
+const BOTTOM_ROW_REQUIRED_DESIGN_WIDTH =
+  2 * HUD_DESIGN.stickMargin +
+  2 * (HUD_DESIGN.stickBaseRadius + STICK_HIT_DESIGN_RADIUS) +
+  BOTTOM_GROUP_DESIGN_WIDTH +
+  Math.max(0, HUD_DESIGN.groupGapToRightStick - HUD_DESIGN.stickHitPadding) +
+  HUD_DESIGN.bottomRowMinGap;
 
 const EMPTY_SAFE_AREA: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -521,8 +545,12 @@ export function computeHudLayout(input: {
   const rawScale = Math.min(fit, maxByTopRow);
   const minScale = Math.min(VIEWPORT_LIMITS.hudMinScale, maxByTopRow);
   const scale = clamp(rawScale, minScale, VIEWPORT_LIMITS.hudMaxScale);
-  const controlScale =
+  const chromeControlScale =
     scale * (input.touch ? VIEWPORT_LIMITS.touchControlBoost : 1);
+  // Нижний ряд ужимается только если увеличенные стики и группа не помещаются по ширине.
+  const bottomFitScale =
+    (innerW * (1 - 2 * STICK_SHIFT_X_RATIO)) / BOTTOM_ROW_REQUIRED_DESIGN_WIDTH;
+  const controlScale = Math.max(0.01, Math.min(chromeControlScale, bottomFitScale));
 
   // --- Верхняя панель ---
   const hpBarWidth = HUD_DESIGN.hpBarWidth * scale;
@@ -549,16 +577,14 @@ export function computeHudLayout(input: {
   const statusSize = fontSize(HUD_DESIGN.statusSize, scale);
   const statusMinSize = fontSize(HUD_DESIGN.statusMinSize, scale);
   const statusHorizontalPadding = HUD_DESIGN.statusHorizontalPadding * scale;
-  const levelY = centerPillY + HUD_DESIGN.levelOffsetY * scale;
-  const levelSize = fontSize(HUD_DESIGN.levelSize, scale);
 
   const windCenterX = centerX;
-  const windBarY = safe.top + HUD_DESIGN.windBarY * scale;
+  const windBarY =
+    centerPillY + centerPillHeight / 2 + HUD_DESIGN.windGapBelowCenter * scale;
   const windBarWidth = HUD_DESIGN.windBarWidth * scale;
   const windBarHeight = HUD_DESIGN.windBarHeight * scale;
-  const windArrowReserve = HUD_DESIGN.windArrowReserve * scale;
-  const windArrowTip = HUD_DESIGN.windArrowTip * scale;
-  const windTextY = windBarY + HUD_DESIGN.windTextOffsetY * scale;
+  const windBarRadius = HUD_DESIGN.windBarRadius * scale;
+  const windTextY = windBarY + windBarHeight / 2;
   const windTextSize = fontSize(HUD_DESIGN.windTextSize, scale);
 
   const timerWidth = HUD_DESIGN.timerWidth * scale;
@@ -571,47 +597,43 @@ export function computeHudLayout(input: {
   const timerBarHeight = Math.max(2, HUD_DESIGN.timerBarHeight * scale);
   const timerBarInsetBottom = HUD_DESIGN.timerBarInsetBottom * scale;
 
-  const pauseWidth = HUD_DESIGN.pauseWidth * controlScale;
-  const pauseHeight = HUD_DESIGN.pauseHeight * controlScale;
+  const pauseWidth = HUD_DESIGN.pauseWidth * chromeControlScale;
+  const pauseHeight = HUD_DESIGN.pauseHeight * chromeControlScale;
   const pauseRight = cssWidth - safe.right - HUD_DESIGN.timerRightMargin * scale;
   const pauseX = pauseRight - pauseWidth / 2;
   const pauseY =
     timerY + timerHeight + HUD_DESIGN.pauseGapAbove * scale + pauseHeight / 2;
-  const pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, controlScale);
+  const pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, chromeControlScale);
   const pauseRadius = Math.min(10 * scale, 14, pauseHeight / 2);
 
   // Кнопка «Обзор»: колонка под паузой, выровненная по её правому краю.
-  const viewButtonWidth = HUD_DESIGN.viewWidth * controlScale;
-  const viewButtonHeight = HUD_DESIGN.viewHeight * controlScale;
+  const viewButtonWidth = HUD_DESIGN.viewWidth * chromeControlScale;
+  const viewButtonHeight = HUD_DESIGN.viewHeight * chromeControlScale;
   const viewButtonX = pauseRight - viewButtonWidth / 2;
   const viewButtonY =
     pauseY +
     pauseHeight / 2 +
     HUD_DESIGN.viewGapBelowPause * scale +
     viewButtonHeight / 2;
-  const viewButtonRadius = Math.min(10 * controlScale, 14, viewButtonHeight / 2);
-  const viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, controlScale);
+  const viewButtonRadius = Math.min(10 * chromeControlScale, 14, viewButtonHeight / 2);
+  const viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, chromeControlScale);
 
-  // --- Нижняя панель: стики в углах, топливо и группа кнопок между ними ---
+  // --- Нижняя панель: стики сдвинуты внутрь, топливо и группа кнопок между ними ---
   const c = controlScale;
   const stickBaseRadius = HUD_DESIGN.stickBaseRadius * c;
   const stickKnobRadius = HUD_DESIGN.stickKnobRadius * c;
   const stickKnobTravel = HUD_DESIGN.stickKnobTravel * c;
   const stickHitRadius = stickBaseRadius + HUD_DESIGN.stickHitPadding * c;
   const stickMargin = HUD_DESIGN.stickMargin * c;
-  const leftStickX = safe.left + stickMargin + stickBaseRadius;
-  const rightStickX = cssWidth - safe.right - stickMargin - stickBaseRadius;
-  const stickY = cssHeight - safe.bottom - stickMargin - stickBaseRadius;
+  const stickShiftX = innerW * STICK_SHIFT_X_RATIO;
+  const stickShiftY = innerH * STICK_SHIFT_Y_RATIO;
+  const leftStickX = safe.left + stickMargin + stickShiftX + stickBaseRadius;
+  const rightStickX =
+    cssWidth - safe.right - stickMargin - stickShiftX - stickBaseRadius;
+  const stickY =
+    cssHeight - safe.bottom - stickMargin - stickShiftY - stickBaseRadius;
   const leftStickBaseRight = leftStickX + stickBaseRadius;
   const rightStickBaseLeft = rightStickX - stickBaseRadius;
-
-  const fuelStartX = leftStickBaseRight + HUD_DESIGN.fuelSideGap * c;
-  const fuelY = cssHeight - safe.bottom - HUD_DESIGN.bottomRowBottomOffset * c;
-  const fuelHeight = HUD_DESIGN.fuelHeight * c;
-  const fuelLabelY = fuelY + HUD_DESIGN.fuelLabelOffsetY * c;
-  const fuelLabelSize = fontSize(HUD_DESIGN.fuelLabelSize, c);
-  const fuelBarMarginX = HUD_DESIGN.fuelBarMarginX * c;
-  const fuelBarHeight = Math.max(3, HUD_DESIGN.fuelBarHeight * c);
 
   // --- Кнопка выбора оружия и «ОГОНЬ!» (прижаты к правому стику) ---
   const toggleIconSize = HUD_DESIGN.weaponToggleIconSize * c;
@@ -633,21 +655,54 @@ export function computeHudLayout(input: {
     rightStickBaseLeft - HUD_DESIGN.groupGapToRightStick * c - groupWidth / 2;
   const groupCenterX = clamp(maxGroupCenterX, minGroupCenterX, maxGroupCenterX);
   const groupBottom = cssHeight - safe.bottom - HUD_DESIGN.bottomMargin * c;
-
-  // Топливо ужимается, если на узком экране упирается в левую кнопку группы.
-  let fuelPillWidth = HUD_DESIGN.fuelWidth * c;
-  const minFuelWidth = HUD_DESIGN.minFuelWidth * c;
-  const fuelGapToGroup = HUD_DESIGN.fuelGapToGroup * c;
-  const fuelRoom = groupCenterX - groupWidth / 2 - fuelGapToGroup - fuelStartX;
-  if (fuelRoom < fuelPillWidth) {
-    fuelPillWidth = Math.max(minFuelWidth, fuelRoom);
-  }
-  const fuelPillX = fuelStartX + fuelPillWidth / 2;
   const groupLeft = groupCenterX - groupWidth / 2;
+  const groupTop = groupBottom - Math.max(weaponToggleHeight, fireHeight);
   const weaponToggleX = groupLeft + weaponToggleWidth / 2;
   const weaponToggleY = groupBottom - weaponToggleHeight / 2;
   const fireX = groupLeft + weaponToggleWidth + toggleFireGap + fireWidth / 2;
   const fireY = groupBottom - fireHeight / 2;
+
+  // Топливо в нижнем ряду ужимается до minFuelWidth, а если места меньше — поднимается над группой.
+  const fuelHeight = HUD_DESIGN.fuelHeight * c;
+  const fuelDesiredWidth = HUD_DESIGN.fuelWidth * c;
+  const minFuelWidth = HUD_DESIGN.minFuelWidth * c;
+  const fuelGapToGroup = HUD_DESIGN.fuelGapToGroup * c;
+  const fuelRowStartX = leftStickBaseRight + HUD_DESIGN.fuelSideGap * c;
+  const fuelRoom = groupLeft - fuelGapToGroup - fuelRowStartX;
+  const fuelAboveGroup = fuelRoom < minFuelWidth;
+  let fuelPillWidth: number;
+  let fuelStartX: number;
+  let fuelPillX: number;
+  let fuelY: number;
+  if (fuelAboveGroup) {
+    const fuelEdgeInset = HUD_DESIGN.fuelAboveGroupPadding * c;
+    const maxFuelWidth = Math.max(1, innerW - fuelEdgeInset * 2);
+    fuelPillWidth = Math.min(fuelDesiredWidth, maxFuelWidth);
+    const halfWidth = fuelPillWidth / 2;
+    const minCenterX = Math.max(
+      safe.left + fuelEdgeInset + halfWidth,
+      leftStickX + stickHitRadius + fuelGapToGroup + halfWidth,
+    );
+    const maxCenterX = Math.min(
+      cssWidth - safe.right - fuelEdgeInset - halfWidth,
+      rightStickX - stickHitRadius - fuelGapToGroup - halfWidth,
+    );
+    fuelPillX =
+      minCenterX <= maxCenterX
+        ? clamp(groupCenterX, minCenterX, maxCenterX)
+        : safe.left + innerW / 2;
+    fuelStartX = fuelPillX - halfWidth;
+    fuelY = groupTop - HUD_DESIGN.fuelAboveGroupGap * c - fuelHeight / 2;
+  } else {
+    fuelPillWidth = Math.min(fuelDesiredWidth, fuelRoom);
+    fuelStartX = fuelRowStartX;
+    fuelPillX = fuelStartX + fuelPillWidth / 2;
+    fuelY = cssHeight - safe.bottom - HUD_DESIGN.bottomRowBottomOffset * c;
+  }
+  const fuelLabelY = fuelY + HUD_DESIGN.fuelLabelOffsetY * c;
+  const fuelLabelSize = fontSize(HUD_DESIGN.fuelLabelSize, c);
+  const fuelBarMarginX = HUD_DESIGN.fuelBarMarginX * c;
+  const fuelBarHeight = Math.max(3, HUD_DESIGN.fuelBarHeight * c);
 
   const toggleIconOffsetX =
     weaponToggleWidth / 2 - togglePadRight - toggleIconSize / 2;
@@ -681,7 +736,11 @@ export function computeHudLayout(input: {
   const aimPillWidth = HUD_DESIGN.aimPillWidth * c;
   const aimPillHeight = HUD_DESIGN.aimPillHeight * c;
   const aimPillRadius = HUD_DESIGN.aimPillRadius * c;
-  const aimPillY = cssHeight - safe.bottom - HUD_DESIGN.aimPillBottomOffset * c;
+  const aimPillY =
+    stickY -
+    stickBaseRadius -
+    HUD_DESIGN.aimPillGapAboveStick * c -
+    aimPillHeight / 2;
   const anglePillX = safe.left + HUD_DESIGN.aimPillLeftX * c + aimPillWidth / 2;
   const powerPillX = anglePillX + aimPillWidth + HUD_DESIGN.aimPillGap * c;
   const aimValueY = aimPillY + HUD_DESIGN.aimValueOffsetY * c;
@@ -783,14 +842,11 @@ export function computeHudLayout(input: {
     statusSize,
     statusMinSize,
     statusHorizontalPadding,
-    levelY,
-    levelSize,
     windCenterX,
     windBarY,
     windBarWidth,
     windBarHeight,
-    windArrowReserve,
-    windArrowTip,
+    windBarRadius,
     windTextY,
     windTextSize,
     timerX,
@@ -843,6 +899,7 @@ export function computeHudLayout(input: {
     fuelY,
     fuelPillWidth,
     fuelHeight,
+    fuelAboveGroup,
     fuelLabelY,
     fuelLabelSize,
     fuelBarMarginX,
