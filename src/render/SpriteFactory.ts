@@ -56,6 +56,7 @@ const SIZE = {
   weaponSwitchIcon: { w: 24, h: 24 },
   pickupIcon: { w: 32, h: 32 },
   shadow: { w: 86, h: 18 },
+  tutorialFinger: { w: 64, h: 64 },
 } as const;
 
 // Ключи текстур с префиксом spr-.
@@ -145,6 +146,7 @@ const KEY = {
   pickupWeapon: 'spr-pickup-weapon',
   pickupUtility: 'spr-pickup-utility',
   shadow: 'spr-shadow',
+  tutorialFinger: 'spr-tutorial-finger',
 } as const;
 
 // Оформление иконок и ящиков: цвета и символ для каждого типа.
@@ -1082,6 +1084,19 @@ function weaponSwitchIconSvg(): string {
   return svgDoc(SIZE.weaponSwitchIcon.w, SIZE.weaponSwitchIcon.h, body);
 }
 
+// Белая контрастная иконка «палец» для туториала (Спринт 4): указательный палец
+// смотрит вверх, тёмная обводка в цвет HUD-скрима, без внешних ассетов.
+function tutorialFingerSvg(): string {
+  const ink = '#101828';
+  const body = `
+  <path d="M26 12 Q26 6 32 6 Q38 6 38 12 L38 36 L44 33 Q51 31 53 37 Q54 42 51 48 L47 54 Q44 58 37 58 L26 58 Q19 58 16 51 L11 40 Q9 34 14 32 Q18 30 22 34 L26 39 Z"
+    fill="#ffffff" stroke="${ink}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M39 40 Q43 38 46 39" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M40 47 Q43 45 46 46" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M30 16 L30 29" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round" opacity="0.18"/>`;
+  return svgDoc(SIZE.tutorialFinger.w, SIZE.tutorialFinger.h, body);
+}
+
 // Собирает полный реестр SVG-ассетов (один раз за жизнь страницы).
 function buildAssets(): readonly SvgAsset[] {
   const assets: SvgAsset[] = [
@@ -1103,6 +1118,7 @@ function buildAssets(): readonly SvgAsset[] {
       svg: iconSvgDoc('booster', SIZE.weaponIcon.w, SIZE.weaponIcon.h, 'spr-booster-fallback'),
     },
     { key: KEY.shadow, ...SIZE.shadow, svg: shadowSvg() },
+    { key: KEY.tutorialFinger, ...SIZE.tutorialFinger, svg: tutorialFingerSvg() },
   ];
   for (const [weaponId, iconName] of Object.entries(WEAPON_ICON_NAMES)) {
     if (BASE_WEAPON_ICON_IDS.has(weaponId)) continue;
@@ -1282,5 +1298,13 @@ export class SpriteFactory {
       .image(0, 0, PICKUP_KEYS[kind])
       .setOrigin(0.5, 0.5)
       .setDisplaySize(display, display);
+  }
+
+  /** Белая иконка «палец» для туториального оверлея (Спринт 4). */
+  static createTutorialFinger(scene: Phaser.Scene): Phaser.GameObjects.Image {
+    return scene.add
+      .image(0, 0, KEY.tutorialFinger)
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(SIZE.tutorialFinger.w, SIZE.tutorialFinger.h);
   }
 }

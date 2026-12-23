@@ -12,7 +12,8 @@ export function createGame(parent: string): Phaser.Game {
     backgroundColor: THEME.colors.bg.skyTop,
     scale: {
       // Размер canvas подстраивает GameScene под окно (с учётом DPR до 2x):
-      // логический мир боя 2400×640, камера показывает окно 1280×640 и масштабирует его на экран.
+      // компактный логический мир боя (WORLD_WIDTH×GAME.height), камера показывает окно
+      // CAMERA_VIEW.width×GAME.height и масштабирует его на экран.
       mode: Phaser.Scale.NONE,
     },
     scene: [GameScene],

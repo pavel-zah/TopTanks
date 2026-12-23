@@ -440,30 +440,30 @@ test('BARREL: стартовые бочки образуют цепочку и �
   assert.ok(WEAPONS.length >= 3);
 });
 
-test('большие цифры: бочки, ящики и падение масштабированы, knockback прежний', () => {
-  // Бочка: 55/40/10 → 550/400/100; радиусы и отброс не выросли.
-  assert.equal(BARREL.damage, 550);
-  assert.equal(BARREL.splashMaxDamage, 400);
-  assert.equal(BARREL.splashMinDamage, 100);
+test('большие цифры: бочки, ящики и падение масштабированы ×18, knockback прежний', () => {
+  // Бочка: 55/40/10 ×18 → 990/720/180; радиусы и отброс не выросли.
+  assert.equal(BARREL.damage, 990);
+  assert.equal(BARREL.splashMaxDamage, 720);
+  assert.equal(BARREL.splashMinDamage, 180);
   assert.equal(BARREL.blastRadius, 100);
   assert.equal(BARREL.craterRadius, 80);
   assert.equal(BARREL.knockbackForce, 1140);
 
-  // Ящик: 25/20/5 → 250/200/50; радиус/кратер/отброс прежние.
-  assert.equal(CRATE.damage, 250);
-  assert.equal(CRATE.splashMaxDamage, 200);
-  assert.equal(CRATE.splashMinDamage, 50);
+  // Ящик: 25/20/5 ×18 → 450/360/90; радиус/кратер/отброс прежние.
+  assert.equal(CRATE.damage, 450);
+  assert.equal(CRATE.splashMaxDamage, 360);
+  assert.equal(CRATE.splashMinDamage, 90);
   assert.equal(CRATE.blastRadius, 64);
   assert.equal(CRATE.craterRadius, 52);
   assert.equal(CRATE.knockbackForce, 600);
-  assert.equal(CRATE.medkitHeal, 250);
+  assert.equal(CRATE.medkitHeal, 450);
 
-  // Урон от падения: 0.15/5/40 → 1.5/50/400, дистанция порога не изменилась.
+  // Урон от падения: 0.15/5/40 ×18 → 2.7/90/720, дистанция порога не изменилась.
   assert.equal(FALL_DAMAGE.minDistance, 90);
-  assert.equal(FALL_DAMAGE.damagePerPixel, 1.5);
-  assert.equal(FALL_DAMAGE.minDamage, 50);
-  assert.equal(FALL_DAMAGE.maxDamage, 400);
+  assert.ok(Math.abs(FALL_DAMAGE.damagePerPixel - 2.7) < 1e-9);
+  assert.equal(FALL_DAMAGE.minDamage, 90);
+  assert.equal(FALL_DAMAGE.maxDamage, 720);
   assert.equal(computeFallDamage(90), 0);
-  assert.equal(computeFallDamage(100), 150);
-  assert.equal(computeFallDamage(10000), 400);
+  assert.equal(computeFallDamage(100), 270);
+  assert.equal(computeFallDamage(10000), 720);
 });

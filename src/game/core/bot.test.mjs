@@ -316,7 +316,7 @@ test('planBotShot: базука находит попадание по танк�
   const botY = terrain.surfaceYAt(botX);
   const target = targetCenterFromTerrain(terrain, TANK.playerX);
 
-  const sampleXs = [36, TANK.playerX, 600, 900, 1200, 1500, 1800, TANK.enemyX, WORLD_WIDTH - 36];
+  const sampleXs = [36, TANK.playerX, 450, 600, TERRAIN.middleBumpX, 900, 1050, TANK.enemyX, WORLD_WIDTH - 36];
   const surfaceBefore = sampleXs.map((x) => terrain.surfaceYAt(x));
   const solidBefore = [];
   for (let x = 40; x < WORLD_WIDTH; x += 80) {
@@ -352,8 +352,9 @@ test('planBotShot: базука находит попадание по танк�
   assert.ok(elapsedMs < 50, `planBotShot занял ${elapsedMs.toFixed(2)} мс`);
   assert.equal(plan.targetKind, 'tank');
   assert.ok(
-    Math.abs(TANK.enemyX - TANK.playerX) >= 1800,
-    'стартовая дистанция в расширенном мире ~1900 px',
+    Math.abs(TANK.enemyX - TANK.playerX) >= 800 &&
+      Math.abs(TANK.enemyX - TANK.playerX) <= 1000,
+    'стартовая дистанция на компактной карте ~900 px',
   );
   assert.equal(plan.targetBarrelIndex, -1);
   assert.equal(plan.baseAngle, plan.angle, 'random 0.5 → без шума');
@@ -420,7 +421,7 @@ test('planBotShot: ветер учитывается в симуляции и м
   const tailwind = planBotShot({ ...base, wind: -10 });
   const calm = planBotShot({ ...base, wind: 0 });
 
-  // Стартовая дистанция ~1900 px: все три плана должны реально доставать цель.
+  // Стартовая дистанция ~900 px: все три плана должны реально доставать цель.
   assert.ok(headwind.expectedDamage > 0, `встречный ветер: ${JSON.stringify(headwind)}`);
   assert.ok(tailwind.expectedDamage > 0, `попутный ветер: ${JSON.stringify(tailwind)}`);
   assert.ok(calm.expectedDamage > 0, `штиль: ${JSON.stringify(calm)}`);
@@ -438,12 +439,15 @@ test('planBotShot: ветер учитывается в симуляции и м
   assert.ok(tailwind.basePower <= headwind.basePower, 'по ветру сила не больше, чем против');
 });
 
-test('planBotShot: на стартовой дистанции ~1900 px базука поражает танк игрока', () => {
+test('planBotShot: на стартовой дистанции ~900 px базука поражает танк игрока', () => {
   const terrain = new TerrainMask();
   const botX = TANK.enemyX;
   const botY = terrain.surfaceYAt(botX);
   const target = targetCenterFromTerrain(terrain, TANK.playerX);
-  assert.ok(Math.abs(botX - target.x) >= 1800, 'дистанция между танками ~1900 px');
+  assert.ok(
+    Math.abs(botX - target.x) >= 800 && Math.abs(botX - target.x) <= 1000,
+    'дистанция между танками ~900 px',
+  );
 
   for (const wind of [0, 10, -10]) {
     const plan = planBotShot({
@@ -500,7 +504,7 @@ test('planBotShot: граната учитывает рикошет и тайм�
   const elapsedMs = performance.now() - started;
   assert.ok(elapsedMs < 50, `граната: ${elapsedMs.toFixed(2)} мс`);
   assert.equal(grenadePlan.targetKind, 'tank');
-  assert.equal(grenadePlan.expectedDamage, 380, 'граната докатывается/долетает до цели');
+  assert.equal(grenadePlan.expectedDamage, 684, 'граната докатывается/долетает до цели');
   const impactDistance = Math.hypot(
     grenadePlan.impactX - base.targetX,
     grenadePlan.impactY - base.targetY,
@@ -772,7 +776,7 @@ test('planBotMove: снайпер ищет возвышенность/диста
   const botY = terrain.surfaceYAt(botX);
   const playerX = TANK.playerX;
 
-  // Снайпер на левом склоне правого холма (x=2000) двигается к вершине: выше и дальше от игрока.
+  // Снайпер на левом склоне правого холма (x = enemyX - 160) двигается к вершине: выше и дальше от игрока.
   const hillStartX = TANK.enemyX - 160;
   const hillStartY = terrain.surfaceYAt(hillStartX);
   const sniperFromSlope = planBotMove({

@@ -378,7 +378,7 @@ export function applyBattleStatsToMissions(
       case 'hitstreak4':
         return Math.max(mission.progress, maxHitStreak);
       case 'oneshot180': {
-        // target шаблона = 1801: строго «более 1800» (1800 не засчитывается).
+        // target шаблона = 180 × DAMAGE_SCALE + 1 (сейчас 3241): строго «более 3240».
         const threshold = template.target - 1;
         const candidate =
           maxSingleShotDamage > threshold

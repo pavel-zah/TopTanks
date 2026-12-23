@@ -506,18 +506,18 @@ export function getBiomeForLevel(levelNumber: number): BiomeConfig {
 // --- Расстановка фоновых Props ---
 
 export const BIOME_PROP_LAYOUT = {
-  /** Сколько пропов ставим на карту (в пределах 10–20 из ТЗ). */
-  targetCount: 14,
+  /** Сколько пропов ставим на компактную карту 1500 px (цель — 10 из ТЗ 10–20). */
+  targetCount: 10,
   /** Отступ от краёв мира. */
-  margin: 80,
+  margin: 64,
   /** Свободная зона вокруг стартовых танков, чтобы не загораживать их. */
-  tankClearance: 160,
+  tankClearance: 110,
   /** Свободная зона вокруг стартовых бочек. */
-  barrelClearance: 58,
-  /** Минимальная дистанция между пропами по X. */
-  minSpacing: 96,
+  barrelClearance: 45,
+  /** Минимальная дистанция между пропами по X (плотнее на компактной карте). */
+  minSpacing: 64,
   /** Попытки подбора позиций (детерминированный PRNG). */
-  maxAttempts: 500,
+  maxAttempts: 800,
   /** Не ставим пропы на камень/у кислоты (только на разрушаемый грунт). */
   maxSurfaceY: TERRAIN.rockTopY - 8,
   seed: 0x5eedb10e,

@@ -39,9 +39,17 @@ test('начальная карта: размеры, поверхность, к�
   assert.equal(mask.height, GAME.height);
   assert.equal(mask.cellSize, 4);
   assert.equal(mask.cellSize, TERRAIN.cellSize);
-  assert.equal(mask.columns, 600);
+  assert.equal(mask.columns, Math.ceil(WORLD_WIDTH / TERRAIN.cellSize));
+  assert.equal(mask.columns, 375, 'компактная карта 1500 px → 375 колонок');
   assert.equal(mask.rows, 160);
   assert.equal(mask.acidTopY, TERRAIN.acidTopY);
+  // Холмы рельефа совпадают со стартовыми позициями танков, возвышенность — между ними.
+  assert.equal(TERRAIN.leftHillX, TANK.playerX);
+  assert.equal(TERRAIN.rightHillX, TANK.enemyX);
+  assert.ok(
+    TERRAIN.middleBumpX > TANK.playerX && TERRAIN.middleBumpX < TANK.enemyX,
+    'центральная возвышенность между танками',
+  );
 
   // Вверху пусто, ниже поверхности — грунт.
   assert.equal(mask.cellAt(150, 100), TERRAIN_CELL.EMPTY);
@@ -59,9 +67,9 @@ test('начальная карта: размеры, поверхность, к�
     assert.equal(mask.isSolid(tankX, surface - TERRAIN.cellSize / 2), false);
   }
   // Оба стартовых холма выше центральной седловины; рельеф есть по всей ширине мира.
-  assert.ok(mask.surfaceYAt(TANK.playerX) < mask.surfaceYAt(1200));
-  assert.ok(mask.surfaceYAt(TANK.enemyX) < mask.surfaceYAt(1200));
-  for (const x of [0, 400, 800, 1200, 1600, 2000, WORLD_WIDTH - 1]) {
+  assert.ok(mask.surfaceYAt(TANK.playerX) < mask.surfaceYAt(TERRAIN.middleBumpX));
+  assert.ok(mask.surfaceYAt(TANK.enemyX) < mask.surfaceYAt(TERRAIN.middleBumpX));
+  for (const x of [0, 200, 450, TERRAIN.middleBumpX, 1000, 1300, WORLD_WIDTH - 1]) {
     const surface = mask.surfaceYAt(x);
     assert.ok(surface > 0 && surface < TERRAIN.rockTopY, `рельеф на x=${x}: ${surface}`);
     assert.equal(mask.cellAt(x, surface), TERRAIN_CELL.GROUND);
@@ -213,7 +221,7 @@ test('destroyAt в пустоте и вне границ не падает', () 
 
   assert.equal(mask.destroyAt(480, 100, 30), null); // небо
   assert.equal(mask.destroyAt(-100, 100, 30), null);
-  assert.equal(mask.destroyAt(1200, 700, 50), null);
+  assert.equal(mask.destroyAt(WORLD_WIDTH / 2, 700, 50), null);
   assert.equal(mask.destroyAt(298, 522, 0), null);
   assert.equal(mask.destroyAt(298, 522, -10), null);
 

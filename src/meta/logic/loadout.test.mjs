@@ -136,7 +136,7 @@ test('конфиги: 5 бустеров, 6 навыков, 4 командира
   assert.deepEqual(captainDefs.sergeant.effect, { barrelProximityDamageMultiplier: 1.1 });
   assert.deepEqual(captainDefs.storm.effect, { playerWindFactor: 0.7 });
   assert.deepEqual(captainDefs.cryo.effect, { crateDropDistanceMultiplier: 0.75 });
-  assert.deepEqual(captainDefs.titan.effect, { suddenDeathShieldHp: 500 });
+  assert.deepEqual(captainDefs.titan.effect, { suddenDeathShieldHp: 900 });
   for (const def of CAPTAIN_DEFS) {
     assert.ok(def.title.length > 0);
     assert.ok(def.description.length > 0);
@@ -565,7 +565,7 @@ test('applyLoadoutModifiers: активный открытый командир 
   const cryo = withCaptain('cryo');
   assert.equal(cryo.crateDropDistanceMultiplier, 0.75);
   const titan = withCaptain('titan');
-  assert.equal(titan.suddenDeathShieldHp, 500);
+  assert.equal(titan.suddenDeathShieldHp, 900);
 
   // Командир не открыт или не выбран → эффекта нет
   const locked = withCaptain('titan', ['sergeant']);
@@ -613,7 +613,7 @@ test('applyLoadoutModifiers: активный открытый командир 
   assert.equal(modifiers.barrelKnockbackMultiplier, 1.16);
   assert.equal(modifiers.critChance, 0.1);
   assert.equal(modifiers.critMultiplier, 1.35);
-  assert.equal(modifiers.suddenDeathShieldHp, 500);
+  assert.equal(modifiers.suddenDeathShieldHp, 900);
   assert.equal(modifiers.barrelProximityDamageMultiplier, 1);
   assert.equal(modifiers.playerWindFactor, 1);
   assert.equal(modifiers.crateDropDistanceMultiplier, 1);

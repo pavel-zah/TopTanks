@@ -241,7 +241,8 @@
   Phaser-кампания в памяти сцены осталась только legacy-путём без мета-моста).
 - Реальные аудиофайлы и полноценный звуковой дизайн (сейчас — процедурный Web Audio без
   ассетов).
-- Яндекс Метрика (сервис аналитики уже заложен, ID счётчика ещё не подключён).
+- Яндекс Метрика подключена (счётчик `115321870` в `index.html`, события уходят как JS-цели
+  `reachGoal`; реестр целей и инструкция по созданию целей — [`docs/YANDEX_METRIKA_GOALS.md`](./docs/YANDEX_METRIKA_GOALS.md)).
 
 ## Запуск локально
 
@@ -343,8 +344,10 @@ src/
       TerrainRenderer.ts          # рельеф 2.0 в CanvasTexture: пласты грунта, кромка, камень, обгорелые кратеры (dirty-redraw)
       AudioService.ts             # процедурный Web Audio singleton: музыка + SFX без ассетов
     platform/PlatformAdapter.ts   # адаптер платформы (singleton mock/localStorage)
-    services/AnalyticsService.ts  # единая точка событий аналитики
+    services/AnalyticsService.ts  # единая точка событий аналитики (Яндекс Метрика, счётчик 115321870)
+    services/analyticsGoals.ts    # реестр целей Метрики и вехи прогресса (для доки и тестов)
 docs/
+  YANDEX_METRIKA_GOALS.md         # цели Метрики, воронки, отчёты и инструкция по созданию целей
   ARCHITECTURE.md                 # схема «как есть» (ДЗ2 + редизайн + мета-слой S0–S12) и что осталось на ДЗ3/ДЗ4
   MAIN_MENU_SPRINTS.md            # контракты и спринты мета-игры/VK Storage S0–S12, VK-чек-лист
   PERFORMANCE_NOTES.md            # замеры среза 9 + бандл после редизайна: FPS, память, 10 рестартов, ИИ

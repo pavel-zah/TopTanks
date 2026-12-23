@@ -90,14 +90,11 @@ export interface HudLayout {
   windArrowTip: number;
   windTextY: number;
   windTextSize: number;
-  // Таймер хода.
+  // Таймер хода: только полоса-шкала без числовых подписей.
   timerX: number;
   timerY: number;
   timerWidth: number;
   timerHeight: number;
-  timerTextX: number;
-  timerTextY: number;
-  timerTextSize: number;
   timerBarInsetX: number;
   timerBarWidth: number;
   timerBarHeight: number;
@@ -109,21 +106,14 @@ export interface HudLayout {
   pauseHeight: number;
   pauseRadius: number;
   pauseFontSize: number;
-  // Камера: кнопка «Обзор» и мини-стрелки панорамы под паузой (не перекрывают HUD).
+  // Камера: кнопка «Обзор» под паузой (панорама — обычным драгом по полю).
   viewButtonX: number;
   viewButtonY: number;
   viewButtonWidth: number;
   viewButtonHeight: number;
   viewButtonRadius: number;
   viewButtonFontSize: number;
-  panLeftX: number;
-  panRightX: number;
-  panY: number;
-  panWidth: number;
-  panHeight: number;
-  panRadius: number;
-  panFontSize: number;
-  // Таблетки УГОЛ/СИЛА и шкала силы.
+  // Таблетки УГОЛ/СИЛА и шкала силы (блок над левым стиком).
   anglePillX: number;
   powerPillX: number;
   aimPillY: number;
@@ -141,15 +131,18 @@ export interface HudLayout {
   powerScaleInset: number;
   powerScaleTickWidth: number;
   powerScaleTickOverhang: number;
-  // Нижняя панель слева: движение и топливо.
-  moveLeftX: number;
-  moveRightX: number;
-  moveY: number;
-  moveSize: number;
-  moveRadius: number;
-  moveFontSize: number;
+  // Нижняя панель: виртуальные стики (слева — движение, справа — прицел) и топливо.
+  leftStickX: number;
+  leftStickY: number;
+  rightStickX: number;
+  rightStickY: number;
+  stickBaseRadius: number;
+  stickKnobRadius: number;
+  stickKnobTravel: number;
+  stickHitRadius: number;
   fuelStartX: number;
   fuelPillX: number;
+  fuelY: number;
   fuelPillWidth: number;
   fuelHeight: number;
   fuelLabelY: number;
@@ -206,8 +199,6 @@ export interface HudLayout {
   selectorStarGap: number;
   selectorStatusSize: number;
   selectorStatusInset: number;
-  /** Нижняя граница зоны, где клик/драг не должен вращать прицел. */
-  aimExclusionTopY: number;
 }
 
 /** Как дизайн-сцена 960×640 вписывается в текущий экран (для оверлеев и результата). */
@@ -273,12 +264,9 @@ const HUD_DESIGN = {
   timerY: 64,
   timerRightMargin: 58,
   timerWidth: 160,
-  timerHeight: 28,
-  timerTextOffsetX: 80,
-  timerTextOffsetY: 10,
-  timerTextSize: 12,
-  timerBarInsetX: 12,
-  timerBarHeight: 4,
+  timerHeight: 16,
+  timerBarInsetX: 4,
+  timerBarHeight: 8,
   timerBarInsetBottom: 4,
   pauseWidth: 84,
   pauseHeight: 30,
@@ -288,39 +276,41 @@ const HUD_DESIGN = {
   viewHeight: 28,
   viewGapBelowPause: 6,
   viewFontSize: 11,
-  panWidth: 30,
-  panGap: 6,
-  panFontSize: 14,
   aimPillWidth: 86,
   aimPillHeight: 50,
   aimPillRadius: 10,
   aimPillLeftX: 20,
   aimPillGap: 10,
-  aimPillBottomOffset: 104,
+  // Блок прицела над левым стиком: нижний край пилюль выше базы стика на 17 design px.
+  aimPillBottomOffset: 208,
   aimValueOffsetY: -8,
   aimValueSize: 22,
   aimLabelOffsetY: 14,
   aimLabelSize: 10,
   powerScaleWidth: 78,
-  powerScaleBottomOffset: 75,
+  powerScaleGap: 8,
   powerScaleHeight: 5,
   powerScaleInset: 1,
   powerScaleTickWidth: 3,
   powerScaleTickOverhang: 2,
+  // Стики: круглые базы в нижних углах, ручка не выходит за базу.
+  stickBaseRadius: 74,
+  stickKnobRadius: 28,
+  stickKnobTravel: 42,
+  stickHitPadding: 8,
+  stickMargin: 18,
+  // Топливо между левым стиком и группой кнопок; группа прижата слева к правому стику.
   bottomRowBottomOffset: 39,
-  moveSize: 46,
-  moveMarginLeft: 18,
-  moveGap: 8,
-  moveRadius: 10,
-  moveFontSize: 20,
   fuelWidth: 200,
   fuelHeight: 28,
-  fuelGap: 14,
+  fuelSideGap: 10,
   fuelLabelOffsetY: -29,
   fuelLabelSize: 10,
   fuelBarMarginX: 10,
   fuelBarHeight: 10,
   minFuelWidth: 96,
+  groupGapToRightStick: 10,
+  fuelGapToGroup: 8,
   // Кнопка выбора оружия: Dark Scrim с выступом влево (стрелки) и квадратной иконкой 58×58.
   weaponToggleIconSize: 58,
   weaponToggleIconRadius: 8,
@@ -341,9 +331,7 @@ const HUD_DESIGN = {
   fireRadius: 10,
   fireFontSize: 26,
   toggleFireGap: 10,
-  groupCenterOffset: 32,
   bottomMargin: 14,
-  touchCenterShift: 16,
   // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ» (CSS px, не масштабируется controlScale).
   selectorWidth: 300,
   selectorClosedMargin: 16,
@@ -578,9 +566,6 @@ export function computeHudLayout(input: {
   const timerX =
     cssWidth - safe.right - HUD_DESIGN.timerRightMargin * scale - timerWidth;
   const timerY = safe.top + HUD_DESIGN.timerY * scale;
-  const timerTextX = timerX + HUD_DESIGN.timerTextOffsetX * scale;
-  const timerTextY = timerY + HUD_DESIGN.timerTextOffsetY * scale;
-  const timerTextSize = fontSize(HUD_DESIGN.timerTextSize, scale);
   const timerBarInsetX = HUD_DESIGN.timerBarInsetX * scale;
   const timerBarWidth = Math.max(0, timerWidth - timerBarInsetX * 2);
   const timerBarHeight = Math.max(2, HUD_DESIGN.timerBarHeight * scale);
@@ -595,7 +580,7 @@ export function computeHudLayout(input: {
   const pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, controlScale);
   const pauseRadius = Math.min(10 * scale, 14, pauseHeight / 2);
 
-  // Кнопка «Обзор» и стрелки панорамы: колонка под паузой, выровненная по её правому краю.
+  // Кнопка «Обзор»: колонка под паузой, выровненная по её правому краю.
   const viewButtonWidth = HUD_DESIGN.viewWidth * controlScale;
   const viewButtonHeight = HUD_DESIGN.viewHeight * controlScale;
   const viewButtonX = pauseRight - viewButtonWidth / 2;
@@ -606,32 +591,29 @@ export function computeHudLayout(input: {
     viewButtonHeight / 2;
   const viewButtonRadius = Math.min(10 * controlScale, 14, viewButtonHeight / 2);
   const viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, controlScale);
-  const panWidth = HUD_DESIGN.panWidth * controlScale;
-  const panHeight = viewButtonHeight;
-  const panGap = HUD_DESIGN.panGap * controlScale;
-  const panRightX = viewButtonX - viewButtonWidth / 2 - panGap - panWidth / 2;
-  const panLeftX = panRightX - panWidth - panGap;
-  const panY = viewButtonY;
-  const panRadius = Math.min(10 * controlScale, 14, panHeight / 2);
-  const panFontSize = fontSize(HUD_DESIGN.panFontSize, controlScale);
 
-  // --- Нижняя панель (кнопки движения + топливо) ---
+  // --- Нижняя панель: стики в углах, топливо и группа кнопок между ними ---
   const c = controlScale;
-  const moveSize = HUD_DESIGN.moveSize * c;
-  const moveRadius = HUD_DESIGN.moveRadius * c;
-  const moveFontSize = fontSize(HUD_DESIGN.moveFontSize, c);
-  const moveLeftX = safe.left + HUD_DESIGN.moveMarginLeft * c + moveSize / 2;
-  const moveRightX = moveLeftX + moveSize + HUD_DESIGN.moveGap * c;
-  const moveY = cssHeight - safe.bottom - HUD_DESIGN.bottomRowBottomOffset * c;
-  const fuelGap = HUD_DESIGN.fuelGap * c;
-  const fuelStartX = moveRightX + moveSize / 2 + fuelGap;
+  const stickBaseRadius = HUD_DESIGN.stickBaseRadius * c;
+  const stickKnobRadius = HUD_DESIGN.stickKnobRadius * c;
+  const stickKnobTravel = HUD_DESIGN.stickKnobTravel * c;
+  const stickHitRadius = stickBaseRadius + HUD_DESIGN.stickHitPadding * c;
+  const stickMargin = HUD_DESIGN.stickMargin * c;
+  const leftStickX = safe.left + stickMargin + stickBaseRadius;
+  const rightStickX = cssWidth - safe.right - stickMargin - stickBaseRadius;
+  const stickY = cssHeight - safe.bottom - stickMargin - stickBaseRadius;
+  const leftStickBaseRight = leftStickX + stickBaseRadius;
+  const rightStickBaseLeft = rightStickX - stickBaseRadius;
+
+  const fuelStartX = leftStickBaseRight + HUD_DESIGN.fuelSideGap * c;
+  const fuelY = cssHeight - safe.bottom - HUD_DESIGN.bottomRowBottomOffset * c;
   const fuelHeight = HUD_DESIGN.fuelHeight * c;
-  const fuelLabelOffsetY = HUD_DESIGN.fuelLabelOffsetY * c;
+  const fuelLabelY = fuelY + HUD_DESIGN.fuelLabelOffsetY * c;
   const fuelLabelSize = fontSize(HUD_DESIGN.fuelLabelSize, c);
   const fuelBarMarginX = HUD_DESIGN.fuelBarMarginX * c;
   const fuelBarHeight = Math.max(3, HUD_DESIGN.fuelBarHeight * c);
 
-  // --- Кнопка выбора оружия и «ОГОНЬ!» (внизу по центру-справа) ---
+  // --- Кнопка выбора оружия и «ОГОНЬ!» (прижаты к правому стику) ---
   const toggleIconSize = HUD_DESIGN.weaponToggleIconSize * c;
   const toggleArrowSize = HUD_DESIGN.weaponToggleArrowSize * c;
   const togglePadLeft = HUD_DESIGN.weaponTogglePadLeft * c;
@@ -646,30 +628,21 @@ export function computeHudLayout(input: {
   const fireHeight = HUD_DESIGN.fireHeight * c;
   const toggleFireGap = HUD_DESIGN.toggleFireGap * c;
   const groupWidth = weaponToggleWidth + toggleFireGap + fireWidth;
-  const touchShift = input.touch ? HUD_DESIGN.touchCenterShift * c : 0;
-  const baseGroupCenterX =
-    safe.left + innerW / 2 + HUD_DESIGN.groupCenterOffset * c + touchShift;
   const minGroupCenterX = safe.left + groupWidth / 2 + 8 * c;
-  const maxGroupCenterX = cssWidth - safe.right - groupWidth / 2 - 8 * c;
-  let groupCenterX = clamp(baseGroupCenterX, minGroupCenterX, maxGroupCenterX);
+  const maxGroupCenterX =
+    rightStickBaseLeft - HUD_DESIGN.groupGapToRightStick * c - groupWidth / 2;
+  const groupCenterX = clamp(maxGroupCenterX, minGroupCenterX, maxGroupCenterX);
   const groupBottom = cssHeight - safe.bottom - HUD_DESIGN.bottomMargin * c;
 
   // Топливо ужимается, если на узком экране упирается в левую кнопку группы.
   let fuelPillWidth = HUD_DESIGN.fuelWidth * c;
   const minFuelWidth = HUD_DESIGN.minFuelWidth * c;
-  const fuelGapToGroup = 8 * c;
-  const fuelRoom = (): number =>
-    groupCenterX - groupWidth / 2 - fuelGapToGroup - fuelStartX;
-  if (fuelRoom() < fuelPillWidth) {
-    const needShift = fuelPillWidth - fuelRoom();
-    const shift = Math.min(needShift, Math.max(0, maxGroupCenterX - groupCenterX));
-    groupCenterX += shift;
-    if (fuelRoom() < fuelPillWidth) {
-      fuelPillWidth = Math.max(minFuelWidth, fuelRoom());
-    }
+  const fuelGapToGroup = HUD_DESIGN.fuelGapToGroup * c;
+  const fuelRoom = groupCenterX - groupWidth / 2 - fuelGapToGroup - fuelStartX;
+  if (fuelRoom < fuelPillWidth) {
+    fuelPillWidth = Math.max(minFuelWidth, fuelRoom);
   }
   const fuelPillX = fuelStartX + fuelPillWidth / 2;
-  const fuelLabelY = moveY + fuelLabelOffsetY;
   const groupLeft = groupCenterX - groupWidth / 2;
   const weaponToggleX = groupLeft + weaponToggleWidth / 2;
   const weaponToggleY = groupBottom - weaponToggleHeight / 2;
@@ -718,7 +691,11 @@ export function computeHudLayout(input: {
   const powerScaleWidth = HUD_DESIGN.powerScaleWidth * c;
   const powerScaleHeight = Math.max(3, HUD_DESIGN.powerScaleHeight * c);
   const powerScaleX = powerPillX - powerScaleWidth / 2;
-  const powerScaleY = cssHeight - safe.bottom - HUD_DESIGN.powerScaleBottomOffset * c;
+  const powerScaleY =
+    aimPillY -
+    aimPillHeight / 2 -
+    HUD_DESIGN.powerScaleGap * c -
+    powerScaleHeight / 2;
   const powerScaleInset = Math.max(1, HUD_DESIGN.powerScaleInset * c);
   const powerScaleTickWidth = Math.max(2, HUD_DESIGN.powerScaleTickWidth * c);
   const powerScaleTickOverhang = HUD_DESIGN.powerScaleTickOverhang * c;
@@ -820,9 +797,6 @@ export function computeHudLayout(input: {
     timerY,
     timerWidth,
     timerHeight,
-    timerTextX,
-    timerTextY,
-    timerTextSize,
     timerBarInsetX,
     timerBarWidth,
     timerBarHeight,
@@ -839,13 +813,6 @@ export function computeHudLayout(input: {
     viewButtonHeight,
     viewButtonRadius,
     viewButtonFontSize,
-    panLeftX,
-    panRightX,
-    panY,
-    panWidth,
-    panHeight,
-    panRadius,
-    panFontSize,
     anglePillX,
     powerPillX,
     aimPillY,
@@ -863,14 +830,17 @@ export function computeHudLayout(input: {
     powerScaleInset,
     powerScaleTickWidth,
     powerScaleTickOverhang,
-    moveLeftX,
-    moveRightX,
-    moveY,
-    moveSize,
-    moveRadius,
-    moveFontSize,
+    leftStickX,
+    leftStickY: stickY,
+    rightStickX,
+    rightStickY: stickY,
+    stickBaseRadius,
+    stickKnobRadius,
+    stickKnobTravel,
+    stickHitRadius,
     fuelStartX,
     fuelPillX,
+    fuelY,
     fuelPillWidth,
     fuelHeight,
     fuelLabelY,
@@ -924,7 +894,6 @@ export function computeHudLayout(input: {
     selectorStarGap,
     selectorStatusSize,
     selectorStatusInset,
-    aimExclusionTopY: cssHeight - 140 * c,
   };
 }
 

@@ -103,7 +103,9 @@ export const TANK_CONFIGS: Readonly<Record<string, TankConfig>> = {
     tier: 1,
     rarity: 'epic',
     colors: { primary: '#8a9a4b', secondary: '#6b4f2a', accent: '#e7d7a8' },
-    baseStats: { hp: 950 * TANK_HP_SCALE, damage: 160, fuel: 130 },
+    // 800 × TANK_HP_SCALE = 4000 HP: остаётся самым тяжёлым танком,
+    // но вражеская базука убивает его за ~5 попаданий (TTK 3–5), не за 6+.
+    baseStats: { hp: 800 * TANK_HP_SCALE, damage: 160, fuel: 130 },
     statGrowth: { hp: 25 * TANK_HP_SCALE, damage: 5, fuel: 3 },
     maxLevel: TANK_MAX_LEVEL,
     starCards: [10, 20, 30, 50],

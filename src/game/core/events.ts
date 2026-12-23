@@ -41,6 +41,44 @@ export const ANALYTICS_EVENTS = [
   'level_start',
   'level_win',
   'level_fail',
+
+  // Туториал первого запуска (Спринт 5, воронка онбординга).
+  'tutorial_start',
+  'tutorial_aim_done',
+  'tutorial_fire_done',
+  'tutorial_win',
+  'tutorial_chest_opened',
+  'tutorial_complete',
+
+  // Вехи кампании и прогресса (Спринт 5).
+  'level_1_win',
+  'level_5_win',
+  'level_10_win',
+  'level_15_win',
+  'boss_win',
+  'campaign_complete',
+  'player_level_up',
+  'league_up',
+
+  // Мета-игра и монетизация (Спринт 5).
+  'chest_opened',
+  'shop_card_bought',
+  'tank_bought',
+  'tank_upgraded',
+  'weapon_upgraded',
+  'booster_bought',
+  'booster_equipped',
+  'skill_upgraded',
+  'captain_bought',
+  'captain_selected',
+  'mission_claimed',
+  'daily_bonus_chest_claimed',
+  'login_reward_claimed',
+  'mission_rerolled',
+  'progress_reward_claimed',
+  'achievement_tier_claimed',
+  'tank_selected',
+  'weapon_equipped',
 ] as const;
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];

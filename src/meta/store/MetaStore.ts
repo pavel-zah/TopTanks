@@ -49,6 +49,7 @@ import { claimAchievementTier as claimAchievementTierLogic } from '../logic/achi
 import { applyBattleTrophies } from '../logic/leagues.ts';
 import { buildBattleRequest } from '../logic/battle.ts';
 import { getEquippedBoosterIds, isHangarWeaponUnlocked } from '../logic/selectors.ts';
+import { analytics } from '../../game/services/AnalyticsService.ts';
 import type { StorageService } from '../storage/StorageService.ts';
 import { normalizeSettings } from '../storage/serialization.ts';
 import { ACHIEVEMENT_TIER_IDS } from '../types.ts';
@@ -68,6 +69,16 @@ import type {
 } from '../types.ts';
 
 export type MetaStoreStatus = 'loading' | 'ready' | 'error';
+
+/** Параметры подготовки боя: tutorial — первый обучающий бой (Спринт 4). */
+export interface PrepareBattleRequestOptions {
+  tutorial?: boolean;
+}
+
+// Туториальный бой всегда идёт на 1 уровне со стартовым танком и базукой.
+const TUTORIAL_LEVEL = 1;
+const TUTORIAL_TANK_ID = 'avanguard';
+const TUTORIAL_WEAPON_ID = 'bazooka';
 
 export interface MetaStoreState {
   status: MetaStoreStatus;
@@ -291,6 +302,7 @@ export class MetaStore {
     const result = rerollDailyMission(current, missionId, this.rng, this.now());
     if (result.ok) {
       this.commitProgress(result.progress);
+      analytics.track('mission_rerolled', { missionId });
       return true;
     }
     if (result.progress !== current) {
@@ -316,6 +328,10 @@ export class MetaStore {
     }
     next = grantFreeCaptains(next);
     this.commitProgress(next);
+    analytics.track('mission_claimed', { missionId });
+    if (next.playerLevel > current.playerLevel) {
+      analytics.track('player_level_up', { level: next.playerLevel, source: 'mission' });
+    }
     return true;
   }
 
@@ -335,6 +351,7 @@ export class MetaStore {
       next = addLifetimeCoins(next, result.reward.coins);
     }
     this.commitProgress(next);
+    analytics.track('daily_bonus_chest_claimed');
     return true;
   }
 
@@ -361,6 +378,7 @@ export class MetaStore {
     }
     next = addLifetimeCoins(next, coinsEarned);
     this.commitProgress(next);
+    analytics.track('login_reward_claimed', { day: result.reward?.day ?? 0 });
     const outcome: ClaimLoginRewardOutcome = { ok: true };
     if (result.reward) {
       outcome.reward = result.reward;
@@ -391,6 +409,7 @@ export class MetaStore {
     this.enqueueCompleted(missionResult.completed);
     const next = addLifetimeCoins(missionResult.progress, sumLootCoins(result.loot));
     this.commitProgress(next);
+    analytics.track('chest_opened', { kind });
     return { kind, loot: result.loot };
   }
 
@@ -400,6 +419,10 @@ export class MetaStore {
     const missionResult = applyMetaActionToMissions(result.progress, 'upgrade_tank_or_weapon');
     this.enqueueCompleted(missionResult.completed);
     this.commitProgress(missionResult.progress);
+    analytics.track('tank_upgraded', {
+      tankId,
+      level: missionResult.progress.tanks[tankId]?.level ?? 0,
+    });
     return true;
   }
 
@@ -408,6 +431,7 @@ export class MetaStore {
     if (!result.ok) return false;
     const next = syncTanksBought(recordTankBought(result.progress));
     this.commitProgress(next);
+    analytics.track('tank_bought', { tankId });
     return true;
   }
 
@@ -433,6 +457,7 @@ export class MetaStore {
       return;
     }
     this.commitProgress({ ...progress, selectedTankId: tankId, selectedWeaponId: weaponId });
+    analytics.track('tank_selected', { tankId, weaponId });
   }
 
   selectWeapon(tankId: string, weaponId: string): void {
@@ -446,6 +471,7 @@ export class MetaStore {
     // Выбор пушки чужого (но открытого) танка синхронно переключает и танк,
     // чтобы selectedWeaponId всегда принадлежал selectedTankId.
     this.commitProgress({ ...progress, selectedTankId: tankId, selectedWeaponId: weaponId });
+    analytics.track('weapon_equipped', { weaponId, tankId });
   }
 
   upgradeWeapon(tankId: string, weaponId: string): boolean {
@@ -455,6 +481,11 @@ export class MetaStore {
     const missionResult = applyMetaActionToMissions(withUpgradeCount, 'upgrade_tank_or_weapon');
     this.enqueueCompleted(missionResult.completed);
     this.commitProgress(missionResult.progress);
+    analytics.track('weapon_upgraded', {
+      tankId,
+      weaponId,
+      level: missionResult.progress.tanks[tankId]?.weaponLevels[weaponId] ?? 0,
+    });
     return true;
   }
 
@@ -468,6 +499,7 @@ export class MetaStore {
     }
     next = grantFreeCaptains(next);
     this.commitProgress(next);
+    analytics.track('progress_reward_claimed', { level });
     return true;
   }
 
@@ -486,6 +518,9 @@ export class MetaStore {
       return { ok: false };
     }
     this.commitProgress(result.progress);
+    if (result.tier !== undefined) {
+      analytics.track('achievement_tier_claimed', { id, tier: result.tier });
+    }
     return {
       ok: true,
       tier: result.tier,
@@ -495,23 +530,46 @@ export class MetaStore {
   }
 
   buyBooster(boosterId: string): boolean {
-    return this.applyProgressResult(buyBoosterLogic(this.state.progress, boosterId));
+    const result = buyBoosterLogic(this.state.progress, boosterId);
+    if (!this.applyProgressResult(result)) return false;
+    analytics.track('booster_bought', { boosterId });
+    return true;
   }
 
   toggleBoosterEquip(boosterId: string): boolean {
-    return this.applyProgressResult(toggleBoosterEquipLogic(this.state.progress, boosterId));
+    const result = toggleBoosterEquipLogic(this.state.progress, boosterId);
+    if (!this.applyProgressResult(result)) return false;
+    if (result.progress.meta.equippedBoosters.includes(boosterId)) {
+      analytics.track('booster_equipped', { boosterId });
+    }
+    return true;
   }
 
   upgradeSkill(skillId: string): boolean {
-    return this.applyProgressResult(upgradeSkillLogic(this.state.progress, skillId));
+    const result = upgradeSkillLogic(this.state.progress, skillId);
+    if (!this.applyProgressResult(result)) return false;
+    analytics.track('skill_upgraded', {
+      skillId,
+      level: result.progress.meta.skills[skillId] ?? 0,
+    });
+    return true;
   }
 
   unlockCaptain(captainId: string): boolean {
-    return this.applyProgressResult(unlockCaptainLogic(this.state.progress, captainId));
+    const result = unlockCaptainLogic(this.state.progress, captainId);
+    if (!this.applyProgressResult(result)) return false;
+    analytics.track('captain_bought', { captainId });
+    return true;
   }
 
   selectCaptain(captainId: string | null): boolean {
-    return this.applyProgressResult(selectCaptainLogic(this.state.progress, captainId));
+    const result = selectCaptainLogic(this.state.progress, captainId);
+    const changed = result.ok && result.progress !== this.state.progress;
+    if (!this.applyProgressResult(result)) return false;
+    if (changed && captainId !== null) {
+      analytics.track('captain_selected', { captainId });
+    }
+    return true;
   }
 
   buyShopCard(cardId: string): boolean {
@@ -525,6 +583,12 @@ export class MetaStore {
     // (отдельной валюты карточек оружия в сохранении нет — см. applyChestLoot в rewards.ts).
     const nextProgress = applyTankCards(result.progress, card.tankId, card.amount);
     this.commitProgress(nextProgress);
+    analytics.track('shop_card_bought', {
+      kind: card.kind,
+      tank: card.tankId,
+      ...(card.weaponId ? { weapon: card.weaponId } : {}),
+      price: card.price,
+    });
     return true;
   }
 
@@ -538,12 +602,31 @@ export class MetaStore {
   /**
    * Готовит запрос на бой (с бустерами/навыками/капитаном) и списывает надетые
    * бустеры при старте боя. Возвращает null, если store ещё не готов.
+   * tutorial: true — первый обучающий бой (уровень 1, стартовый танк/оружие,
+   * бустеры не списываются), флаг tutorial передаётся в GameScene.
    */
-  prepareBattleRequest(): BattleStartRequest | null {
+  prepareBattleRequest(options: PrepareBattleRequestOptions = {}): BattleStartRequest | null {
     if (this.state.status !== 'ready') {
       return null;
     }
     const current = this.state.progress;
+    if (options.tutorial === true) {
+      // Снимок для туториала: стартовый танк/оружие и без надетых бустеров,
+      // реальный прогресс игрока при этом не меняется.
+      const tutorialProgress: GameProgress = {
+        ...current,
+        currentCampaignLevel: TUTORIAL_LEVEL,
+        selectedTankId: TUTORIAL_TANK_ID,
+        selectedWeaponId: TUTORIAL_WEAPON_ID,
+        meta: { ...current.meta, equippedBoosters: [] },
+      };
+      return {
+        ...buildBattleRequest(tutorialProgress, TUTORIAL_LEVEL),
+        activeBoosterIds: [],
+        progressSnapshot: tutorialProgress,
+        tutorial: true,
+      };
+    }
     const baseRequest = buildBattleRequest(current);
     // Снимок ДО списания бустеров: из него бой собирает BattleLoadout и HUD активных бустеров.
     const activeBoosterIds = getEquippedBoosterIds(current);
@@ -557,6 +640,18 @@ export class MetaStore {
       this.commitProgress(consumed);
     }
     return request;
+  }
+
+  /**
+   * Отмечает туториальный бой пройденным и сохраняет флаг через commitProgress.
+   * Повторный вызов ничего не меняет и не пишет в storage.
+   */
+  completeTutorial(): void {
+    const current = this.state.progress;
+    if (current.tutorialCompleted) {
+      return;
+    }
+    this.commitProgress({ ...current, tutorialCompleted: true });
   }
 
   async resetProgress(): Promise<void> {

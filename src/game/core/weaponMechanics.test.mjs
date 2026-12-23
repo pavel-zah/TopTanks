@@ -271,7 +271,7 @@ test('isHomingActive: самонаводка включается после з�
 test('огненная зона: радиус, урон за тик, попадание и срок жизни', () => {
   assert.equal(computeFireZoneRadius(100), 80);
   assert.equal(computeFireZoneRadius(0), 0);
-  assert.equal(WEAPON_MECHANICS.fireZoneMinDamage, 40);
+  assert.equal(WEAPON_MECHANICS.fireZoneMinDamage, 72);
   assert.equal(computeFireZoneDamage({ splashMaxDamage: 380 }), 122);
   assert.equal(computeFireZoneDamage({ splashMaxDamage: 1 }), WEAPON_MECHANICS.fireZoneMinDamage);
 

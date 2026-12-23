@@ -262,14 +262,14 @@ test('isCratePicked: только landed && alive, граница pickupRadius',
 });
 
 test('applyMedkit: обычное лечение, ограничение maxHp, 0/отрицательный heal, hp <= 0', () => {
-  assert.equal(CRATE.medkitHeal, 250);
+  assert.equal(CRATE.medkitHeal, 450);
   assert.equal(applyMedkit(50, 100, 25), 75);
   assert.equal(applyMedkit(50, 1000, CRATE.medkitHeal), 50 + CRATE.medkitHeal);
   assert.equal(applyMedkit(80, 100, 25), 100, 'не выше maxHp');
   assert.equal(applyMedkit(99, 100, 25), 100);
   assert.equal(applyMedkit(100, 100, 25), 100);
   assert.equal(applyMedkit(90, TANK.maxHp, CRATE.medkitHeal), 90 + CRATE.medkitHeal);
-  assert.equal(applyMedkit(1800, TANK.maxHp, CRATE.medkitHeal), TANK.maxHp, 'не выше TANK.maxHp');
+  assert.equal(applyMedkit(2500, TANK.maxHp, CRATE.medkitHeal), TANK.maxHp, 'не выше TANK.maxHp');
 
   assert.equal(applyMedkit(50, 100, 0), 50);
   assert.equal(applyMedkit(50, 100, -10), 50, 'отрицательный heal не лечит и не вредит');
@@ -460,8 +460,8 @@ test('CRATE: конфиг согласован (геометрия, распис
   assert.ok(totalWeights > 0);
 
   assert.ok(CRATE.medkitHeal > 0 && CRATE.medkitHeal <= TANK.maxHp);
-  assert.equal(CRATE.medkitHeal, 250, 'лечение масштабировано вместе с уроном');
-  assert.equal(TANK.maxHp, 2000, 'базовое HP ботов согласовано с TTK 4–6 попаданий');
+  assert.equal(CRATE.medkitHeal, 450, 'лечение масштабировано вместе с уроном');
+  assert.equal(TANK.maxHp, 2700, 'базовое HP ботов согласовано с TTK 3–4 попаданий');
 
   assert.ok(CRATE.weaponRewards.length > 0);
   for (const reward of CRATE.weaponRewards) {

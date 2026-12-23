@@ -3,7 +3,7 @@
 // Без Phaser/DOM/таймеров — проверяется через `node --test` (cameraLogic.test.mjs).
 // Импорты с `.ts`, чтобы Node 24 запускал модуль без сборки.
 
-import { CAMERA_CONTROL, CAMERA_VIEW, WORLD_WIDTH } from '../constants.ts';
+import { CAMERA_CONTROL, CAMERA_VIEW, TANK, WORLD_WIDTH } from '../constants.ts';
 
 /** Режим наведения камеры по горизонтали. */
 export type CameraMode = 'follow' | 'pan' | 'projectile' | 'hold';
@@ -65,6 +65,38 @@ export function clampCameraFocus(
   const maxCenter = world - view / 2;
   const safeFocus = Number.isFinite(focusX) ? focusX : (minCenter + maxCenter) / 2;
   return clamp(safeFocus, minCenter, maxCenter);
+}
+
+/**
+ * Фокус камеры, при котором оба танка (центры tankAX/tankBX, визуальный радиус halfWidth)
+ * целиком помещаются в окно viewWidth. Если активный фокус уже подходит — возвращается он;
+ * если не подходит — ближайший допустимый фокус в пределах клэмпа камеры; если оба танка
+ * одновременно не помещаются — активный фокус без изменений.
+ */
+export function keepTanksInView(
+  activeFocusX: number,
+  tankAX: number,
+  tankBX: number,
+  halfWidth: number = TANK.visualHalfWidth,
+  viewWidth: number = CAMERA_VIEW.width,
+  worldWidth: number = WORLD_WIDTH,
+): number {
+  const base = clampCameraFocus(activeFocusX, viewWidth, worldWidth);
+  if (!Number.isFinite(tankAX) || !Number.isFinite(tankBX)) return base;
+  const world = safePositive(worldWidth, WORLD_WIDTH);
+  const view = Math.min(safePositive(viewWidth, CAMERA_VIEW.width), world);
+  const halfView = view / 2;
+  const safeHalf = Number.isFinite(halfWidth) && halfWidth > 0 ? halfWidth : 0;
+  const minTank = Math.min(tankAX, tankBX);
+  const maxTank = Math.max(tankAX, tankBX);
+  // Окно [focus - halfView, focus + halfView] содержит оба танка с запасом safeHalf.
+  const feasibleMin = maxTank + safeHalf - halfView;
+  const feasibleMax = minTank - safeHalf + halfView;
+  if (feasibleMin > feasibleMax) return base;
+  const lo = Math.max(feasibleMin, halfView);
+  const hi = Math.min(feasibleMax, world - halfView);
+  if (lo > hi) return base;
+  return clamp(base, lo, hi);
 }
 
 /** Множитель зума обзора: 1 — базовое окно CAMERA_VIEW.width, меньше — видна вся карта. */

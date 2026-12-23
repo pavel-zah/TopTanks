@@ -226,6 +226,8 @@ export interface PlayerSaveData {
   lastFreeChestAt: number;
   /** 0..3 — боёв до бесплатного сундука. */
   freeChestBattles: number;
+  /** Пройден ли первый туториальный бой (Спринт 4): false — новый игрок, сразу в бой. */
+  tutorialCompleted: boolean;
   selectedTankId: string;
   selectedWeaponId: string;
   tanks: Record<string, TankProgress>;
@@ -377,6 +379,11 @@ export interface BattleStartRequest {
    * собирает BattleLoadout (ростер, уровни оружия, навыки, командир).
    */
   progressSnapshot?: GameProgress;
+  /**
+   * Туториальный первый бой (Спринт 4): подсветка стика/кнопки, автонаводка,
+   * гарантированный ваншот и ход ИИ отключён. Необязательно для обратной совместимости.
+   */
+  tutorial?: boolean;
 }
 
 export interface BattleEndPayload {

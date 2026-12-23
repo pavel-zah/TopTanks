@@ -6,12 +6,12 @@ import { DAMAGE_SCALE } from './config/balance.ts';
 import { MISSION_IDS } from './types.ts';
 import type { MissionId } from './types.ts';
 
-/** Суммарный урон миссии dmg800: было 800 до масштаба больших цифр (×DAMAGE_SCALE). */
+/** Суммарный урон миссии dmg800: 800 × DAMAGE_SCALE (сейчас 14 400). */
 const TOTAL_DAMAGE_TARGET = 800 * DAMAGE_SCALE;
-/** Порог одного выстрела миссии oneshot180: было 180 до ×DAMAGE_SCALE (строго больше). */
+/** Порог одного выстрела миссии oneshot180: 180 × DAMAGE_SCALE (сейчас 3 240, строго больше). */
 const ONESHOT_DAMAGE_THRESHOLD = 180 * DAMAGE_SCALE;
 
-/** Число с пробелами разрядов для читаемых целей миссий (8 000, 1 800). */
+/** Число с пробелами разрядов для читаемых целей миссий (14 400, 3 240). */
 function formatMissionTarget(value: number): string {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
@@ -54,7 +54,8 @@ export const MISSION_CATEGORY_REWARDS: Readonly<Record<MissionCategory, MissionR
 /**
  * Пул из 18 ежедневных миссий строго по порядку MISSION_IDS.
  * Короткие id dmg800/oneshot180 сохранены ради совместимости сохранений;
- * их цели пересчитаны под шкалу больших цифр (8000 урона и строго >1800 за выстрел).
+ * их цели пересчитаны под шкалу больших цифр (800 × DAMAGE_SCALE урона
+ * и строго больше 180 × DAMAGE_SCALE за выстрел).
  */
 export const DAILY_MISSION_TEMPLATES: readonly DailyMissionTemplate[] = [
   // Категория A — лёгкие

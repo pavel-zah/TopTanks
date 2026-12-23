@@ -34,7 +34,7 @@ export const WEAPONS: readonly WeaponConfig[] = [
     fuseTime: 0, // взрыв при контакте
     blastRadius: 72,
     damage: 45 * DAMAGE_SCALE,
-    splashMaxDamage: 32 * DAMAGE_SCALE, // сплэш 320 → 80 в радиусе 72
+    splashMaxDamage: 32 * DAMAGE_SCALE, // сплэш 576 → 144 в радиусе 72
     splashMinDamage: 8 * DAMAGE_SCALE,
     craterRadius: CRATER_CALIBER.standard,
     knockbackForce: 800, // ×2.5 к прежним 320
@@ -50,7 +50,7 @@ export const WEAPONS: readonly WeaponConfig[] = [
     bounces: false,
     fuseTime: 0, // попадание мгновенное
     blastRadius: 26, // малый радиус взрыва
-    damage: 16 * DAMAGE_SCALE, // за один выстрел; projectilesCount: 2 даёт до 320 за ход
+    damage: 16 * DAMAGE_SCALE, // за один выстрел; projectilesCount: 2 даёт до 576 за ход
     splashMaxDamage: 12 * DAMAGE_SCALE,
     splashMinDamage: 4 * DAMAGE_SCALE,
     craterRadius: CRATER_CALIBER.mini, // небольшой кратер от каждого луча

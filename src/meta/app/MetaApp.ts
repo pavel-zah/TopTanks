@@ -4,6 +4,8 @@
 import { clear, createButton3D, createToastManager, el } from '../../ui/meta/index';
 import type { Button3DHandle, Button3DScheme, ToastOptions } from '../../ui/meta/index';
 import { openSettingsModal } from '../../ui/meta/screens/SettingsModal';
+import { analytics } from '../../game/services/AnalyticsService.ts';
+import { getBattleMilestoneGoals } from '../../game/services/analyticsGoals.ts';
 import { CAMPAIGN_TOTAL_LEVELS } from '../config/index.ts';
 import { getLeagueSummary } from '../logic/selectors.ts';
 import type { LeagueSummary } from '../logic/selectors.ts';
@@ -170,6 +172,8 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
 
   let destroyed = false;
   let inBattle = false;
+  /** Активный бой — обучающий первый бой (Спринт 4): после победы сразу сундук и хаб. */
+  let tutorialBattle = false;
   let activeScreen: ScreenId | PlaceholderScreen | null = null;
   let activeHandle: ScreenHandle | null = null;
   let navToken = 0;
@@ -419,9 +423,14 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       }
       return;
     }
-    // ready: loading/error placeholder заменяем живым хабом.
+    // ready: новый игрок (туториал не пройден) сразу попадает в обучающий бой,
+    // остальные — в живой хаб.
     if (activeScreen === null || activeScreen === 'loading' || activeScreen === 'error') {
-      navigate('hub');
+      if (!inBattle && store.getState().progress.tutorialCompleted === false) {
+        startTutorialBattle();
+      } else {
+        navigate('hub');
+      }
     }
   }
 
@@ -440,7 +449,11 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     }
   }
 
-  function openLootFlowWithOptions(lootOptions: LootFlowOptions): void {
+  function openLootFlowWithOptions(
+    lootOptions: LootFlowOptions,
+    onError?: () => void,
+    onOpened?: () => void,
+  ): void {
     closeLootFlow();
     const token = lootToken;
     import('../../ui/meta/screens/LootFlow')
@@ -454,6 +467,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
         } catch (error) {
           console.error('[MetaApp] openLootFlow failed', error);
           showToast('Не удалось открыть окно наград.');
+          onError?.();
           return;
         }
         if (destroyed || token !== lootToken) {
@@ -465,11 +479,13 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
           return;
         }
         lootHandle = handle;
+        onOpened?.();
       })
       .catch((error) => {
         console.error('[MetaApp] failed to load LootFlow', error);
         if (!destroyed && token === lootToken) {
           showToast('Не удалось открыть окно наград.');
+          onError?.();
         }
       });
   }
@@ -479,6 +495,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       return;
     }
     closeLootFlow();
+    tutorialBattle = false;
     inBattle = false;
     try {
       battle.exitBattle();
@@ -497,6 +514,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     if (!request) {
       return;
     }
+    tutorialBattle = false;
     inBattle = true;
     applyAppScreen('battle');
     try {
@@ -505,6 +523,29 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       console.error('[MetaApp] battle.startBattle failed', error);
       returnToMenu();
     }
+  }
+
+  /** Первый запуск нового игрока: сразу обучающий бой (уровень 1, стартовый танк). */
+  function startTutorialBattle(): void {
+    if (destroyed) {
+      return;
+    }
+    const request = store.prepareBattleRequest({ tutorial: true });
+    if (!request) {
+      navigate('hub');
+      return;
+    }
+    tutorialBattle = true;
+    inBattle = true;
+    applyAppScreen('battle');
+    try {
+      battle.startBattle(request);
+    } catch (error) {
+      console.error('[MetaApp] tutorial battle.startBattle failed', error);
+      returnToMenu();
+      return;
+    }
+    analytics.track('tutorial_start');
   }
 
   function handleBattleLootAction(action: LootAction): void {
@@ -560,15 +601,76 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     if (destroyed) {
       return;
     }
+    const wasTutorial = tutorialBattle;
+    tutorialBattle = false;
+    const progressBefore = store.getState().progress;
     let summary: BattleRewardSummary;
     let leagueBefore: LeagueSummary | null = null;
     try {
-      leagueBefore = getLeagueSummary(store.getState().progress);
+      leagueBefore = getLeagueSummary(progressBefore);
       summary = store.applyBattleResult(payload.stats);
     } catch (error) {
       console.error('[MetaApp] applyBattleResult failed', error);
       returnToMenu();
       return;
+    }
+    const progressAfter = store.getState().progress;
+    const battleLevel = Math.max(
+      1,
+      Math.floor(Number.isFinite(payload.stats.level) ? payload.stats.level : 1),
+    );
+    const firstClear = payload.outcome === 'win' && battleLevel > progressBefore.maxCompletedLevel;
+    for (const goal of getBattleMilestoneGoals({
+      outcome: payload.outcome,
+      level: battleLevel,
+      firstClear,
+      tutorial: wasTutorial,
+    })) {
+      analytics.track(goal, { level: battleLevel, tutorial: wasTutorial });
+    }
+    if (wasTutorial) {
+      // Туториальный бой: победа гарантирована (ваншот); сохраняем флаг и сразу
+      // показываем боевой сундук с 3 картами, после закрытия — обычный хаб.
+      if (payload.outcome === 'win') {
+        analytics.track('tutorial_win');
+        try {
+          store.completeTutorial();
+        } catch (error) {
+          console.error('[MetaApp] completeTutorial failed', error);
+        }
+        showCompletedMissionToasts();
+        let tutorialFinished = false;
+        const finishTutorial = (): void => {
+          if (tutorialFinished) {
+            return;
+          }
+          tutorialFinished = true;
+          analytics.track('tutorial_complete');
+          returnToMenu();
+        };
+        openChestFlow(
+          'battle',
+          finishTutorial,
+          finishTutorial,
+          () => analytics.track('tutorial_chest_opened', { kind: 'battle' }),
+        );
+      } else {
+        returnToMenu();
+      }
+      return;
+    }
+    if (summary.xpLeveledUp) {
+      analytics.track('player_level_up', {
+        level: summary.newPlayerLevel,
+        source: 'battle',
+      });
+    }
+    const leagueAfter = getLeagueSummary(progressAfter);
+    if (leagueBefore && leagueAfter.leagueIndex > leagueBefore.leagueIndex) {
+      analytics.track('league_up', {
+        league: leagueAfter.league.id,
+        league_index: leagueAfter.leagueIndex,
+      });
     }
     if (leagueBefore) {
       showLeagueProgressToast(leagueBefore, payload.outcome);
@@ -585,11 +687,17 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     openLootFlowWithOptions(lootOptions);
   }
 
-  function showChestFlow(kind: ChestKind): void {
+  function openChestFlow(
+    kind: ChestKind,
+    onDone?: () => void,
+    onError?: () => void,
+    onOpened?: () => void,
+  ): void {
     if (destroyed) {
       return;
     }
     if (store.getState().status !== 'ready') {
+      onDone?.();
       return;
     }
     let result: ChestOpenResult | null;
@@ -598,10 +706,12 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     } catch (error) {
       console.error('[MetaApp] openChest failed', error);
       showToast('Не удалось открыть сундук.');
+      onError?.();
       return;
     }
     if (!result) {
       showToast(CHEST_UNAVAILABLE_MESSAGES[kind]);
+      onError?.();
       return;
     }
     const sessionStore = createPreopenedChestStore(store, kind, result);
@@ -611,9 +721,14 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       ctx: { store: sessionStore },
       onAction: () => {
         closeLootFlow();
+        onDone?.();
       },
     };
-    openLootFlowWithOptions(lootOptions);
+    openLootFlowWithOptions(lootOptions, onError, onOpened);
+  }
+
+  function showChestFlow(kind: ChestKind): void {
+    openChestFlow(kind);
   }
 
   function closeSettings(): void {

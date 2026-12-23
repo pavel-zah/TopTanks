@@ -117,16 +117,16 @@ interface CloudSpec {
   readonly speedFactor: number;
 }
 
-// 4–8 облаков на разной высоте и по всей ширине мира (alpha 0.15–0.25).
+// 4–8 облаков на разной высоте по всей ширине компактного мира (alpha 0.15–0.25).
 const CLOUD_SPECS: readonly CloudSpec[] = [
-  { shapeIndex: 0, startX: 120, y: 92, alpha: 0.22, scale: 1.05, speedFactor: 1.0 },
-  { shapeIndex: 1, startX: 520, y: 176, alpha: 0.16, scale: 0.78, speedFactor: 0.85 },
-  { shapeIndex: 2, startX: 860, y: 128, alpha: 0.2, scale: 1.1, speedFactor: 1.1 },
-  { shapeIndex: 1, startX: 1240, y: 54, alpha: 0.18, scale: 0.7, speedFactor: 0.9 },
-  { shapeIndex: 0, startX: 1560, y: 226, alpha: 0.15, scale: 0.8, speedFactor: 1.05 },
-  { shapeIndex: 2, startX: 1880, y: 112, alpha: 0.2, scale: 1.0, speedFactor: 1.0 },
-  { shapeIndex: 1, startX: 2150, y: 190, alpha: 0.17, scale: 0.72, speedFactor: 0.92 },
-  { shapeIndex: 0, startX: 2320, y: 74, alpha: 0.2, scale: 0.95, speedFactor: 1.08 },
+  { shapeIndex: 0, startX: 40, y: 92, alpha: 0.22, scale: 1.05, speedFactor: 1.0 },
+  { shapeIndex: 1, startX: 240, y: 176, alpha: 0.16, scale: 0.78, speedFactor: 0.85 },
+  { shapeIndex: 2, startX: 430, y: 128, alpha: 0.2, scale: 1.1, speedFactor: 1.1 },
+  { shapeIndex: 1, startX: 620, y: 54, alpha: 0.18, scale: 0.7, speedFactor: 0.9 },
+  { shapeIndex: 0, startX: 800, y: 226, alpha: 0.15, scale: 0.8, speedFactor: 1.05 },
+  { shapeIndex: 2, startX: 980, y: 112, alpha: 0.2, scale: 1.0, speedFactor: 1.0 },
+  { shapeIndex: 1, startX: 1160, y: 190, alpha: 0.17, scale: 0.72, speedFactor: 0.92 },
+  { shapeIndex: 0, startX: 1310, y: 74, alpha: 0.2, scale: 0.95, speedFactor: 1.08 },
 ];
 
 // --- Холмы и силуэты ---
@@ -139,53 +139,55 @@ interface HillAnchor {
 const FAR_BACK_SKY_MIX = 0.26;
 const FAR_BACK_ANCHORS: readonly HillAnchor[] = [
   { x: -HILLS_OVERSCAN, y: 448 },
-  { x: 90, y: 430 },
-  { x: 230, y: 392 },
-  { x: 390, y: 420 },
-  { x: 560, y: 378 },
-  { x: 740, y: 410 },
-  { x: 930, y: 384 },
-  { x: 1120, y: 422 },
-  { x: 1310, y: 394 },
-  { x: 1500, y: 416 },
-  { x: 1680, y: 380 },
-  { x: 1860, y: 410 },
-  { x: 2040, y: 392 },
-  { x: 2210, y: 422 },
-  { x: 2360, y: 404 },
+  { x: 50, y: 430 },
+  { x: 140, y: 392 },
+  { x: 230, y: 420 },
+  { x: 330, y: 378 },
+  { x: 440, y: 410 },
+  { x: 550, y: 384 },
+  { x: 660, y: 422 },
+  { x: 770, y: 394 },
+  { x: 890, y: 416 },
+  { x: 1000, y: 380 },
+  { x: 1110, y: 410 },
+  { x: 1220, y: 392 },
+  { x: 1330, y: 422 },
+  { x: 1430, y: 404 },
   { x: WORLD_WIDTH + HILLS_OVERSCAN, y: 426 },
 ];
 const FAR_FRONT_ANCHORS: readonly HillAnchor[] = [
   { x: -HILLS_OVERSCAN, y: 474 },
-  { x: 110, y: 452 },
-  { x: 290, y: 474 },
-  { x: 470, y: 442 },
-  { x: 670, y: 468 },
-  { x: 880, y: 446 },
-  { x: 1090, y: 474 },
-  { x: 1290, y: 452 },
-  { x: 1490, y: 470 },
-  { x: 1690, y: 446 },
-  { x: 1890, y: 472 },
-  { x: 2080, y: 452 },
-  { x: 2250, y: 470 },
+  { x: 60, y: 452 },
+  { x: 170, y: 474 },
+  { x: 280, y: 442 },
+  { x: 390, y: 468 },
+  { x: 510, y: 446 },
+  { x: 630, y: 474 },
+  { x: 750, y: 452 },
+  { x: 870, y: 470 },
+  { x: 990, y: 446 },
+  { x: 1110, y: 472 },
+  { x: 1220, y: 452 },
+  { x: 1330, y: 470 },
+  { x: 1430, y: 460 },
   { x: WORLD_WIDTH + HILLS_OVERSCAN, y: 470 },
 ];
 
 // Ближний слой: гряда у горизонта (terrain baseline ≈ 505) + силуэты.
 const NEAR_RIDGE_ANCHORS: readonly HillAnchor[] = [
   { x: -HILLS_OVERSCAN, y: 486 },
-  { x: 120, y: 470 },
-  { x: 300, y: 488 },
-  { x: 500, y: 462 },
-  { x: 720, y: 482 },
-  { x: 930, y: 464 },
-  { x: 1150, y: 486 },
-  { x: 1380, y: 468 },
-  { x: 1600, y: 484 },
-  { x: 1820, y: 462 },
-  { x: 2040, y: 482 },
-  { x: 2230, y: 468 },
+  { x: 70, y: 470 },
+  { x: 180, y: 488 },
+  { x: 300, y: 462 },
+  { x: 430, y: 482 },
+  { x: 560, y: 464 },
+  { x: 690, y: 486 },
+  { x: 820, y: 468 },
+  { x: 950, y: 484 },
+  { x: 1080, y: 462 },
+  { x: 1200, y: 482 },
+  { x: 1310, y: 468 },
+  { x: 1430, y: 482 },
   { x: WORLD_WIDTH + HILLS_OVERSCAN, y: 482 },
 ];
 const NEAR_RIDGE_GRADIENT_TOP_Y = 460;
@@ -199,18 +201,17 @@ interface BushSpec {
 }
 
 const NEAR_BUSHES: readonly BushSpec[] = [
-  { x: 70, baseY: 520, width: 78, height: 26 },
-  { x: 280, baseY: 512, width: 90, height: 30 },
-  { x: 475, baseY: 518, width: 62, height: 22 },
-  { x: 705, baseY: 514, width: 88, height: 28 },
-  { x: 930, baseY: 520, width: 70, height: 24 },
-  { x: 1155, baseY: 516, width: 92, height: 30 },
-  { x: 1380, baseY: 520, width: 66, height: 22 },
-  { x: 1600, baseY: 514, width: 86, height: 28 },
-  { x: 1800, baseY: 520, width: 74, height: 24 },
-  { x: 2020, baseY: 516, width: 90, height: 30 },
-  { x: 2220, baseY: 522, width: 72, height: 24 },
-  { x: 2370, baseY: 520, width: 58, height: 22 },
+  { x: 45, baseY: 520, width: 78, height: 26 },
+  { x: 190, baseY: 512, width: 90, height: 30 },
+  { x: 325, baseY: 518, width: 62, height: 22 },
+  { x: 460, baseY: 514, width: 88, height: 28 },
+  { x: 600, baseY: 520, width: 70, height: 24 },
+  { x: 740, baseY: 516, width: 92, height: 30 },
+  { x: 880, baseY: 520, width: 66, height: 22 },
+  { x: 1015, baseY: 514, width: 86, height: 28 },
+  { x: 1150, baseY: 520, width: 74, height: 24 },
+  { x: 1285, baseY: 516, width: 90, height: 30 },
+  { x: 1410, baseY: 522, width: 72, height: 24 },
 ];
 
 interface BushLobe {
@@ -228,7 +229,7 @@ const BUSH_LOBES: readonly BushLobe[] = [
 const BUSH_HILLS_NEAR_MIX = 0.45;
 
 // Столбы ЛЭП с провисающими проводами (используются на Тактическом Полигоне).
-const POWER_POLE_XS = [560, 1180, 1800] as const;
+const POWER_POLE_XS = [340, 750, 1160] as const;
 const POLE_BASE_Y = 536;
 const POLE_HEIGHT = 136;
 const POLE_TOP_Y = POLE_BASE_Y - POLE_HEIGHT;
@@ -396,9 +397,9 @@ function drawBiomeSkyDetails(
       ctx.globalAlpha = 0.12;
       ctx.fillStyle = biome.sky.horizonGlow;
       for (const [x, y, w] of [
-        [320, 86, 300],
-        [1080, 64, 360],
-        [1820, 104, 280],
+        [200, 86, 240],
+        [680, 64, 280],
+        [1120, 104, 240],
       ] as const) {
         ctx.beginPath();
         ctx.ellipse(x, y, w / 2, 7, -0.05, 0, TAU);
@@ -416,10 +417,10 @@ function drawBiomeSkyDetails(
       ctx.globalAlpha = 0.1;
       ctx.fillStyle = biome.backdrop.cloud;
       for (const [x, y, w] of [
-        [160, 58, 620],
-        [900, 96, 760],
-        [1750, 52, 640],
-        [540, 150, 520],
+        [110, 58, 460],
+        [560, 96, 540],
+        [1130, 52, 440],
+        [330, 150, 360],
       ] as const) {
         ctx.beginPath();
         ctx.roundRect(x, y, w, 12, 6);
@@ -913,10 +914,10 @@ function drawDesertFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void 
   const shade = mixHex(fit.hillsFar, biome.sky.skyBottom, 0.28);
   const cap = mixHex(fit.accent, fit.hillsNear, 0.35);
   const mesas = [
-    { x: 280, w: 230, top: 344 },
-    { x: 770, w: 140, top: 382 },
-    { x: 1320, w: 260, top: 336 },
-    { x: 1990, w: 180, top: 372 },
+    { x: 180, w: 230, top: 344 },
+    { x: 480, w: 140, top: 382 },
+    { x: 830, w: 260, top: 336 },
+    { x: 1245, w: 180, top: 372 },
   ] as const;
   const baseY = 482;
 
@@ -959,10 +960,10 @@ function drawDesertFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void 
   // Одинокие останцы-столбы.
   ctx.fillStyle = shade;
   for (const [x, w, top] of [
-    [560, 26, 396],
-    [1060, 20, 408],
-    [1710, 30, 388],
-    [2250, 22, 404],
+    [350, 26, 396],
+    [660, 20, 408],
+    [1070, 30, 388],
+    [1405, 22, 404],
   ] as const) {
     ctx.beginPath();
     ctx.moveTo(x - w / 2, baseY);
@@ -981,11 +982,11 @@ function drawGraveyardFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): vo
   const baseY = 478;
   // Склепы и часовни на горизонте.
   for (const [x, w, h] of [
-    [250, 60, 48],
-    [690, 40, 40],
-    [1150, 74, 58],
-    [1630, 46, 44],
-    [2090, 62, 50],
+    [160, 60, 48],
+    [430, 40, 40],
+    [720, 74, 58],
+    [1020, 46, 44],
+    [1305, 62, 50],
   ] as const) {
     ctx.fillStyle = stone;
     ctx.fillRect(x - w / 2, baseY - h, w, h);
@@ -1012,11 +1013,11 @@ function drawGraveyardFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): vo
   }
   // Наклонные кресты на дальних холмах.
   for (const [x, h, tilt] of [
-    [480, 34, -0.14],
-    [920, 28, 0.16],
-    [1420, 38, -0.09],
-    [1870, 30, 0.12],
-    [2290, 32, -0.18],
+    [300, 34, -0.14],
+    [575, 28, 0.16],
+    [890, 38, -0.09],
+    [1170, 30, 0.12],
+    [1430, 32, -0.18],
   ] as const) {
     ctx.save();
     ctx.translate(x, baseY);
@@ -1036,9 +1037,9 @@ function drawPolygonFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void
   // Ангары/бункеры.
   ctx.fillStyle = mixHex(metal, biome.sky.skyBottom, 0.2);
   for (const [x, w, h] of [
-    [610, 130, 30],
-    [1520, 150, 34],
-    [2240, 110, 26],
+    [380, 130, 30],
+    [950, 150, 34],
+    [1400, 110, 26],
   ] as const) {
     ctx.beginPath();
     ctx.roundRect(x - w / 2, baseY - h, w, h, [h * 0.6, h * 0.6, 0, 0]);
@@ -1048,7 +1049,7 @@ function drawPolygonFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void
     ctx.fillStyle = mixHex(metal, biome.sky.skyBottom, 0.2);
   }
   // Сторожевые вышки с маячками.
-  for (const x of [380, 1160, 1900] as const) {
+  for (const x of [240, 725, 1190] as const) {
     const top = baseY - 96;
     ctx.strokeStyle = metal;
     ctx.lineWidth = 6;
@@ -1084,7 +1085,7 @@ function drawPolygonFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void
     ctx.fill();
   }
   // Радары.
-  for (const x of [780, 1700] as const) {
+  for (const x of [490, 1060] as const) {
     const top = baseY - 74;
     ctx.strokeStyle = dark;
     ctx.lineWidth = 4;
@@ -1112,11 +1113,11 @@ function drawArcticFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void 
   const shine = mixHex(fit.cloud, fit.accent, 0.35);
   const baseY = 482;
   const icebergs = [
-    { x: 240, w: 190, h: 96 },
-    { x: 680, w: 130, h: 68 },
-    { x: 1140, w: 220, h: 110 },
-    { x: 1660, w: 150, h: 78 },
-    { x: 2140, w: 190, h: 92 },
+    { x: 150, w: 190, h: 96 },
+    { x: 425, w: 130, h: 68 },
+    { x: 715, w: 220, h: 110 },
+    { x: 1040, w: 150, h: 78 },
+    { x: 1340, w: 190, h: 92 },
   ] as const;
   for (const berg of icebergs) {
     const left = berg.x - berg.w / 2;
@@ -1161,12 +1162,12 @@ function drawSwampFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void {
   const cap = mixHex(fit.hillsNear, fit.accent, 0.34);
   const baseY = 480;
   const mushrooms = [
-    { x: 210, s: 1.15 },
-    { x: 560, s: 0.8 },
-    { x: 990, s: 1.38 },
-    { x: 1430, s: 0.95 },
-    { x: 1900, s: 1.2 },
-    { x: 2270, s: 0.86 },
+    { x: 130, s: 1.15 },
+    { x: 350, s: 0.8 },
+    { x: 620, s: 1.38 },
+    { x: 895, s: 0.95 },
+    { x: 1190, s: 1.2 },
+    { x: 1420, s: 0.86 },
   ] as const;
   for (const shroom of mushrooms) {
     const s = shroom.s;
@@ -1202,7 +1203,7 @@ function drawSwampFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void {
   // Коряги-мангры.
   ctx.strokeStyle = stem;
   ctx.lineCap = 'round';
-  for (const x of [420, 1220, 1700, 2080] as const) {
+  for (const x of [260, 760, 1060, 1300] as const) {
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(x, baseY + 8);
@@ -1272,8 +1273,8 @@ function drawVolcanoFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void
       ctx.fill();
     }
   };
-  drawCone(430, 220, 300, 22);
-  drawCone(1520, 360, 188, 34);
+  drawCone(270, 200, 300, 22);
+  drawCone(950, 320, 188, 34);
 }
 
 function drawJungleFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void {
@@ -1301,11 +1302,11 @@ function drawJungleFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void 
   ctx.strokeStyle = mixHex(fit.tree, fit.hillsNear, 0.3);
   ctx.lineCap = 'round';
   for (const [x, h] of [
-    [320, 76],
-    [880, 92],
-    [1380, 70],
-    [1860, 88],
-    [2280, 74],
+    [200, 76],
+    [550, 92],
+    [860, 70],
+    [1160, 88],
+    [1420, 74],
   ] as const) {
     const topY = baseY - 30 - h;
     ctx.lineWidth = 4;
@@ -1337,10 +1338,10 @@ function drawLunarFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void {
   ctx.strokeStyle = rgba(light, 0.25);
   ctx.lineWidth = 2;
   for (const [x, rx] of [
-    [300, 90],
-    [780, 60],
-    [1750, 110],
-    [2260, 70],
+    [190, 90],
+    [490, 60],
+    [1095, 110],
+    [1410, 70],
   ] as const) {
     ctx.beginPath();
     ctx.ellipse(x, baseY - 8, rx, 14, 0, Math.PI, TAU);
@@ -1348,10 +1349,10 @@ function drawLunarFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void {
   }
   // Купола лунной базы.
   const domes = [
-    { x: 980, r: 46 },
-    { x: 1140, r: 82 },
-    { x: 1310, r: 58 },
-    { x: 2040, r: 42 },
+    { x: 620, r: 46 },
+    { x: 720, r: 82 },
+    { x: 825, r: 58 },
+    { x: 1275, r: 42 },
   ] as const;
   for (const dome of domes) {
     ctx.fillStyle = shell;
@@ -1374,20 +1375,20 @@ function drawLunarFar(ctx: CanvasRenderingContext2D, biome: BiomeConfig): void {
   }
   // Соединительные коридоры.
   ctx.fillStyle = shell;
-  ctx.fillRect(1020, baseY - 18, 80, 18);
-  ctx.fillRect(1220, baseY - 22, 40, 22);
+  ctx.fillRect(662, baseY - 18, 44, 18);
+  ctx.fillRect(790, baseY - 22, 28, 22);
   // Антенна дальней базы.
   ctx.strokeStyle = shell;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.moveTo(1420, baseY);
-  ctx.lineTo(1420, baseY - 84);
-  ctx.moveTo(1402, baseY - 66);
-  ctx.lineTo(1438, baseY - 66);
+  ctx.moveTo(930, baseY);
+  ctx.lineTo(930, baseY - 84);
+  ctx.moveTo(912, baseY - 66);
+  ctx.lineTo(948, baseY - 66);
   ctx.stroke();
   ctx.fillStyle = rgba(fit.accentSecondary, 0.85);
   ctx.beginPath();
-  ctx.arc(1420, baseY - 88, 3, 0, TAU);
+  ctx.arc(930, baseY - 88, 3, 0, TAU);
   ctx.fill();
 }
 
@@ -1399,24 +1400,24 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
   switch (biome.id) {
     case 'desert_canyon': {
       for (const [x, baseY, h] of [
-        [170, 528, 84],
-        [540, 524, 66],
-        [910, 530, 92],
-        [1330, 526, 74],
-        [1730, 528, 88],
-        [2110, 524, 70],
-        [2330, 530, 80],
+        [105, 528, 84],
+        [340, 524, 66],
+        [570, 530, 92],
+        [830, 526, 74],
+        [1080, 528, 88],
+        [1320, 524, 70],
+        [1450, 530, 80],
       ] as const) {
         drawAcaciaSilhouette(ctx, x, baseY, h, tree);
       }
       for (const [x, baseY, h] of [
-        [70, 526, 56],
-        [360, 522, 70],
-        [720, 528, 60],
-        [1110, 524, 78],
-        [1530, 528, 64],
-        [1930, 524, 72],
-        [2230, 528, 58],
+        [45, 526, 56],
+        [225, 522, 70],
+        [450, 528, 60],
+        [695, 524, 78],
+        [955, 528, 64],
+        [1205, 524, 72],
+        [1395, 528, 58],
       ] as const) {
         drawCactusSilhouette(ctx, x, baseY, h, mixHex(tree, fit.hillsNear, 0.2));
       }
@@ -1424,25 +1425,25 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
     }
     case 'cursed_graveyard': {
       for (const [x, baseY, h, tilt] of [
-        [110, 524, 38, -0.12],
-        [330, 520, 30, 0.16],
-        [560, 526, 44, -0.06],
-        [800, 522, 34, 0.1],
-        [1060, 526, 42, -0.14],
-        [1310, 522, 32, 0.08],
-        [1580, 526, 46, -0.1],
-        [1830, 522, 36, 0.14],
-        [2070, 528, 40, -0.08],
-        [2310, 524, 34, 0.12],
+        [70, 524, 38, -0.12],
+        [205, 520, 30, 0.16],
+        [350, 526, 44, -0.06],
+        [500, 522, 34, 0.1],
+        [660, 526, 42, -0.14],
+        [820, 522, 32, 0.08],
+        [990, 526, 46, -0.1],
+        [1140, 522, 36, 0.14],
+        [1295, 528, 40, -0.08],
+        [1440, 524, 34, 0.12],
       ] as const) {
         drawCrossSilhouette(ctx, x, baseY, h, tree, tilt);
       }
       for (const [x, baseY, h] of [
-        [220, 528, 78],
-        [690, 524, 96],
-        [1200, 528, 82],
-        [1690, 526, 104],
-        [2180, 528, 84],
+        [140, 528, 78],
+        [430, 524, 96],
+        [750, 528, 82],
+        [1055, 526, 104],
+        [1360, 528, 84],
       ] as const) {
         drawDeadTreeSilhouette(ctx, x, baseY, h, tree);
       }
@@ -1453,15 +1454,15 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
       drawWires(ctx, poleColor);
       drawPoles(ctx, poleColor);
       for (const [x, baseY, h] of [
-        [280, 528, 74],
-        [1460, 526, 88],
-        [2200, 528, 80],
+        [175, 528, 74],
+        [915, 526, 88],
+        [1375, 528, 80],
       ] as const) {
         drawWatchtowerSilhouette(ctx, x, baseY, h, mixHex(tree, fit.hillsNear, 0.2), fit.accentSecondary);
       }
       for (const [x, baseY] of [
-        [700, 524],
-        [1840, 526],
+        [440, 524],
+        [1150, 526],
       ] as const) {
         drawRadarSilhouette(ctx, x, baseY, 58, mixHex(tree, fit.hillsNear, 0.25));
       }
@@ -1470,24 +1471,24 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
     case 'arctic': {
       const frosted = mixHex(tree, fit.cloud, 0.22);
       for (const [x, baseY, h] of [
-        [120, 526, 72],
-        [400, 522, 58],
-        [690, 528, 86],
-        [980, 524, 66],
-        [1280, 528, 92],
-        [1560, 524, 64],
-        [1810, 528, 82],
-        [2080, 524, 70],
-        [2310, 528, 88],
+        [75, 526, 72],
+        [250, 522, 58],
+        [430, 528, 86],
+        [615, 524, 66],
+        [800, 528, 92],
+        [975, 524, 64],
+        [1130, 528, 82],
+        [1300, 524, 70],
+        [1440, 528, 88],
       ] as const) {
         drawFirSilhouette(ctx, x, baseY, h, frosted, fit.cloud);
       }
       for (const [x, baseY, h] of [
-        [250, 522, 52],
-        [820, 526, 66],
-        [1420, 524, 56],
-        [1950, 526, 62],
-        [2220, 522, 48],
+        [155, 522, 52],
+        [515, 526, 66],
+        [885, 524, 56],
+        [1220, 526, 62],
+        [1390, 522, 48],
       ] as const) {
         drawSpikeSilhouette(ctx, x, baseY, h, mixHex(fit.hillsFar, fit.cloud, 0.45), fit.accent);
       }
@@ -1495,31 +1496,31 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
     }
     case 'acid_swamp': {
       for (const [x, baseY, h] of [
-        [190, 528, 76],
-        [640, 524, 92],
-        [1110, 528, 68],
-        [1580, 524, 88],
-        [2040, 528, 72],
-        [2300, 524, 80],
+        [120, 528, 76],
+        [400, 524, 92],
+        [695, 528, 68],
+        [990, 524, 88],
+        [1275, 528, 72],
+        [1440, 524, 80],
       ] as const) {
         drawDeadTreeSilhouette(ctx, x, baseY, h, tree);
       }
       for (const [x, baseY, h] of [
-        [90, 526, 42],
-        [430, 522, 54],
-        [840, 528, 46],
-        [1310, 524, 58],
-        [1740, 528, 44],
-        [2170, 524, 52],
+        [55, 526, 42],
+        [270, 522, 54],
+        [525, 528, 46],
+        [820, 524, 58],
+        [1090, 528, 44],
+        [1355, 524, 52],
       ] as const) {
         drawMushroomSilhouette(ctx, x, baseY, h, tree, fit.accent, fit.accentSecondary);
       }
       for (const [x, baseY, h] of [
-        [310, 526, 34],
-        [720, 522, 42],
-        [1180, 526, 36],
-        [1660, 524, 40],
-        [2100, 528, 32],
+        [195, 526, 34],
+        [450, 522, 42],
+        [740, 526, 36],
+        [1040, 524, 40],
+        [1310, 528, 32],
       ] as const) {
         drawReedCluster(ctx, x, baseY, h, mixHex(tree, fit.accentSecondary, 0.25));
       }
@@ -1527,22 +1528,22 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
     }
     case 'volcano_caldera': {
       for (const [x, baseY, h] of [
-        [150, 526, 62],
-        [540, 522, 78],
-        [950, 528, 56],
-        [1380, 524, 84],
-        [1790, 528, 64],
-        [2160, 522, 74],
+        [95, 526, 62],
+        [340, 522, 78],
+        [595, 528, 56],
+        [865, 524, 84],
+        [1120, 528, 64],
+        [1350, 522, 74],
       ] as const) {
         drawCharredTrunkSilhouette(ctx, x, baseY, h, tree, fit.accent);
       }
       for (const [x, baseY, h] of [
-        [350, 522, 54],
-        [780, 526, 66],
-        [1190, 524, 48],
-        [1610, 528, 70],
-        [1980, 524, 56],
-        [2320, 526, 62],
+        [220, 522, 54],
+        [490, 526, 66],
+        [745, 524, 48],
+        [1010, 528, 70],
+        [1240, 524, 56],
+        [1440, 526, 62],
       ] as const) {
         drawSpikeSilhouette(ctx, x, baseY, h, mixHex(tree, fit.hillsNear, 0.2), fit.accent);
       }
@@ -1552,9 +1553,9 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
       ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       for (const [x, y, w] of [
-        [620, 492, 46],
-        [1540, 488, 60],
-        [2120, 494, 38],
+        [390, 492, 46],
+        [960, 488, 60],
+        [1325, 494, 38],
       ] as const) {
         ctx.beginPath();
         ctx.moveTo(x - w / 2, y);
@@ -1568,29 +1569,29 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
     }
     case 'jungle': {
       for (const [x, baseY, h] of [
-        [90, 528, 86],
-        [340, 522, 104],
-        [630, 528, 78],
-        [920, 524, 110],
-        [1260, 528, 90],
-        [1570, 522, 102],
-        [1870, 528, 80],
-        [2140, 524, 98],
-        [2330, 528, 84],
+        [55, 528, 86],
+        [215, 522, 104],
+        [395, 528, 78],
+        [575, 524, 110],
+        [790, 528, 90],
+        [980, 522, 102],
+        [1170, 528, 80],
+        [1340, 524, 98],
+        [1450, 528, 84],
       ] as const) {
         drawPalmSilhouette(ctx, x, baseY, h, tree);
       }
       // Широкие листья у подножия пальм.
       ctx.fillStyle = mixHex(tree, fit.hillsNear, 0.3);
       for (const [x, y, rx, ry] of [
-        [210, 506, 58, 16],
-        [500, 510, 46, 14],
-        [790, 504, 62, 18],
-        [1120, 508, 50, 15],
-        [1430, 504, 60, 17],
-        [1740, 508, 48, 14],
-        [2030, 504, 56, 16],
-        [2260, 508, 44, 13],
+        [130, 506, 58, 16],
+        [315, 510, 46, 14],
+        [495, 504, 62, 18],
+        [700, 508, 50, 15],
+        [895, 504, 60, 17],
+        [1090, 508, 48, 14],
+        [1270, 504, 56, 16],
+        [1410, 508, 44, 13],
       ] as const) {
         ctx.beginPath();
         ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
@@ -1600,25 +1601,25 @@ function drawBiomeNearSilhouettes(ctx: CanvasRenderingContext2D, biome: BiomeCon
     }
     case 'lunar_base': {
       for (const [x, baseY, r] of [
-        [170, 522, 26],
-        [2080, 524, 30],
+        [105, 522, 26],
+        [1300, 524, 30],
       ] as const) {
         drawDomeSilhouette(ctx, x, baseY, r, tree, fit.accent);
       }
       for (const [x, baseY, h] of [
-        [400, 522, 64],
-        [980, 526, 78],
-        [1560, 524, 60],
-        [2280, 522, 70],
+        [250, 522, 64],
+        [615, 526, 78],
+        [975, 524, 60],
+        [1425, 522, 70],
       ] as const) {
         drawAntennaSilhouette(ctx, x, baseY, h, tree, fit.accentSecondary);
       }
       // Лунные валуны на гряде.
       ctx.fillStyle = tree;
       for (const [x, y, rx, ry] of [
-        [700, 518, 26, 12],
-        [1320, 520, 32, 14],
-        [1860, 518, 22, 10],
+        [440, 518, 26, 12],
+        [825, 520, 32, 14],
+        [1165, 518, 22, 10],
       ] as const) {
         ctx.beginPath();
         ctx.ellipse(x, y, rx, ry, 0, Math.PI, TAU);

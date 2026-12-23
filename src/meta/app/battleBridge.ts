@@ -146,6 +146,9 @@ function cloneRequest(request: BattleStartRequest): BattleStartRequest {
   if (request.progressSnapshot) {
     cloned.progressSnapshot = request.progressSnapshot;
   }
+  if (request.tutorial === true) {
+    cloned.tutorial = true;
+  }
   return cloned;
 }
 

@@ -168,6 +168,30 @@ test('нормализация сохраняет валидные id всех �
   assert.ok(utf8ByteLength(serializeProgress(progress, 42)) < STORAGE_LIMIT_BYTES);
 });
 
+test('tutorialCompleted: новый прогресс false, старый сейв без поля — true, явный false сохраняется', () => {
+  assert.equal(createDefaultProgress().tutorialCompleted, false);
+
+  // Старое сохранение без поля туториала: игрок уже играл → туториал не показываем.
+  const oldSave = createDefaultProgress();
+  delete oldSave.tutorialCompleted;
+  oldSave.coins = 123;
+  const migrated = parseProgress(JSON.stringify(oldSave));
+  assert.equal(migrated.tutorialCompleted, true);
+  assert.equal(migrated.coins, 123);
+
+  // Явный false (новый игрок / после resetProgress) переживает нормализацию и сериализацию.
+  const fresh = createDefaultProgress();
+  fresh.tutorialCompleted = false;
+  assert.equal(normalizeProgress(fresh).tutorialCompleted, false);
+  assert.equal(parseProgress(serializeProgress(fresh, 1)).tutorialCompleted, false);
+
+  // Явный true и битое значение поля.
+  assert.equal(normalizeProgress({ ...fresh, tutorialCompleted: true }).tutorialCompleted, true);
+  assert.equal(normalizeProgress({ ...fresh, tutorialCompleted: 'no' }).tutorialCompleted, true);
+  // Не-объект → дефолтный новый прогресс (туториал не пройден).
+  assert.equal(normalizeProgress(null).tutorialCompleted, false);
+});
+
 test('applyChestLoot: карточка avatar открывает аватар один раз и не портит валюты', () => {
   const base = deepFreeze(createDefaultProgress());
   const once = applyChestLoot(base, [

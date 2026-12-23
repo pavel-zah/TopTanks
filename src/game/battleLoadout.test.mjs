@@ -400,7 +400,7 @@ test('buildBattleLoadout: командиры применяются только
 
   const titan = buildBattleLoadout(make('titan'));
   assert.equal(titan.activeCaptainId, 'titan');
-  assert.equal(titan.stats.suddenDeathShieldHp, 500);
+  assert.equal(titan.stats.suddenDeathShieldHp, 900);
 
   // Неоткрытый командир игнорируется.
   const locked = buildBattleLoadout(make('storm', ['sergeant']));
@@ -446,16 +446,16 @@ test('конфиги: все 18 мета-пушек имеют боевые ко
   assert.equal(getBattleWeaponConfig('unknown'), undefined);
   assert.equal(getWeaponConfig('missing'), undefined);
 
-  // Базовые 3 конфига: урон масштабирован ×10 (большие цифры), радиусы прежние.
-  assert.equal(getWeaponConfig('bazooka').damage, 450);
+  // Базовые 3 конфига: урон масштабирован ×18 (большие цифры), радиусы прежние.
+  assert.equal(getWeaponConfig('bazooka').damage, 810);
   assert.equal(getWeaponConfig('bazooka').blastRadius, 72);
-  assert.equal(getWeaponConfig('bazooka').splashMaxDamage, 320);
+  assert.equal(getWeaponConfig('bazooka').splashMaxDamage, 576);
   assert.equal(getWeaponConfig('bazooka').knockbackForce, 800);
-  assert.equal(getWeaponConfig('grenade').damage, 380);
+  assert.equal(getWeaponConfig('grenade').damage, 684);
   assert.equal(getWeaponConfig('grenade').bounces, true);
-  assert.equal(getWeaponConfig('shotgun').damage, 160);
+  assert.equal(getWeaponConfig('shotgun').damage, 288);
   assert.equal(getWeaponConfig('shotgun').projectilesCount, 2);
-  assert.equal(getWeaponConfig('meteor').damage, 720);
+  assert.equal(getWeaponConfig('meteor').damage, 1296);
   assert.equal(getWeaponConfig('meteor').knockbackForce, 1200);
 
   // Категории/особые поведения для C.2.

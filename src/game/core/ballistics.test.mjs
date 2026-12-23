@@ -276,7 +276,7 @@ test('reflectVelocity: отражает vy, гасит vx и vy на restitution
 
 test('generateWind: диапазон −10…+10, целые и анти-повтор на длинной серии', () => {
   const random = createRandom(42);
-  const positions = [40, 500, 1200, 1900, WORLD_WIDTH - 40];
+  const positions = [40, 300, 750, 1200, WORLD_WIDTH - 40];
   let previous = null;
 
   for (let i = 0; i < 600; i += 1) {

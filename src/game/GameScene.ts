@@ -29,6 +29,7 @@ import {
   TANK,
   TURN,
   TURN_TIMER_HUD,
+  VIRTUAL_STICK,
   WEAPON_FX,
   WEAPON_MECHANICS,
   WIND,
@@ -140,8 +141,26 @@ import type { DamageSourceKind } from './core/metaBattle';
 import { TerrainMask } from './core/terrainMask';
 import { TURN_STATE, TurnStateMachine } from './core/turnState';
 import type { TurnSide, TurnState } from './core/turnState';
+import {
+  aimFromStick,
+  clampStickOffset,
+  isPointInStickZone,
+  stickMoveDirection,
+  stickOffsetFromAim,
+} from './core/virtualSticks';
 import { SETTING_KEYS, parseSettings, serializeSettings, toggleSetting } from './core/settings';
 import type { GameSettings, SettingKey } from './core/settings';
+import {
+  TUTORIAL_STEP,
+  TUTORIAL_UI,
+  canTutorialAimStick,
+  createTutorialState,
+  doesTutorialBlockGameplay,
+  getTutorialHint,
+  isTutorialOverlayVisible,
+  tutorialTransition,
+} from './core/tutorial';
+import type { TutorialEvent, TutorialState, TutorialStep } from './core/tutorial';
 import { getPlatformAdapter } from './platform/PlatformAdapter';
 import { audio } from './view/AudioService';
 import {
@@ -172,6 +191,7 @@ import { DEPTH, THEME, textStyle, toPhaserColor } from '../ui/theme';
 import { create3DButton, createPill, getHudScale } from '../ui/widgets';
 import type { Button3D, Pill } from '../ui/widgets';
 import { CameraController } from './view/CameraController';
+import { keepTanksInView } from './view/cameraLogic';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import {
   clampDevicePixelRatio,
@@ -503,6 +523,27 @@ const BOOSTER_HUD = {
   rowGapFromUtility: 1.6,
 } as const;
 
+// Визуал виртуальных стиков (Спринт 2): тёмные scrim-базы, светлая ручка, лёгкий акцент луча прицела.
+const STICK_FX = {
+  baseAlpha: 0.42,
+  ringAlpha: 0.1,
+  ringWidth: 1.5,
+  knobColor: 0xe2e8f0,
+  knobAlpha: 0.78,
+  knobActiveAlpha: 0.94,
+  knobEdgeWidth: 1.5,
+  knobEdgeAlpha: 0.55,
+  knobCoreRatio: 0.34,
+  knobCoreAlpha: 0.18,
+  moveHintAlpha: 0.24,
+  moveHintWidth: 2,
+  moveHintInner: 0.54,
+  moveHintOuter: 0.82,
+  moveHintSpread: 0.15,
+  aimRayWidth: 2,
+  aimRayAlpha: 0.42,
+} as const;
+
 // Защита от некорректных множителей в BattleStartRequest (как в battleBridge).
 function safeMultiplier(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 1;
@@ -566,6 +607,8 @@ interface Projectile {
   age: number;
   /** Сколько отскоков от рельефа пережил снаряд-мина. */
   bounces: number;
+  /** Туториальный снаряд (Спринт 4): самонаведение на врага и гарантированный ваншот. */
+  tutorialGuided: boolean;
 }
 
 /** Вертикальная бомба/метеор авиаудара (падает сверху вниз по маркеру). */
@@ -800,7 +843,7 @@ export class GameScene extends Phaser.Scene {
   private turnTimeLeftMs = 0;
   private turnTimerUiAccum = 0;
   private turnTimerFired = false;
-  // Указатель, которым нажали кнопку оверлея: тот же pointerdown не должен менять прицел.
+  // Указатель, которым нажали HUD-кнопку/оверлей: тот же pointerdown не панорамирует и не хватает стик.
   private aimSuppressedPointerId: number | null = null;
 
   private turn!: TurnStateMachine;
@@ -873,24 +916,33 @@ export class GameScene extends Phaser.Scene {
   private backdropBandBottom = Number.NaN;
 
   // Умная динамическая камера (Спринт 2): переезды к танку, слежение за снарядом,
-  // задержка на взрыве, ручная панорама и зум-обзор.
+  // задержка на взрыве, ручная панорама драгом и зум-обзор.
   private cameraController: CameraController | null = null;
   private cameraPanDrag: {
+    pointer: Phaser.Input.Pointer;
     pointerId: number;
     startCssX: number;
     lastCssX: number;
     started: boolean;
   } | null = null;
-  private cameraTouchPan: {
-    pointerIds: number[];
-    startAvgCssX: number;
-    lastAvgCssX: number;
-    started: boolean;
-  } | null = null;
-  /** Указатели, занятые жестом панорамы (не должны одновременно менять прицел). */
-  private readonly cameraGesturePointerIds = new Set<number>();
-  /** Удержание экранных стрелок панорамы: -1 влево, +1 вправо, 0 отпущено. */
-  private cameraPanDir: -1 | 0 | 1 = 0;
+
+  // Виртуальные стики (Спринт 2): левый — движение, правый — прицел. Мультитач по pointer.id.
+  private leftStickPointer: Phaser.Input.Pointer | null = null;
+  private rightStickPointer: Phaser.Input.Pointer | null = null;
+  /** Смещение ручки от центра базы (CSS px) для активного левого стика. */
+  private leftStickKnob = { x: 0, y: 0 };
+  private leftStickGraphics: Phaser.GameObjects.Graphics | null = null;
+  private rightStickGraphics: Phaser.GameObjects.Graphics | null = null;
+
+  // Внутрибоевой туториал (Спринт 4): активен только в туториальном бою (request.tutorial).
+  private tutorialState: TutorialState | null = null;
+  private tutorialScrim: Phaser.GameObjects.Graphics | null = null;
+  private tutorialOverlayRoot: Phaser.GameObjects.Container | null = null;
+  private tutorialHighlight: Phaser.GameObjects.Graphics | null = null;
+  private tutorialHintPlate: Phaser.GameObjects.Graphics | null = null;
+  private tutorialHintText: Phaser.GameObjects.Text | null = null;
+  private tutorialFinger: Phaser.GameObjects.Image | null = null;
+  private tutorialAnimMs = 0;
 
   private hudRoot!: Phaser.GameObjects.Container;
   private hudReady = false;
@@ -906,8 +958,6 @@ export class GameScene extends Phaser.Scene {
   private fuelLabelText!: Phaser.GameObjects.Text;
   private pauseButton3D!: Button3D;
   private viewButton3D!: Button3D;
-  private panLeftButton3D!: Button3D;
-  private panRightButton3D!: Button3D;
   private fireButtonEnabled = false;
 
   private hpGraphics!: Phaser.GameObjects.Graphics;
@@ -920,10 +970,7 @@ export class GameScene extends Phaser.Scene {
   private levelText!: Phaser.GameObjects.Text;
   private utilityText!: Phaser.GameObjects.Text;
   private fuelGraphics!: Phaser.GameObjects.Graphics;
-  private moveLeftButton!: Button3D;
-  private moveRightButton!: Button3D;
   private turnTimerGraphics!: Phaser.GameObjects.Graphics;
-  private turnTimerText!: Phaser.GameObjects.Text;
   private powerGhostGraphics!: Phaser.GameObjects.Graphics;
   private weaponToggleRoot: Phaser.GameObjects.Container | null = null;
   private weaponToggleGraphics!: Phaser.GameObjects.Graphics;
@@ -1097,6 +1144,7 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.handleOverlayHotkeys();
+    this.validatePointerGestures();
     this.background.update(delta);
     if (this.weaponSelectorOpen && !this.isPlayerControl()) {
       this.closeWeaponSelector();
@@ -1106,6 +1154,9 @@ export class GameScene extends Phaser.Scene {
       this.syncCameraAnchoredLayers();
       return;
     }
+
+    // Анимация пальца/пульсации туториала (Спринт 4) идёт по реальному времени кадра.
+    this.updateTutorialAnimation(delta);
 
     // Импульс зума и Hit Flash идут по реальному времени и не прерываются hitstop.
     this.updateCameraZoomImpulse(delta);
@@ -1201,15 +1252,18 @@ export class GameScene extends Phaser.Scene {
     if (this.meta) {
       this.metaStats.startedAtMs = Date.now();
     }
+    const tutorial = this.tutorialState !== null;
     analytics.track('level_start', {
       level_id: this.getAnalyticsLevelId(),
       index: this.meta ? this.meta.request.campaignLevel : this.campaign.levelIndex + 1,
       phase: this.aiPhase,
       bot_profile: this.botProfile.id,
+      tutorial,
     });
     analytics.track('battle_start', {
       level_id: this.getAnalyticsLevelId(),
       phase: this.aiPhase,
+      tutorial,
     });
     this.beginTurn();
   }
@@ -1254,6 +1308,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private resetState(): void {
+    // Туториал (Спринт 4): state создаётся заново на каждый запуск/рестарт сцены;
+    // ссылки на оверлей обнуляем — Phaser пересоздаст их в createHud().
+    this.tutorialState = this.meta?.request.tutorial === true ? createTutorialState() : null;
+    this.tutorialScrim = null;
+    this.tutorialOverlayRoot = null;
+    this.tutorialHighlight = null;
+    this.tutorialHintPlate = null;
+    this.tutorialHintText = null;
+    this.tutorialFinger = null;
+    this.tutorialAnimMs = 0;
     const enemyHpMultiplier = this.meta
       ? safeMultiplier(this.meta.request.enemyScaling.hpMultiplier)
       : 1;
@@ -1281,6 +1345,10 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.playerMaxHp = TANK.maxHp;
       this.playerMaxFuel = MOVEMENT.maxFuel;
+    }
+    if (this.tutorialState) {
+      // Туториал всегда стреляет стартовой базукой (автонаводка + ваншот).
+      this.playerWeapon = bazooka;
     }
     this.enemyWeapon = bazooka;
     this.playerAmmo = createWeaponAmmo(this.playerWeapons);
@@ -1818,12 +1886,26 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** Фокус базовой камеры: активный танк (на старте боя — танк игрока). */
+  /**
+   * Фокус базовой камеры: активный танк (на старте боя — танк игрока), но если его
+   * клэмп увёл бы второй танк за край окна — ближайший фокус, где видны оба танка.
+   */
   private getCameraFocusX(): number {
-    if (this.turn?.activeSide === 'enemy') {
-      return this.enemyTank?.x ?? TANK.enemyX;
+    const activeX =
+      this.turn?.activeSide === 'enemy'
+        ? (this.enemyTank?.x ?? TANK.enemyX)
+        : (this.playerTank?.x ?? TANK.playerX);
+    const playerX = this.playerTank?.x;
+    const enemyX = this.enemyTank?.x;
+    if (
+      typeof playerX !== 'number' ||
+      typeof enemyX !== 'number' ||
+      this.playerHp <= 0 ||
+      this.enemyHp <= 0
+    ) {
+      return activeX;
     }
-    return this.playerTank?.x ?? TANK.playerX;
+    return keepTanksInView(activeX, playerX, enemyX);
   }
 
   /**
@@ -1849,8 +1931,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Кадр контроллера камеры (Спринт 2): панорама стрелками, переезды/слежение/обзор
-   * и синхронизация привязанных к экрану слоёв сразу после движения камеры.
+   * Кадр контроллера камеры (Спринт 2): переезды/слежение/обзор и синхронизация
+   * привязанных к экрану слоёв сразу после движения камеры (ручная панорама — драгом по полю).
    */
   private updateCameraController(deltaMs: number): void {
     const controller = this.cameraController;
@@ -1861,10 +1943,6 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const safeDelta = Number.isFinite(deltaMs) && deltaMs > 0 ? deltaMs : 0;
-    if (this.cameraPanDir !== 0 && this.canPlayerControlCamera()) {
-      const deltaWorld = this.cameraPanDir * CAMERA_CONTROL.panButtonSpeedPxPerSec * (safeDelta / 1000);
-      controller.panBy(deltaWorld);
-    }
     controller.update(safeDelta, {
       tankX: this.getCameraFocusX(),
       projectileX: this.getCameraProjectileFocusX(),
@@ -1874,7 +1952,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * Текущие живые границы видимого окна мира пишутся в viewport-метрики:
-   * cssToWorld/фон/оверлеи/HUD остаются согласованными при движении и зуме камеры.
+   * экранные слои/фон/оверлеи/HUD остаются согласованными при движении и зуме камеры.
    */
   private syncLiveViewportMetrics(view: CameraViewRect): void {
     const metrics = this.viewport;
@@ -2111,7 +2189,7 @@ export class GameScene extends Phaser.Scene {
     this.hudPillCenter?.root.setPosition(L.centerX, L.centerPillY);
     this.hudPillAngle?.root.setPosition(L.anglePillX, L.aimPillY);
     this.hudPillPower?.root.setPosition(L.powerPillX, L.aimPillY);
-    this.hudPillFuel?.root.setPosition(L.fuelPillX, L.moveY);
+    this.hudPillFuel?.root.setPosition(L.fuelPillX, L.fuelY);
 
     this.hpLabelLeftText.setPosition(L.hpLeftX, L.hpLabelY).setFontSize(L.hpLabelSize);
     this.hpLabelRightText
@@ -2122,9 +2200,6 @@ export class GameScene extends Phaser.Scene {
     this.levelText.setPosition(L.centerX, L.levelY).setFontSize(L.levelSize);
     this.windText.setPosition(L.windCenterX, L.windTextY).setFontSize(L.windTextSize);
     this.utilityText.setPosition(L.hpLeftX, L.utilityY).setFontSize(L.utilitySize);
-    this.turnTimerText
-      .setPosition(L.timerTextX, L.timerTextY)
-      .setFontSize(L.timerTextSize);
     this.angleText.setPosition(L.anglePillX, L.aimValueY).setFontSize(L.aimValueSize);
     this.powerText.setPosition(L.powerPillX, L.aimValueY).setFontSize(L.aimValueSize);
     this.angleLabelText
@@ -2139,12 +2214,10 @@ export class GameScene extends Phaser.Scene {
 
     // Кнопки HUD тоже переставляются при resize (включая смену safe-area без смены scale).
     this.pauseButton3D?.setPosition(L.pauseX, L.pauseY);
-    this.moveLeftButton?.setPosition(L.moveLeftX, L.moveY);
-    this.moveRightButton?.setPosition(L.moveRightX, L.moveY);
     this.fireButton3D?.setPosition(L.fireX, L.fireY);
     this.viewButton3D?.setPosition(L.viewButtonX, L.viewButtonY);
-    this.panLeftButton3D?.setPosition(L.panLeftX, L.panY);
-    this.panRightButton3D?.setPosition(L.panRightX, L.panY);
+    this.leftStickGraphics?.setPosition(L.leftStickX, L.leftStickY);
+    this.rightStickGraphics?.setPosition(L.rightStickX, L.rightStickY);
 
     this.layoutWeaponToggle();
     this.layoutWeaponSelector();
@@ -2155,6 +2228,8 @@ export class GameScene extends Phaser.Scene {
     this.updateFuelHud();
     this.updateTurnTimerHud();
     this.drawPowerScaleHud();
+    this.updateStickVisuals();
+    this.refreshTutorialOverlay();
     this.applyTextResolutionTo(this.hudRoot, this.desiredHudTextResolution());
   }
 
@@ -2191,7 +2266,7 @@ export class GameScene extends Phaser.Scene {
     });
     const fuel = createPill(this, {
       x: L.fuelPillX,
-      y: L.moveY,
+      y: L.fuelY,
       width: L.fuelPillWidth,
       height: L.fuelHeight,
     });
@@ -2208,14 +2283,10 @@ export class GameScene extends Phaser.Scene {
   private rebuildHudButtons(): void {
     const L = this.hud;
     this.pauseButton3D?.destroy();
-    this.moveLeftButton?.destroy();
-    this.moveRightButton?.destroy();
     this.fireButton3D?.destroy();
     this.viewButton3D?.destroy();
-    this.panLeftButton3D?.destroy();
-    this.panRightButton3D?.destroy();
-    this.resetMoveHeld();
     this.resetCameraGestures();
+    this.destroyVirtualSticks();
 
     this.pauseButton3D = create3DButton(this, {
       x: L.pauseX,
@@ -2231,26 +2302,6 @@ export class GameScene extends Phaser.Scene {
           this.openPause();
         }
       },
-    });
-    this.moveLeftButton = create3DButton(this, {
-      x: L.moveLeftX,
-      y: L.moveY,
-      width: L.moveSize,
-      height: L.moveSize,
-      radius: L.moveRadius,
-      label: '◀',
-      fontSize: L.moveFontSize,
-      scheme: 'secondary',
-    });
-    this.moveRightButton = create3DButton(this, {
-      x: L.moveRightX,
-      y: L.moveY,
-      width: L.moveSize,
-      height: L.moveSize,
-      radius: L.moveRadius,
-      label: '▶',
-      fontSize: L.moveFontSize,
-      scheme: 'secondary',
     });
     this.fireButton3D = create3DButton(this, {
       x: L.fireX,
@@ -2279,42 +2330,15 @@ export class GameScene extends Phaser.Scene {
         if (this.triggerCameraOverview()) this.playUiClick();
       },
     });
-    this.panLeftButton3D = create3DButton(this, {
-      x: L.panLeftX,
-      y: L.panY,
-      width: L.panWidth,
-      height: L.panHeight,
-      radius: L.panRadius,
-      label: '◀',
-      fontSize: L.panFontSize,
-      scheme: 'secondary',
-    });
-    this.panRightButton3D = create3DButton(this, {
-      x: L.panRightX,
-      y: L.panY,
-      width: L.panWidth,
-      height: L.panHeight,
-      radius: L.panRadius,
-      label: '▶',
-      fontSize: L.panFontSize,
-      scheme: 'secondary',
-    });
+    this.suppressAimForHudButton(this.pauseButton3D);
+    this.suppressAimForHudButton(this.fireButton3D);
     this.suppressAimForHudButton(this.viewButton3D);
-    this.suppressAimForHudButton(this.panLeftButton3D);
-    this.suppressAimForHudButton(this.panRightButton3D);
-    this.bindCameraPanButton(this.panLeftButton3D, -1);
-    this.bindCameraPanButton(this.panRightButton3D, 1);
     this.hudRoot.add([
       this.pauseButton3D.root,
-      this.moveLeftButton.root,
-      this.moveRightButton.root,
       this.fireButton3D.root,
-      this.panLeftButton3D.root,
-      this.panRightButton3D.root,
       this.viewButton3D.root,
     ]);
-    this.bindMoveButton(this.moveLeftButton, 'left');
-    this.bindMoveButton(this.moveRightButton, 'right');
+    this.createVirtualSticks();
     if (this.weaponSelectorBackdrop) {
       this.hudRoot.bringToTop(this.weaponSelectorBackdrop);
     }
@@ -2515,7 +2539,7 @@ export class GameScene extends Phaser.Scene {
       this.powerGhostGraphics,
     ]);
 
-    // Подписи сторон под HP-полосами.
+    // Подписи сторон под HP-полосами (без числовых значений HP).
     this.hpLabelLeftText = this.add.text(
       L.hpLeftX,
       L.hpLabelY,
@@ -2546,9 +2570,6 @@ export class GameScene extends Phaser.Scene {
       '',
       textStyle(L.utilitySize, UI.textMuted),
     );
-    this.turnTimerText = this.add
-      .text(L.timerTextX, L.timerTextY, 'ВРЕМЯ —', textStyle(L.timerTextSize, UI.textLight))
-      .setOrigin(0.5, 0.5);
 
     this.angleText = this.add
       .text(L.anglePillX, L.aimValueY, '', textStyle(L.aimValueSize, UI.textLight))
@@ -2576,7 +2597,6 @@ export class GameScene extends Phaser.Scene {
       this.levelText,
       this.windText,
       this.utilityText,
-      this.turnTimerText,
       this.angleText,
       this.powerText,
       this.angleLabelText,
@@ -2590,6 +2610,7 @@ export class GameScene extends Phaser.Scene {
     this.createBoosterHud();
     this.hudWidgetKey = this.hudScaleKey();
     this.hudReady = true;
+    this.createTutorialOverlay();
   }
 
   /** Иконки активных бустеров боя (ТЗ C.3): создаются один раз по loadout.activeBoosters. */
@@ -2644,53 +2665,659 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Удержание кнопки движения: pointerdown → движение, отпускание/уход курсора → стоп. */
-  private bindMoveButton(button: Button3D, direction: 'left' | 'right'): void {
-    const setHeld = (held: boolean): void => {
-      if (direction === 'left') {
-        this.moveLeftHeld = held;
-      } else {
-        this.moveRightHeld = held;
-      }
-    };
-    button.hitArea.on('pointerdown', () => {
-      if (this.canPlayerMove()) setHeld(true);
-    });
-    button.hitArea.on('pointerup', () => setHeld(false));
-    button.hitArea.on('pointerout', () => setHeld(false));
-  }
-
-  /** Клик по HUD-кнопке камеры не должен одновременно менять прицел. */
+  /** Клик по HUD-кнопке не должен запускать панораму камеры или захватывать стик. */
   private suppressAimForHudButton(button: Button3D): void {
     button.hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.aimSuppressedPointerId = pointer?.id ?? -1;
     });
   }
 
-  /** Удержание экранной стрелки панорамы камеры (влево/вправо). */
-  private bindCameraPanButton(button: Button3D, direction: -1 | 1): void {
-    const stop = (): void => {
-      if (this.cameraPanDir === direction) this.cameraPanDir = 0;
-    };
-    button.hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!this.canPlayerControlCamera()) return;
-      this.aimSuppressedPointerId = pointer?.id ?? -1;
-      this.cameraPanDir = direction;
-    });
-    button.hitArea.on('pointerup', stop);
-    button.hitArea.on('pointerout', stop);
+  /** Создаёт графику виртуальных стиков под текущую раскладку (слои внутри hudRoot). */
+  private createVirtualSticks(): void {
+    const L = this.hud;
+    const left = this.add.graphics().setPosition(L.leftStickX, L.leftStickY);
+    const right = this.add.graphics().setPosition(L.rightStickX, L.rightStickY);
+    this.hudRoot.add([left, right]);
+    this.leftStickGraphics = left;
+    this.rightStickGraphics = right;
+    this.leftStickKnob = { x: 0, y: 0 };
+    this.updateStickVisuals();
   }
 
-  /** Сбрасывает незавершённые жесты камеры (пауза, blur, shutdown, resize HUD). */
+  /** Уничтожает графику стиков при resize/пересборке HUD и на shutdown (без утечек). */
+  private destroyVirtualSticks(): void {
+    this.leftStickGraphics?.destroy();
+    this.rightStickGraphics?.destroy();
+    this.leftStickGraphics = null;
+    this.rightStickGraphics = null;
+  }
+
+  /** Смещение ручки правого стика по текущему прицелу (угол/сила, в т.ч. после клавиатуры). */
+  private getRightStickKnobOffset(): { x: number; y: number } {
+    const L = this.hud;
+    if (!L) return { x: 0, y: 0 };
+    const offset = stickOffsetFromAim(this.playerAngle, this.playerPower, {
+      maxRadius: L.stickKnobTravel,
+      deadZone: VIRTUAL_STICK.deadZone,
+      minAngle: this.getAimMinAngle(),
+      maxAngle: AIM.maxAngle,
+      minPower: AIM.minPower,
+      maxPower: AIM.maxPower,
+    });
+    return { x: offset.dx, y: offset.dy };
+  }
+
+  /** Перерисовывает базы и ручки стиков (после resize/движения/смены прицела). */
+  private updateStickVisuals(): void {
+    if (!this.hud || !this.hudRoot) return;
+    const L = this.hud;
+    if (this.leftStickGraphics) {
+      const clamped = clampStickOffset(
+        this.leftStickKnob.x,
+        this.leftStickKnob.y,
+        L.stickKnobTravel,
+      );
+      this.leftStickKnob = { x: clamped.dx, y: clamped.dy };
+      this.drawStickGraphics(
+        this.leftStickGraphics,
+        L,
+        clamped.dx,
+        clamped.dy,
+        this.leftStickPointer !== null,
+        'move',
+      );
+    }
+    if (this.rightStickGraphics) {
+      this.updateRightStickVisual();
+    }
+  }
+
+  /** Перерисовывает только правый стик (ручка следует за углом/силой прицела). */
+  private updateRightStickVisual(): void {
+    if (!this.hud || !this.rightStickGraphics) return;
+    const offset = this.getRightStickKnobOffset();
+    this.drawStickGraphics(
+      this.rightStickGraphics,
+      this.hud,
+      offset.x,
+      offset.y,
+      this.rightStickPointer !== null,
+      'aim',
+    );
+  }
+
+  /** Отрисовка одного стика в локальных координатах его графики (центр базы = 0,0). */
+  private drawStickGraphics(
+    g: Phaser.GameObjects.Graphics,
+    L: HudLayout,
+    knobX: number,
+    knobY: number,
+    active: boolean,
+    side: 'move' | 'aim',
+  ): void {
+    const c = Math.max(0.5, L.controlScale);
+    const radius = L.stickBaseRadius;
+    const knobRadius = L.stickKnobRadius;
+    g.clear();
+
+    // Тёмная полупрозрачная подложка и тонкое внутреннее кольцо (без цветной рамки).
+    g.fillStyle(HUD_SCRIM_COLOR, STICK_FX.baseAlpha);
+    g.fillCircle(0, 0, radius);
+    const ringWidth = Math.max(1, STICK_FX.ringWidth * c);
+    g.lineStyle(ringWidth, 0xffffff, STICK_FX.ringAlpha);
+    g.strokeCircle(0, 0, radius - ringWidth / 2);
+
+    if (side === 'move') {
+      // Лёгкие шевроны влево/вправо подсказывают горизонтальное движение (вне ручки в центре).
+      const innerX = radius * STICK_FX.moveHintInner;
+      const outerX = radius * STICK_FX.moveHintOuter;
+      const arm = radius * STICK_FX.moveHintSpread;
+      g.lineStyle(Math.max(1, STICK_FX.moveHintWidth * c), 0xffffff, STICK_FX.moveHintAlpha);
+      g.lineBetween(-innerX, -arm, -outerX, 0);
+      g.lineBetween(-outerX, 0, -innerX, arm);
+      g.lineBetween(innerX, -arm, outerX, 0);
+      g.lineBetween(outerX, 0, innerX, arm);
+    } else {
+      // Лёгкий луч от центра к ручке показывает направление прицела и при отпущенном стике.
+      const distance = Math.hypot(knobX, knobY);
+      if (distance > 0.5) {
+        g.lineStyle(
+          Math.max(1, STICK_FX.aimRayWidth * c),
+          toPhaserColor(UI.gold),
+          STICK_FX.aimRayAlpha,
+        );
+        g.lineBetween(0, 0, knobX, knobY);
+      }
+      // Маленькая точка в центре — нейтральное положение.
+      g.fillStyle(0xffffff, STICK_FX.ringAlpha);
+      g.fillCircle(0, 0, Math.max(1.5, 2 * c));
+    }
+
+    // Ручка: светлый круг с тёмной окантовкой и мягким углублением в центре.
+    g.fillStyle(STICK_FX.knobColor, active ? STICK_FX.knobActiveAlpha : STICK_FX.knobAlpha);
+    g.fillCircle(knobX, knobY, knobRadius);
+    const edgeWidth = Math.max(1, STICK_FX.knobEdgeWidth * c);
+    g.lineStyle(edgeWidth, HUD_SCRIM_COLOR, STICK_FX.knobEdgeAlpha);
+    g.strokeCircle(knobX, knobY, knobRadius + edgeWidth / 2);
+    g.fillStyle(HUD_SCRIM_COLOR, STICK_FX.knobCoreAlpha);
+    g.fillCircle(knobX, knobY, Math.max(2, knobRadius * STICK_FX.knobCoreRatio));
+  }
+
+  /** Сбрасывает незавершённые жесты камеры и отпускает оба стика (пауза, blur, shutdown, resize HUD). */
   private resetCameraGestures(): void {
     this.cameraPanDrag = null;
-    this.cameraTouchPan = null;
-    this.cameraGesturePointerIds.clear();
-    this.cameraPanDir = 0;
+    this.resetVirtualSticks();
+  }
+
+  /** Полностью отпускает стики: движение стоп, ручки возвращаются к нейтрали/текущему прицелу. */
+  private resetVirtualSticks(): void {
+    this.releaseLeftStick();
+    this.releaseRightStick();
+  }
+
+  // --- Внутрибоевой туториал (Спринт 4) -------------------------------------
+
+  /**
+   * Применяет событие к state machine туториала (чистые переходы в core/tutorial.ts).
+   * Возвращает true, только если шаг реально сменился.
+   */
+  private applyTutorialEvent(event: TutorialEvent): boolean {
+    if (!this.tutorialState) return false;
+    const next = tutorialTransition(this.tutorialState, event);
+    if (next === this.tutorialState) return false;
+    this.tutorialState = next;
+    this.tutorialAnimMs = 0;
+    this.refreshTutorialOverlay();
+    if (event.type === 'aim_input' && next.step === TUTORIAL_STEP.FIRE) {
+      analytics.track('tutorial_aim_done', { source: event.source });
+    } else if (event.type === 'fire_input' && next.step === TUTORIAL_STEP.COMPLETED) {
+      analytics.track('tutorial_fire_done', { source: event.source });
+    }
+    return true;
+  }
+
+  /** Игрок подействовал на наведение (правый стик или клавиатура) — aim → fire. */
+  private handleTutorialAimInput(source: 'stick' | 'keyboard'): void {
+    if (!this.tutorialState) return;
+    this.applyTutorialEvent({ type: 'aim_input', source });
+  }
+
+  /** Создаёт scrim, подсветку, палец и подсказку туториала поверх HUD (только в туториале). */
+  private createTutorialOverlay(): void {
+    if (!this.tutorialState || !this.hudRoot) return;
+    const scrim = this.add.graphics();
+    this.hudRoot.add(scrim);
+    this.tutorialScrim = scrim;
+
+    const overlay = this.add.container(0, 0);
+    const highlight = this.add.graphics();
+    const hintPlate = this.add.graphics();
+    const hintText = this.add
+      .text(0, 0, '', textStyle(TUTORIAL_UI.hintFontSize, UI.textLight))
+      .setOrigin(0.5, 0.5);
+    const finger = SpriteFactory.createTutorialFinger(this);
+    finger.setOrigin(0.5, TUTORIAL_UI.fingerOriginY);
+    overlay.add([highlight, hintPlate, hintText, finger]);
+    this.hudRoot.add(overlay);
+    this.tutorialOverlayRoot = overlay;
+    this.tutorialHighlight = highlight;
+    this.tutorialHintPlate = hintPlate;
+    this.tutorialHintText = hintText;
+    this.tutorialFinger = finger;
+    this.tutorialAnimMs = 0;
+    this.refreshTutorialOverlay();
+  }
+
+  /** Уничтожает объекты туториала (shutdown сцены). */
+  private destroyTutorialOverlay(): void {
+    this.tutorialScrim?.destroy();
+    this.tutorialOverlayRoot?.destroy(true);
+    this.tutorialScrim = null;
+    this.tutorialOverlayRoot = null;
+    this.tutorialHighlight = null;
+    this.tutorialHintPlate = null;
+    this.tutorialHintText = null;
+    this.tutorialFinger = null;
+  }
+
+  /**
+   * Перерисовывает scrim/подсказку и поднимает нужные слои под текущий шаг и раскладку.
+   * Вызывается при смене шага, resize и старте хода.
+   */
+  private refreshTutorialOverlay(): void {
+    const scrim = this.tutorialScrim;
+    const overlay = this.tutorialOverlayRoot;
+    if (!this.tutorialState || !scrim || !overlay || !this.hudRoot || !this.hud) {
+      scrim?.setVisible(false);
+      overlay?.setVisible(false);
+      return;
+    }
+    if (!isTutorialOverlayVisible(this.tutorialState)) {
+      scrim.clear();
+      scrim.setVisible(false);
+      overlay.setVisible(false);
+      return;
+    }
+    const step = this.tutorialState.step;
+    const L = this.hud;
+    scrim.setVisible(true);
+    overlay.setVisible(true);
+    this.drawTutorialScrim(step, L);
+    this.layoutTutorialHint(step, L);
+    this.raiseTutorialLayers(step);
+    this.drawTutorialHighlightAndFinger(step, L);
+  }
+
+  /**
+   * Порядок слоёв внутри hudRoot: scrim над всем HUD/полем, активный элемент
+   * (стик/кнопка) — над scrim (не затемнён и ловит ввод), аннотации — поверх всего.
+   */
+  private raiseTutorialLayers(step: TutorialStep): void {
+    if (!this.hudRoot) return;
+    if (this.tutorialScrim) this.hudRoot.bringToTop(this.tutorialScrim);
+    if (step === TUTORIAL_STEP.AIM && this.rightStickGraphics) {
+      this.hudRoot.bringToTop(this.rightStickGraphics);
+    } else if (step === TUTORIAL_STEP.FIRE && this.fireButton3D) {
+      this.hudRoot.bringToTop(this.fireButton3D.root);
+    }
+    if (this.tutorialOverlayRoot) this.hudRoot.bringToTop(this.tutorialOverlayRoot);
+  }
+
+  /** Тёмный scrim на весь экран с «окном»-вырезом вокруг активного элемента. */
+  private drawTutorialScrim(step: TutorialStep, L: HudLayout): void {
+    const g = this.tutorialScrim;
+    if (!g) return;
+    g.clear();
+    g.fillStyle(TUTORIAL_UI.scrimColor, TUTORIAL_UI.scrimAlpha);
+    const c = Math.max(0.6, L.controlScale);
+    if (step === TUTORIAL_STEP.AIM) {
+      const radius = L.stickBaseRadius + TUTORIAL_UI.stickHolePadding * c;
+      this.fillScrimOutsideCircle(g, L.cssWidth, L.cssHeight, L.rightStickX, L.rightStickY, radius);
+    } else if (step === TUTORIAL_STEP.FIRE) {
+      const pad = TUTORIAL_UI.fireHolePadding * c;
+      const x = L.fireX - L.fireWidth / 2 - pad;
+      const y = L.fireY - L.fireHeight / 2 - pad;
+      const w = L.fireWidth + pad * 2;
+      const h = L.fireHeight + pad * 2;
+      const r = Math.min(L.fireRadius + pad, w / 2, h / 2);
+      this.fillScrimOutsideRoundedRect(g, L.cssWidth, L.cssHeight, x, y, w, h, r);
+    }
+  }
+
+  /** Точки дуги окружности для полигонов-уголков выреза (шаг 6 сегментов). */
+  private buildArcPoints(
+    cx: number,
+    cy: number,
+    radius: number,
+    startAngle: number,
+    endAngle: number,
+    segments: number = 6,
+  ): Phaser.Math.Vector2[] {
+    const points: Phaser.Math.Vector2[] = [];
+    for (let i = 0; i <= segments; i += 1) {
+      const angle = startAngle + ((endAngle - startAngle) * i) / segments;
+      points.push(
+        new Phaser.Math.Vector2(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius),
+      );
+    }
+    return points;
+  }
+
+  /** Scrim вне круга (вырез под правый стик): 4 полосы + 4 угловых сектора. */
+  private fillScrimOutsideCircle(
+    g: Phaser.GameObjects.Graphics,
+    width: number,
+    height: number,
+    cx: number,
+    cy: number,
+    radius: number,
+  ): void {
+    if (!(radius > 0)) {
+      g.fillRect(0, 0, width, height);
+      return;
+    }
+    const left = Math.max(0, cx - radius);
+    const right = Math.min(width, cx + radius);
+    const top = Math.max(0, cy - radius);
+    const bottom = Math.min(height, cy + radius);
+    if (top > 0) g.fillRect(0, 0, width, top);
+    if (bottom < height) g.fillRect(0, bottom, width, height - bottom);
+    if (left > 0) g.fillRect(0, top, left, bottom - top);
+    if (right < width) g.fillRect(right, top, width - right, bottom - top);
+
+    const V = Phaser.Math.Vector2;
+    if (cx - radius >= 0 && cy - radius >= 0) {
+      g.fillPoints(
+        [
+          new V(cx - radius, cy - radius),
+          ...this.buildArcPoints(cx, cy, radius, Math.PI, Math.PI * 1.5),
+        ],
+        true,
+      );
+    }
+    if (cx + radius <= width && cy - radius >= 0) {
+      g.fillPoints(
+        [
+          new V(cx + radius, cy - radius),
+          ...this.buildArcPoints(cx, cy, radius, Math.PI * 1.5, Math.PI * 2),
+        ],
+        true,
+      );
+    }
+    if (cx + radius <= width && cy + radius <= height) {
+      g.fillPoints(
+        [
+          new V(cx + radius, cy + radius),
+          ...this.buildArcPoints(cx, cy, radius, 0, Math.PI * 0.5),
+        ],
+        true,
+      );
+    }
+    if (cx - radius >= 0 && cy + radius <= height) {
+      g.fillPoints(
+        [
+          new V(cx - radius, cy + radius),
+          ...this.buildArcPoints(cx, cy, radius, Math.PI * 0.5, Math.PI),
+        ],
+        true,
+      );
+    }
+  }
+
+  /** Scrim вне скруглённого прямоугольника (вырез под кнопку «ОГОНЬ!»). */
+  private fillScrimOutsideRoundedRect(
+    g: Phaser.GameObjects.Graphics,
+    width: number,
+    height: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    radius: number,
+  ): void {
+    if (!(w > 0 && h > 0)) {
+      g.fillRect(0, 0, width, height);
+      return;
+    }
+    const x0 = x;
+    const y0 = y;
+    const x1 = x + w;
+    const y1 = y + h;
+    const r = Math.min(Math.max(0, radius), w / 2, h / 2);
+    const left = Math.max(0, x0);
+    const right = Math.min(width, x1);
+    const top = Math.max(0, y0);
+    const bottom = Math.min(height, y1);
+    if (top > 0) g.fillRect(0, 0, width, top);
+    if (bottom < height) g.fillRect(0, bottom, width, height - bottom);
+    if (left > 0) g.fillRect(0, top, left, bottom - top);
+    if (right < width) g.fillRect(right, top, width - right, bottom - top);
+    if (r <= 0.01) return;
+
+    const V = Phaser.Math.Vector2;
+    if (x0 >= 0 && y0 >= 0) {
+      g.fillPoints(
+        [
+          new V(x0, y0),
+          ...this.buildArcPoints(x0 + r, y0 + r, r, Math.PI, Math.PI * 1.5),
+        ],
+        true,
+      );
+    }
+    if (x1 <= width && y0 >= 0) {
+      g.fillPoints(
+        [
+          new V(x1, y0),
+          ...this.buildArcPoints(x1 - r, y0 + r, r, Math.PI * 1.5, Math.PI * 2),
+        ],
+        true,
+      );
+    }
+    if (x1 <= width && y1 <= height) {
+      g.fillPoints(
+        [
+          new V(x1, y1),
+          ...this.buildArcPoints(x1 - r, y1 - r, r, 0, Math.PI * 0.5),
+        ],
+        true,
+      );
+    }
+    if (x0 >= 0 && y1 <= height) {
+      g.fillPoints(
+        [
+          new V(x0, y1),
+          ...this.buildArcPoints(x0 + r, y1 - r, r, Math.PI * 0.5, Math.PI),
+        ],
+        true,
+      );
+    }
+  }
+
+  /** Плашка-подсказка над активным элементом (подстраивается под размер экрана/шрифта). */
+  private layoutTutorialHint(step: TutorialStep, L: HudLayout): void {
+    const text = this.tutorialHintText;
+    const plate = this.tutorialHintPlate;
+    if (!text || !plate) return;
+    const hint = getTutorialHint(step);
+    const k = Math.max(0.8, L.scale);
+    const fontSize = Math.max(12, Math.round(TUTORIAL_UI.hintFontSize * k));
+    text.setFontSize(fontSize);
+    text.setText(hint);
+    text.setPosition(0, 0);
+    const padX = TUTORIAL_UI.hintPadX * k;
+    const padY = TUTORIAL_UI.hintPadY * k;
+    const plateWidth = text.width + padX * 2;
+    const plateHeight = text.height + padY * 2;
+    const margin = TUTORIAL_UI.hintMargin;
+    const minX = L.safe.left + plateWidth / 2 + margin;
+    const maxX = L.cssWidth - L.safe.right - plateWidth / 2 - margin;
+    const c = Math.max(0.6, L.controlScale);
+    let anchorX: number;
+    let anchorY: number;
+    if (step === TUTORIAL_STEP.AIM) {
+      anchorX = Phaser.Math.Clamp(L.rightStickX, minX, Math.max(minX, maxX));
+      anchorY = Math.max(
+        L.safe.top + plateHeight / 2 + margin,
+        L.rightStickY - L.stickHitRadius - TUTORIAL_UI.hintGap * c - plateHeight / 2,
+      );
+    } else {
+      anchorX = Phaser.Math.Clamp(L.fireX, minX, Math.max(minX, maxX));
+      anchorY = Math.max(
+        L.safe.top + plateHeight / 2 + margin,
+        L.fireY - L.fireHeight / 2 - TUTORIAL_UI.hintGap * c - plateHeight / 2,
+      );
+    }
+    text.setPosition(anchorX, anchorY);
+    plate.clear();
+    plate.fillStyle(HUD_SCRIM_COLOR, 0.9);
+    plate.fillRoundedRect(
+      anchorX - plateWidth / 2,
+      anchorY - plateHeight / 2,
+      plateWidth,
+      plateHeight,
+      TUTORIAL_UI.hintRadius,
+    );
+  }
+
+  /** Пульсирующее кольцо подсветки, тап-волна и анимированный палец под текущий шаг. */
+  private drawTutorialHighlightAndFinger(step: TutorialStep, L: HudLayout): void {
+    const g = this.tutorialHighlight;
+    const finger = this.tutorialFinger;
+    if (!g || !finger) return;
+    g.clear();
+    const t = this.tutorialAnimMs;
+    const c = Math.max(0.6, L.controlScale);
+    const lineWidth = Math.max(2, TUTORIAL_UI.highlightLineWidth * c);
+    const pulse =
+      0.5 -
+      0.5 * Math.cos((t / TUTORIAL_UI.highlightPulsePeriodMs) * Math.PI * 2);
+    const ringAlpha =
+      TUTORIAL_UI.ringAlphaMin +
+      (TUTORIAL_UI.ringAlphaMax - TUTORIAL_UI.ringAlphaMin) * pulse;
+    const ringExpand = pulse * TUTORIAL_UI.ringExpandPx * c;
+
+    if (step === TUTORIAL_STEP.AIM) {
+      g.lineStyle(lineWidth, 0xffffff, ringAlpha);
+      g.strokeCircle(
+        L.rightStickX,
+        L.rightStickY,
+        L.stickBaseRadius + TUTORIAL_UI.stickRingPadding * c + ringExpand,
+      );
+      // Палец плавно «ведёт» ручку стика по диагонали вверх-вправо (наведение).
+      const cycle = (t % TUTORIAL_UI.fingerDragPeriodMs) / TUTORIAL_UI.fingerDragPeriodMs;
+      const travel =
+        (0.5 - 0.5 * Math.cos(cycle * Math.PI * 2)) * TUTORIAL_UI.fingerDragTravel;
+      const dirLength =
+        Math.hypot(TUTORIAL_UI.fingerDragDirX, TUTORIAL_UI.fingerDragDirY) || 1;
+      const fx =
+        L.rightStickX +
+        (TUTORIAL_UI.fingerDragDirX / dirLength) * travel * L.stickKnobTravel;
+      const fy =
+        L.rightStickY +
+        (TUTORIAL_UI.fingerDragDirY / dirLength) * travel * L.stickKnobTravel;
+      const size = Phaser.Math.Clamp(
+        L.stickBaseRadius * TUTORIAL_UI.fingerStickSizeRatio,
+        TUTORIAL_UI.fingerMinSize,
+        TUTORIAL_UI.fingerMaxSize,
+      );
+      finger
+        .setPosition(fx, fy)
+        .setDisplaySize(size, size)
+        .setRotation(Phaser.Math.DegToRad(TUTORIAL_UI.fingerAimRotationDeg));
+      return;
+    }
+
+    // Шаг выстрела: пульсирующая рамка вокруг «ОГОНЬ!», тап-волна и палец.
+    const pad = TUTORIAL_UI.fireRingPadding * c + ringExpand;
+    const ringW = L.fireWidth + pad * 2;
+    const ringH = L.fireHeight + pad * 2;
+    g.lineStyle(lineWidth, 0xffffff, ringAlpha);
+    g.strokeRoundedRect(
+      L.fireX - ringW / 2,
+      L.fireY - ringH / 2,
+      ringW,
+      ringH,
+      Math.min(L.fireRadius + pad, ringW / 2, ringH / 2),
+    );
+    const cycle = (t % TUTORIAL_UI.fingerTapPeriodMs) / TUTORIAL_UI.fingerTapPeriodMs;
+    const ripple = Math.min(1, cycle / 0.55);
+    if (ripple > 0 && ripple < 1) {
+      const rippleMax = TUTORIAL_UI.rippleMaxRadius * c;
+      const radius =
+        TUTORIAL_UI.rippleStartRadius +
+        (rippleMax - TUTORIAL_UI.rippleStartRadius) * ripple;
+      g.lineStyle(Math.max(2, 3 * c * (1 - ripple * 0.5)), 0xffffff, (1 - ripple) * 0.75);
+      g.strokeCircle(L.fireX, L.fireY, radius);
+    }
+    const lift = TUTORIAL_UI.fingerTapLiftPx * c;
+    const dip = TUTORIAL_UI.fingerTapDipPx * c;
+    const offsetY =
+      cycle < 0.5
+        ? -lift + (dip + lift) * easeOutCubic(cycle / 0.5)
+        : dip - (dip + lift) * easeOutCubic((cycle - 0.5) / 0.5);
+    const size = Phaser.Math.Clamp(
+      L.fireHeight * TUTORIAL_UI.fingerFireSizeRatio,
+      TUTORIAL_UI.fingerMinSize,
+      TUTORIAL_UI.fingerMaxSize,
+    );
+    finger
+      .setPosition(L.fireX, L.fireY + offsetY)
+      .setDisplaySize(size, size)
+      .setRotation(0);
+  }
+
+  /** Покадровая анимация пальца/пульсации (не идёт на паузе). */
+  private updateTutorialAnimation(deltaMs: number): void {
+    if (!this.tutorialState || !this.hud) return;
+    if (!isTutorialOverlayVisible(this.tutorialState)) return;
+    if (!this.tutorialOverlayRoot?.visible) return;
+    this.tutorialAnimMs += Math.max(0, deltaMs);
+    this.drawTutorialHighlightAndFinger(this.tutorialState.step, this.hud);
+  }
+
+  /**
+   * Автонаводка туториального выстрела: доводит угол/силу к врагу решением
+   * существующего планировщика (идеальный профиль, без ошибки прицела).
+   */
+  private applyTutorialAutoAim(): void {
+    const target = this.getTankCenter('enemy');
+    const barrels = this.barrels
+      .filter((barrel) => barrel.alive)
+      .map((barrel) => ({
+        x: barrel.x,
+        y: barrel.y,
+        radius: barrel.radius,
+        alive: barrel.alive,
+      }));
+    const crates = this.crates
+      .filter((crate) => crate.alive)
+      .map((crate) => ({
+        x: crate.x,
+        y: crate.y,
+        radius: crate.radius,
+        alive: crate.alive,
+      }));
+    const profile: BotProfile = {
+      ...this.effectiveBotProfile,
+      accuracyError: 0,
+      hazardTargetWeight: 0,
+      aggressionWeight: 1,
+    };
+    const shot = planBotShot({
+      weapon: this.loadWeapon(),
+      profile,
+      side: 'player',
+      botX: this.playerTank.x,
+      botY: this.playerTank.root.y,
+      targetX: target.x,
+      targetY: target.y,
+      barrels,
+      crates,
+      terrain: this.terrain,
+      wind: this.wind,
+      gravity: PROJECTILE.gravity,
+      missStreak: 0,
+      random: () => 0.5,
+    });
+    this.playerAngle = Phaser.Math.Clamp(shot.angle, this.getAimMinAngle(), AIM.maxAngle);
+    this.playerPower = Phaser.Math.Clamp(shot.power, AIM.minPower, AIM.maxPower);
+    this.updatePlayerTurret();
+    this.updateAimText();
+  }
+
+  /**
+   * Самонаведение туториального снаряда: каждый кадр доворачивает его точно в центр
+   * врага и взрывает прямым попаданием (страховка, если планировщик/ветер промахнулись).
+   */
+  private updateTutorialGuidedProjectile(projectile: Projectile, dt: number): void {
+    const target = this.getTankCenter('enemy');
+    const dx = target.x - projectile.x;
+    const dy = target.y - projectile.y;
+    const distance = Math.hypot(dx, dy);
+    const speed = TUTORIAL_UI.guidedProjectileSpeed;
+    const safeDt = Math.max(0.001, Math.min(dt, 0.05));
+    const step = speed * safeDt;
+    if (!Number.isFinite(distance) || distance <= Math.max(TANK.hitRadius * 0.5, step)) {
+      projectile.x = target.x;
+      projectile.y = target.y;
+      projectile.sprite.setPosition(projectile.x, projectile.y);
+      this.explodeProjectile(projectile, projectile.x, projectile.y, true);
+      return;
+    }
+    const ux = dx / distance;
+    const uy = dy / distance;
+    projectile.vx = ux * speed;
+    projectile.vy = uy * speed;
+    projectile.x += ux * step;
+    projectile.y += uy * step;
+    projectile.age += dt;
+    projectile.sprite.setPosition(projectile.x, projectile.y).setRotation(Math.atan2(uy, ux));
+    this.vfx.spawnProjectileTrail(projectile.x, projectile.y, projectile.kind);
   }
 
   /** Можно ли игроку сейчас двигать камеру вручную (свой ход/отступление, бой идёт). */
   private canPlayerControlCamera(): boolean {
+    if (doesTutorialBlockGameplay(this.tutorialState)) return false;
     if (this.mode !== 'playing' || this.battleEnded) return false;
     if (this.isWeaponSelectorBlocking()) return false;
     if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
@@ -2703,6 +3330,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Запуск зум-обзора всей карты (кнопка «Обзор» или колесо мыши). */
   private triggerCameraOverview(): boolean {
+    if (this.tutorialState) return false;
     if (this.mode !== 'playing' || this.battleEnded) return false;
     if (this.isWeaponSelectorBlocking()) return false;
     if (this.turn.state === TURN_STATE.BATTLE_END || !this.cameraController) return false;
@@ -3081,6 +3709,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Открывает/закрывает выезжающую панель выбора оружия по кнопке со стрелками. */
   private toggleWeaponSelector(): void {
+    if (this.tutorialState) return;
     if (!this.isPlayerControl() || !this.weaponSelectorRoot) return;
     if (this.weaponSelectorOpen) {
       this.closeWeaponSelector();
@@ -3176,6 +3805,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Выбор оружия игроком: только в его ход и только если оружие открыто и есть заряд. */
   private selectPlayerWeapon(weapon: WeaponConfig): void {
+    if (this.tutorialState) return;
     if (!this.isPlayerControl()) return;
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
     if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
@@ -3216,6 +3846,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleWeaponInput(): void {
+    if (this.tutorialState) return;
     for (let i = 0; i < this.weaponKeys.length; i += 1) {
       if (!Phaser.Input.Keyboard.JustDown(this.weaponKeys[i])) continue;
       const weapon = this.playerWeapons[i];
@@ -4304,6 +4935,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateTurnTimer(deltaMs: number): void {
+    // Туториал: таймер хода не тикает и не может выстрелить/проиграть за игрока.
+    if (doesTutorialBlockGameplay(this.tutorialState)) return;
     if (!this.isPlayerControl() || this.turnTimerFired) return;
     this.turnTimeLeftMs = Math.max(0, this.turnTimeLeftMs - deltaMs);
     this.turnTimerUiAccum += deltaMs;
@@ -4320,9 +4953,9 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Текст и полоса таймера хода игрока (обновляется не чаще refreshMs, не каждый кадр). */
+  /** Полоса таймера хода игрока (без цифр; обновляется не чаще refreshMs). */
   private updateTurnTimerHud(): void {
-    if (!this.turnTimerText || !this.turnTimerGraphics || !this.hud) return;
+    if (!this.turnTimerGraphics || !this.hud) return;
     const L = this.hud;
     const g = this.turnTimerGraphics;
     g.clear();
@@ -4345,19 +4978,11 @@ export class GameScene extends Phaser.Scene {
       barRadius,
     );
 
-    if (!this.isPlayerControl()) {
-      this.turnTimerText.setText('ВРЕМЯ —');
-      this.turnTimerText.setColor(UI.textLight);
-      return;
-    }
+    if (!this.isPlayerControl()) return;
 
     const totalMs = TURN.turnTimeSec * 1000;
     const leftMs = Math.max(0, this.turnTimeLeftMs);
-    const seconds = Math.ceil(leftMs / 1000);
     const warning = leftMs <= TURN.timerWarnSec * 1000;
-    this.turnTimerText.setText(`ВРЕМЯ ${seconds}`);
-    this.turnTimerText.setColor(UI.textLight);
-
     const ratio = totalMs > 0 ? Phaser.Math.Clamp(leftMs / totalMs, 0, 1) : 0;
     if (ratio > 0) {
       g.fillStyle(toPhaserColor(warning ? UI.red : UI.gold), 1);
@@ -4455,8 +5080,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.input.keyboard) {
       throw new Error('Keyboard input is unavailable.');
     }
-    // Второй тач-указатель нужен для двухпальцевой панорамы камеры.
+    // Мультитач: два виртуальных стика + запасной палец для кнопок HUD (ОГОНЬ!/смена оружия).
     if (!this.input.pointer2) {
+      this.input.addPointer(1);
+    }
+    if (!this.input.pointer3) {
       this.input.addPointer(1);
     }
     this.input.mouse?.disableContextMenu();
@@ -4483,12 +5111,9 @@ export class GameScene extends Phaser.Scene {
       this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SIX),
     ];
 
-    // Жесты камеры регистрируются раньше прицела: подавление указателя (правый/средний
-    // мышиный drag, два пальца) успевает сработать до handlePointerAim в том же событии.
-    this.input.on('pointerdown', this.handleCameraPointerDown, this);
-    this.input.on('pointermove', this.handleCameraPointerMove, this);
-    this.input.on('pointerdown', this.handlePointerAim, this);
-    this.input.on('pointermove', this.handlePointerAim, this);
+    // Виртуальные стики (движение/прицел) и панорама камеры обычным drag'ом по полю.
+    this.input.on('pointerdown', this.handleScenePointerDown, this);
+    this.input.on('pointermove', this.handleScenePointerMove, this);
     this.input.on('pointerup', this.handlePointerUp, this);
     this.input.on('pointerupoutside', this.handlePointerUp, this);
     this.input.on('wheel', this.handlePointerWheel, this);
@@ -4520,10 +5145,8 @@ export class GameScene extends Phaser.Scene {
     this.hudPillFuel = null;
     this.viewport = null;
     this.overlayStage = null;
-    this.input.off('pointerdown', this.handleCameraPointerDown, this);
-    this.input.off('pointermove', this.handleCameraPointerMove, this);
-    this.input.off('pointerdown', this.handlePointerAim, this);
-    this.input.off('pointermove', this.handlePointerAim, this);
+    this.input.off('pointerdown', this.handleScenePointerDown, this);
+    this.input.off('pointermove', this.handleScenePointerMove, this);
     this.input.off('pointerup', this.handlePointerUp, this);
     this.input.off('pointerupoutside', this.handlePointerUp, this);
     this.input.off('wheel', this.handlePointerWheel, this);
@@ -4533,6 +5156,10 @@ export class GameScene extends Phaser.Scene {
     this.cancelBotTurn();
     this.resetMoveHeld();
     this.resetCameraGestures();
+    this.destroyVirtualSticks();
+    this.destroyTutorialOverlay();
+    this.tutorialState = null;
+    this.tutorialAnimMs = 0;
     this.closeWeaponSelector();
     this.weaponSelectorOpen = false;
     this.weaponSelectorProgress = 0;
@@ -4594,69 +5221,46 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handlePointerUp(pointer?: Phaser.Input.Pointer): void {
-    const pointerId = pointer?.id;
-    if (pointerId !== undefined) {
-      if (this.aimSuppressedPointerId === pointerId) this.aimSuppressedPointerId = null;
-      this.cameraGesturePointerIds.delete(pointerId);
-      if (this.cameraPanDrag && this.cameraPanDrag.pointerId === pointerId) {
-        this.cameraPanDrag = null;
-      }
-      if (this.cameraTouchPan) {
-        this.cameraTouchPan.pointerIds = this.cameraTouchPan.pointerIds.filter(
-          (id) => id !== pointerId,
-        );
-        if (this.cameraTouchPan.pointerIds.length === 0) {
-          this.cameraTouchPan = null;
-        } else {
-          const remaining = this.getActiveTouchPointers().filter((touch) =>
-            this.cameraTouchPan?.pointerIds.includes(touch.id),
-          );
-          if (remaining.length > 0) {
-            const avg = this.getTouchAverageCssX(remaining);
-            this.cameraTouchPan.lastAvgCssX = avg;
-            this.cameraTouchPan.startAvgCssX = avg;
-          } else {
-            this.cameraTouchPan = null;
-          }
-        }
-      }
-    } else {
+    if (!pointer) {
       this.aimSuppressedPointerId = null;
       this.resetCameraGestures();
+      return;
     }
-    this.cameraPanDir = 0;
-    this.resetMoveHeld();
+    const pointerId = pointer.id;
+    if (this.aimSuppressedPointerId === pointerId) this.aimSuppressedPointerId = null;
+    if (this.leftStickPointer && this.leftStickPointer.id === pointerId) {
+      this.releaseLeftStick();
+    }
+    if (this.rightStickPointer && this.rightStickPointer.id === pointerId) {
+      this.releaseRightStick();
+    }
+    if (this.cameraPanDrag && this.cameraPanDrag.pointerId === pointerId) {
+      this.cameraPanDrag = null;
+    }
   }
 
   private handleBlur(): void {
     this.aimSuppressedPointerId = null;
     this.resetCameraGestures();
-    this.resetMoveHeld();
   }
 
-  /** Активные тач-указатели (pointer1/pointer2) в CSS/экранных координатах. */
-  private getActiveTouchPointers(): Phaser.Input.Pointer[] {
-    const result: Phaser.Input.Pointer[] = [];
-    for (const pointer of [this.input.pointer1, this.input.pointer2]) {
-      if (pointer && pointer.isDown && pointer.wasTouch) result.push(pointer);
+  /**
+   * Страховка от пропущенного pointerup/cancel: отпускает стики и панораму,
+   * если Phaser уже считает указатель отпущенным или панорама стала недоступна.
+   */
+  private validatePointerGestures(): void {
+    if (this.leftStickPointer && !this.leftStickPointer.isDown) {
+      this.releaseLeftStick();
     }
-    return result;
-  }
-
-  private getTouchAverageCssX(pointers: Phaser.Input.Pointer[]): number {
-    if (pointers.length === 0) return 0;
-    let sum = 0;
-    for (const pointer of pointers) {
-      sum += this.pointerToCss(pointer).x;
+    if (this.rightStickPointer && !this.rightStickPointer.isDown) {
+      this.releaseRightStick();
     }
-    return sum / pointers.length;
-  }
-
-  private isAimPointerSuppressed(pointer: Phaser.Input.Pointer): boolean {
-    return (
-      this.aimSuppressedPointerId === pointer.id ||
-      this.cameraGesturePointerIds.has(pointer.id)
-    );
+    if (
+      this.cameraPanDrag &&
+      (!this.cameraPanDrag.pointer.isDown || !this.canPlayerControlCamera())
+    ) {
+      this.cameraPanDrag = null;
+    }
   }
 
   /** Сдвигает камеру вслед за пальцем/мышью: сдвиг в CSS px → мир. px с учётом зума. */
@@ -4671,86 +5275,203 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Начало жеста камеры: правый/средний drag мыши или второй палец на тач-экране
-   * (двухпальцевая панорама). Одиночный левый drag/палец остаётся прицелом.
+   * Глобальный pointerdown боя: сначала захват виртуальных стиков по их зонам,
+   * затем — старт панорамы камеры обычным drag'ом по полю (мышь/один палец).
+   * Нажатия на HUD-кнопки/панель/селектор помечаются aimSuppressedPointerId до этого события.
    */
-  private handleCameraPointerDown(pointer: Phaser.Input.Pointer): void {
+  private handleScenePointerDown(pointer: Phaser.Input.Pointer): void {
     if (this.mode !== 'playing' || this.battleEnded) return;
+    if (!pointer.isDown) return;
+    const suppressed = this.aimSuppressedPointerId === pointer.id;
+    const css = this.pointerToCss(pointer);
+    if (!suppressed && !this.isWeaponSelectorBlocking()) {
+      if (this.tryCaptureVirtualStick(pointer, css)) return;
+    }
+    if (suppressed) return;
     if (!this.canPlayerControlCamera()) return;
-    if (!pointer.wasTouch && (pointer.rightButtonDown() || pointer.middleButtonDown())) {
-      const css = this.pointerToCss(pointer);
-      this.cameraGesturePointerIds.add(pointer.id);
-      this.cameraPanDrag = {
-        pointerId: pointer.id,
-        startCssX: css.x,
-        lastCssX: css.x,
-        started: false,
-      };
+    if (this.cameraPanDrag) return;
+    if (
+      !pointer.wasTouch &&
+      !pointer.leftButtonDown() &&
+      !pointer.rightButtonDown() &&
+      !pointer.middleButtonDown()
+    ) {
       return;
     }
-    if (pointer.wasTouch) {
-      const touches = this.getActiveTouchPointers();
-      if (touches.length >= 2 && !this.cameraTouchPan) {
-        const ids = touches.map((touch) => touch.id);
-        for (const id of ids) this.cameraGesturePointerIds.add(id);
-        const avg = this.getTouchAverageCssX(touches);
-        this.cameraTouchPan = {
-          pointerIds: ids,
-          startAvgCssX: avg,
-          lastAvgCssX: avg,
-          started: false,
-        };
+    this.cameraPanDrag = {
+      pointer,
+      pointerId: pointer.id,
+      startCssX: css.x,
+      lastCssX: css.x,
+      started: false,
+    };
+  }
+
+  /** Движение указателей: активные стики ведут себя независимо (мультитач), остальные панорамируют. */
+  private handleScenePointerMove(pointer: Phaser.Input.Pointer): void {
+    if (this.leftStickPointer && pointer.id === this.leftStickPointer.id) {
+      if (!pointer.isDown) {
+        this.releaseLeftStick();
+      } else if (this.mode === 'playing' && !this.isWeaponSelectorBlocking()) {
+        this.updateLeftStickFromPointer(pointer);
       }
+      return;
+    }
+    if (this.rightStickPointer && pointer.id === this.rightStickPointer.id) {
+      if (!pointer.isDown) {
+        this.releaseRightStick();
+      } else if (this.mode === 'playing' && !this.isWeaponSelectorBlocking()) {
+        this.updateRightStickFromPointer(pointer);
+      }
+      return;
+    }
+    const drag = this.cameraPanDrag;
+    if (!drag || pointer.id !== drag.pointerId) return;
+    if (!pointer.isDown) {
+      this.cameraPanDrag = null;
+      return;
+    }
+    if (!this.canPlayerControlCamera()) {
+      this.cameraPanDrag = null;
+      return;
+    }
+    const css = this.pointerToCss(pointer);
+    if (!drag.started) {
+      const total = css.x - drag.startCssX;
+      if (Math.abs(total) < CAMERA_CONTROL.panDragThresholdCssPx) return;
+      drag.started = true;
+      drag.lastCssX = css.x;
+      this.panCameraByCssDelta(total);
+      return;
+    }
+    const dx = css.x - drag.lastCssX;
+    drag.lastCssX = css.x;
+    this.panCameraByCssDelta(dx);
+  }
+
+  /**
+   * Захват виртуального стика по зоне нажатия. Зона стика всегда поглощает primary-нажатие,
+   * даже если стик сейчас недоступен (чтобы драг с неё не начинал панораму камеры).
+   */
+  private tryCaptureVirtualStick(
+    pointer: Phaser.Input.Pointer,
+    css: { x: number; y: number },
+  ): boolean {
+    const L = this.hud;
+    if (!L) return false;
+    const primary = pointer.wasTouch || pointer.leftButtonDown();
+    if (!primary) return false;
+    const leftZone = isPointInStickZone(
+      css.x,
+      css.y,
+      L.leftStickX,
+      L.leftStickY,
+      L.stickHitRadius,
+    );
+    if (leftZone) {
+      if (!this.leftStickPointer && this.canPlayerMove()) {
+        this.leftStickPointer = pointer;
+        this.leftStickKnob = { x: 0, y: 0 };
+        this.updateLeftStickFromPointer(pointer);
+      }
+      return true;
+    }
+    const rightZone = isPointInStickZone(
+      css.x,
+      css.y,
+      L.rightStickX,
+      L.rightStickY,
+      L.stickHitRadius,
+    );
+    if (rightZone) {
+      const tutorialAllowsStick =
+        this.tutorialState === null || canTutorialAimStick(this.tutorialState);
+      if (!this.rightStickPointer && this.isPlayerControl() && tutorialAllowsStick) {
+        this.rightStickPointer = pointer;
+        this.updateRightStickFromPointer(pointer);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** Левый стик: горизонтальное отклонение → движение влево/вправо (через те же флаги топлива). */
+  private updateLeftStickFromPointer(pointer: Phaser.Input.Pointer): void {
+    const L = this.hud;
+    if (!L) return;
+    const css = this.pointerToCss(pointer);
+    const clamped = clampStickOffset(
+      css.x - L.leftStickX,
+      css.y - L.leftStickY,
+      L.stickKnobTravel,
+    );
+    this.leftStickKnob = { x: clamped.dx, y: clamped.dy };
+    const normalizedX = L.stickKnobTravel > 0 ? clamped.dx / L.stickKnobTravel : 0;
+    const direction = stickMoveDirection(normalizedX, VIRTUAL_STICK.moveDeadZone);
+    if (this.canPlayerMove()) {
+      this.moveLeftHeld = direction < 0;
+      this.moveRightHeld = direction > 0;
+    } else {
+      this.moveLeftHeld = false;
+      this.moveRightHeld = false;
+    }
+    this.updateStickVisuals();
+  }
+
+  /** Правый стик: направление → угол (с клампом оружия), длина → сила; прицел сохраняется после отпускания. */
+  private updateRightStickFromPointer(pointer: Phaser.Input.Pointer): void {
+    const L = this.hud;
+    if (!L) return;
+    const css = this.pointerToCss(pointer);
+    const clamped = clampStickOffset(
+      css.x - L.rightStickX,
+      css.y - L.rightStickY,
+      L.stickKnobTravel,
+    );
+    // Ручка визуально всегда отражает фактический прицел (после клампа угла/силы и в мёртвой зоне).
+    // В туториале стик доступен на шаге наведения; уже зажатый палец доигрывает прицел и на шаге огня.
+    const tutorialAllowsAim =
+      this.tutorialState === null ||
+      this.tutorialState.step === TUTORIAL_STEP.AIM ||
+      this.tutorialState.step === TUTORIAL_STEP.FIRE;
+    if (this.isPlayerControl() && !this.isWeaponSelectorBlocking() && tutorialAllowsAim) {
+      const aim = aimFromStick(clamped.dx, clamped.dy, {
+        maxRadius: L.stickKnobTravel,
+        deadZone: VIRTUAL_STICK.deadZone,
+        minAngle: this.getAimMinAngle(),
+        maxAngle: AIM.maxAngle,
+        minPower: AIM.minPower,
+        maxPower: AIM.maxPower,
+      });
+      if (aim) {
+        // Активное прицеливание после осмотра карты мягко возвращает камеру к танку.
+        this.cameraController?.onAimStart();
+        this.playerAngle = aim.angle;
+        this.playerPower = aim.power;
+      }
+    }
+    this.updateStickVisuals();
+    if (this.tutorialState && this.tutorialState.step === TUTORIAL_STEP.AIM) {
+      this.handleTutorialAimInput('stick');
     }
   }
 
-  /** Движение жеста камеры (drag мыши/двух пальцев) с порогом начала панорамы. */
-  private handleCameraPointerMove(pointer: Phaser.Input.Pointer): void {
-    if (this.cameraPanDrag && pointer.id === this.cameraPanDrag.pointerId) {
-      const drag = this.cameraPanDrag;
-      if (!pointer.isDown || (!pointer.rightButtonDown() && !pointer.middleButtonDown())) {
-        this.cameraPanDrag = null;
-        this.cameraGesturePointerIds.delete(drag.pointerId);
-        return;
-      }
-      if (!this.canPlayerControlCamera()) return;
-      const css = this.pointerToCss(pointer);
-      if (!drag.started) {
-        const total = css.x - drag.startCssX;
-        if (Math.abs(total) < CAMERA_CONTROL.panDragThresholdCssPx) return;
-        drag.started = true;
-        drag.lastCssX = css.x;
-        this.panCameraByCssDelta(total);
-        return;
-      }
-      const dx = css.x - drag.lastCssX;
-      drag.lastCssX = css.x;
-      this.panCameraByCssDelta(dx);
-      return;
-    }
-    if (this.cameraTouchPan && this.cameraTouchPan.pointerIds.includes(pointer.id)) {
-      if (!pointer.isDown || !this.canPlayerControlCamera()) return;
-      const pan = this.cameraTouchPan;
-      const touches = this.getActiveTouchPointers().filter((touch) =>
-        pan.pointerIds.includes(touch.id),
-      );
-      if (touches.length === 0) return;
-      const avg = this.getTouchAverageCssX(touches);
-      if (!pan.started) {
-        const total = avg - pan.startAvgCssX;
-        if (Math.abs(total) < CAMERA_CONTROL.panDragThresholdCssPx) {
-          pan.lastAvgCssX = avg;
-          return;
-        }
-        pan.started = true;
-        pan.lastAvgCssX = avg;
-        this.panCameraByCssDelta(total);
-        return;
-      }
-      const dx = avg - pan.lastAvgCssX;
-      pan.lastAvgCssX = avg;
-      this.panCameraByCssDelta(dx);
-    }
+  /** Отпускает левый стик: движение немедленно прекращается, ручка возвращается в центр. */
+  private releaseLeftStick(): void {
+    const wasActive =
+      this.leftStickPointer !== null || this.moveLeftHeld || this.moveRightHeld;
+    this.leftStickPointer = null;
+    this.leftStickKnob = { x: 0, y: 0 };
+    this.moveLeftHeld = false;
+    this.moveRightHeld = false;
+    if (wasActive) this.updateStickVisuals();
+  }
+
+  /** Отпускает правый стик: прицел сохраняется, ручка остаётся на текущем угле/силе. */
+  private releaseRightStick(): void {
+    const wasActive = this.rightStickPointer !== null;
+    this.rightStickPointer = null;
+    if (wasActive) this.updateStickVisuals();
   }
 
   /** Колесо мыши: зум-обзор всей карты (как кнопка «Обзор»). */
@@ -4766,8 +5487,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private resetMoveHeld(): void {
-    this.moveLeftHeld = false;
-    this.moveRightHeld = false;
+    this.releaseLeftStick();
   }
 
   /** Игрок управляет прицелом и огнём только в свой ход и только в активном бою. */
@@ -4781,6 +5501,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Движение разрешено в ход игрока и в его отступлении, пока бой не окончен и танк на земле. */
   private canPlayerMove(): boolean {
+    if (doesTutorialBlockGameplay(this.tutorialState)) return false;
     if (this.mode !== 'playing') return false;
     if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
     if (this.playerTank.airborne) return false;
@@ -4843,79 +5564,17 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  /** CSS-пиксели экрана → логические координаты мира (через живой worldView камеры). */
-  private cssToWorld(cssX: number, cssY: number): { x: number; y: number } {
-    const viewport = this.viewport;
-    if (!viewport) return { x: cssX, y: cssY };
-    const view = this.getCameraViewRect();
-    if (view) {
-      return {
-        x: view.left + (cssX / Math.max(1, viewport.cssWidth)) * view.width,
-        y: view.top + (cssY / Math.max(1, viewport.cssHeight)) * view.height,
-      };
-    }
-    return {
-      x: viewport.worldLeft + cssX * viewport.worldUnitsPerCssX,
-      y: viewport.worldTop + cssY * viewport.worldUnitsPerCssY,
-    };
-  }
-
-  /** Курсор над кнопками камеры («Обзор»/стрелки) — этот клик не должен менять прицел. */
-  private isCssOnCameraHudButton(cssX: number, cssY: number): boolean {
-    const L = this.hud;
-    if (!L) return false;
-    const within = (cx: number, cy: number, w: number, h: number): boolean =>
-      Math.abs(cssX - cx) <= w / 2 && Math.abs(cssY - cy) <= h / 2;
-    return (
-      within(L.viewButtonX, L.viewButtonY, L.viewButtonWidth, L.viewButtonHeight) ||
-      within(L.panLeftX, L.panY, L.panWidth, L.panHeight) ||
-      within(L.panRightX, L.panY, L.panWidth, L.panHeight)
-    );
-  }
-
-  private handlePointerAim(pointer: Phaser.Input.Pointer): void {
-    if (!this.isPlayerControl() || !pointer.isDown) return;
-    if (this.isAimPointerSuppressed(pointer)) return;
-    if (this.cameraPanDrag || this.cameraTouchPan) return;
-    // Правый/средний кнопки мыши — панорама камеры, не прицел.
-    if (!pointer.wasTouch && !pointer.leftButtonDown()) return;
-    if (this.isWeaponSelectorBlocking()) return;
-    const L = this.hud;
-    const css = this.pointerToCss(pointer);
-    if (css.y > L.aimExclusionTopY) return;
-    if (
-      Math.abs(css.x - L.pauseX) <= L.pauseWidth / 2 &&
-      Math.abs(css.y - L.pauseY) <= L.pauseHeight / 2
-    ) {
-      return;
-    }
-    if (this.isCssOnCameraHudButton(css.x, css.y)) return;
-
-    // Начало прицеливания после осмотра карты мягко возвращает камеру к танку.
-    this.cameraController?.onAimStart();
-    const world = this.cssToWorld(css.x, css.y);
-    const pivotX = this.playerTank.root.x;
-    const pivotY = this.playerTank.root.y - TANK.turretPivotY;
-    const dx = world.x - pivotX;
-    const dy = pivotY - world.y;
-    if (dx <= 20) return;
-
-    const distance = Math.hypot(dx, dy);
-    this.playerAngle = Phaser.Math.Clamp(
-      Phaser.Math.RadToDeg(Math.atan2(dy, dx)),
-      this.getAimMinAngle(),
-      AIM.maxAngle,
-    );
-    this.playerPower = Phaser.Math.Clamp(
-      Math.round(distance / 4.2),
-      AIM.minPower,
-      AIM.maxPower,
-    );
-  }
-
   private handleAimInput(dt: number): void {
     if (!this.isPlayerControl()) return;
     if (this.isWeaponSelectorBlocking()) return;
+    const tutorialStep = this.tutorialState?.step ?? null;
+    if (
+      tutorialStep === TUTORIAL_STEP.FIRE ||
+      tutorialStep === TUTORIAL_STEP.COMPLETED
+    ) {
+      // На шаге выстрела прицел зафиксирован (наводим только стиком/клавиатурой на шаге aim).
+      return;
+    }
 
     const left = this.cursors.left.isDown || this.keys.left.isDown;
     const right = this.cursors.right.isDown || this.keys.right.isDown;
@@ -4933,6 +5592,9 @@ export class GameScene extends Phaser.Scene {
       AIM.maxAngle,
     );
     this.playerPower = Phaser.Math.Clamp(this.playerPower, AIM.minPower, AIM.maxPower);
+    if (tutorialStep === TUTORIAL_STEP.AIM && (left || right || up || down)) {
+      this.handleTutorialAimInput('keyboard');
+    }
   }
 
   private updateTurretAngles(): void {
@@ -4959,6 +5621,8 @@ export class GameScene extends Phaser.Scene {
     this.angleText.setText(`${Math.round(this.playerAngle)}°`);
     this.powerText.setText(`${Math.round(this.playerPower)}`);
     this.drawPowerScaleHud();
+    // Ручка правого стика в покое отражает текущий угол/силу (в т.ч. после клавиатуры).
+    this.updateRightStickVisual();
   }
 
   /** Длина предпросмотра прицела: мастерство + Разведчик + Лазерный баллистик. */
@@ -5286,7 +5950,22 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // Туториал (Спринт 4): выстрел разрешён только на шаге fire и ровно один раз;
+    // перед запуском прицел автоматически доводится к врагу.
+    let tutorialShot = false;
+    if (owner === 'player' && this.tutorialState !== null) {
+      const fired = this.applyTutorialEvent({ type: 'fire_input', source: 'button' });
+      if (!fired) return;
+      tutorialShot = true;
+      this.applyTutorialAutoAim();
+    }
+
     let weapon = owner === 'player' ? this.playerWeapon : this.enemyWeapon;
+    if (tutorialShot) {
+      // Туториальный выстрел всегда базука (снаряд с самонаведением).
+      weapon = this.loadWeapon();
+      this.playerWeapon = weapon;
+    }
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
     if (owner === 'player') {
       if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
@@ -5334,7 +6013,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.turn.beginProjectile();
-    this.resetMoveHeld();
+    this.resetVirtualSticks();
     this.closeWeaponSelector();
     audio.playSfx('shot');
     // Визуальная отдача для любого оружия (включая хитскан с ранним return ниже).
@@ -5388,9 +6067,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     const kind: ProjectileKind = weapon.category === 'ricochet_timer' ? 'grenade' : 'rocket';
-    this.projectiles.push(
-      this.spawnProjectile(owner, weapon, muzzle.x, muzzle.y, velocity.vx, velocity.vy, kind),
+    const projectile = this.spawnProjectile(
+      owner,
+      weapon,
+      muzzle.x,
+      muzzle.y,
+      velocity.vx,
+      velocity.vy,
+      kind,
     );
+    projectile.tutorialGuided = tutorialShot;
+    this.projectiles.push(projectile);
   }
 
   /** Создаёт снаряд с нужным спрайтом и лёгким стилем по поведению оружия. */
@@ -5433,6 +6120,7 @@ export class GameScene extends Phaser.Scene {
       sprite,
       age: 0,
       bounces: 0,
+      tutorialGuided: false,
     };
   }
 
@@ -5681,6 +6369,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateSingleProjectile(projectile: Projectile, dt: number): void {
+    if (projectile.tutorialGuided && projectile.owner === 'player') {
+      this.updateTutorialGuidedProjectile(projectile, dt);
+      return;
+    }
     const steps = 4;
     const h = Math.min(dt, 0.04) / steps;
     const ownerUtilities =
@@ -6585,6 +7277,15 @@ export class GameScene extends Phaser.Scene {
             );
           }
         }
+      }
+      // Туториал (Спринт 4): выстрел игрока гарантированно убивает врага с одного попадания.
+      if (
+        damage > 0 &&
+        this.tutorialState !== null &&
+        owner === 'player' &&
+        target === 'enemy'
+      ) {
+        damage = Math.max(damage, hp);
       }
       if (damage <= 0) continue;
 
@@ -7832,9 +8533,9 @@ export class GameScene extends Phaser.Scene {
   private beginTurn(): void {
     const activeX =
       this.turn.activeSide === 'player' ? this.playerTank.x : this.enemyTank.x;
-    // Умная камера: плавный переезд к активному танку (600 мс, клэмп по миру).
+    // Умная камера: плавный переезд к активному танку с кадрированием обоих (600 мс).
     this.cameraController?.resume();
-    this.cameraController?.onTurnStart(activeX);
+    this.cameraController?.onTurnStart(this.getCameraFocusX());
     if (this.hasMechanic('wind')) {
       this.wind = generateWind(this.previousWind, activeX, WORLD_WIDTH);
       this.previousWind = this.wind;
@@ -7856,7 +8557,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnCrateIfDue();
     this.turn.completeTurnStart();
     this.clearGhostAim();
-    this.resetMoveHeld();
+    this.resetVirtualSticks();
     this.closeWeaponSelector();
     this.updateUtilityHud();
 
@@ -7877,6 +8578,10 @@ export class GameScene extends Phaser.Scene {
       this.turnTimerUiAccum = 0;
       this.turnTimerFired = false;
       this.updateTurnTimerHud();
+      if (this.tutorialState) {
+        // Туториал: подсветка/подсказка актуального шага (aim или fire).
+        this.refreshTutorialOverlay();
+      }
       audio.playSfx('turn');
       return;
     }
@@ -7886,6 +8591,13 @@ export class GameScene extends Phaser.Scene {
     this.turnTimerFired = false;
     this.updateTurnTimerHud();
     this.setFireEnabled(false);
+    if (this.tutorialState) {
+      // Туториал: враг не отвечает ходом — страхово пропускаем его ход.
+      this.turn.beginProjectile();
+      this.turn.beginRetreat();
+      this.finishTurn();
+      return;
+    }
     this.startBotTurn();
   }
 
@@ -7963,14 +8675,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     const analyticsLevelId = this.getAnalyticsLevelId();
+    const tutorial = this.tutorialState !== null;
     analytics.track(playerWon ? 'level_win' : 'level_fail', {
       level_id: analyticsLevelId,
       phase: this.aiPhase,
+      tutorial,
     });
     analytics.track('battle_end', {
       result: playerWon ? 'win' : 'lose',
       level_id: analyticsLevelId,
       phase: this.aiPhase,
+      tutorial,
     });
 
     if (this.meta) {
@@ -8522,7 +9237,6 @@ export class GameScene extends Phaser.Scene {
   private drawHpBars(): void {
     if (!this.hpGraphics || !this.hud) return;
     const L = this.hud;
-    this.updateHpLabels();
     const g = this.hpGraphics;
     g.clear();
     this.drawHpBar(
@@ -8552,19 +9266,6 @@ export class GameScene extends Phaser.Scene {
     if (this.meta && this.metaPlayerShield > 0) {
       this.drawActiveShieldOverlay(g, L);
     }
-  }
-
-  /** Числовые подписи HP под полосами: 4–5-значные значения с пробелами разрядов. */
-  private updateHpLabels(): void {
-    if (!this.hpLabelLeftText || !this.hpLabelRightText) return;
-    const playerHp = Math.max(0, Math.ceil(this.playerHp));
-    const enemyHp = Math.max(0, Math.ceil(this.enemyHp));
-    this.hpLabelLeftText.setText(
-      `ВЫ ${formatBattleNumber(playerHp)} / ${formatBattleNumber(this.playerMaxHp)}`,
-    );
-    this.hpLabelRightText.setText(
-      `ПРОТИВНИК ${formatBattleNumber(enemyHp)} / ${formatBattleNumber(this.enemyMaxHp)}`,
-    );
   }
 
   /** Голубая светящаяся рамка HP-полосы игрока, пока активен щит (Генерал Титан). */
@@ -8783,7 +9484,7 @@ export class GameScene extends Phaser.Scene {
     const barWidth = Math.max(1, L.fuelPillWidth - marginX * 2);
     const barHeight = L.fuelBarHeight;
     const barX = L.fuelPillX - L.fuelPillWidth / 2 + marginX;
-    const barY = L.moveY - barHeight / 2;
+    const barY = L.fuelY - barHeight / 2;
 
     g.clear();
     // Трек внутри тёмной scrim-подложки.

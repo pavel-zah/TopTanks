@@ -9,9 +9,12 @@ export const GAME = {
   title: 'TopTanks',
 } as const;
 
-// Логический мир боя шире дизайн-сетки 960×640: камера показывает окно шириной
-// CAMERA_VIEW.width и скроллится по WORLD_WIDTH с ограничением по краям карты.
-export const WORLD_WIDTH = 2400;
+// Компактный мир боя: камера показывает окно CAMERA_VIEW.width (1280) логических px
+// и скроллится по WORLD_WIDTH всего на 220 px. При стартовых позициях оба танка
+// (визуальный радиус ~50 px) всегда целиком в кадре: общая видимая полоса при любом
+// клэмпе камеры = [WORLD_WIDTH - 1280, 1280] = [220, 1280], а танки занимают
+// [250, 350] и [1150, 1250] — по 30 px запаса с каждой стороны.
+export const WORLD_WIDTH = 1500;
 export const CAMERA_VIEW = {
   width: 1280,
   height: GAME.height,
@@ -88,14 +91,15 @@ export const TERRAIN = {
   // Ниже rockTopY — неразрушаемый камень, ниже acidTopY — смертельная зона кислоты.
   rockTopY: 596,
   acidTopY: 616,
-  // Форма стартового ландшафта на всю ширину мира: холмы под танками, центральная возвышенность и волна.
-  leftHillX: 240,
+  // Форма стартового ландшафта на всю ширину мира: холмы под танками (TANK.playerX/enemyX),
+  // центральная возвышенность между ними и волна.
+  leftHillX: 300,
   leftHillHeight: 86,
   leftHillWidth: 190,
-  rightHillX: 2160,
+  rightHillX: 1200,
   rightHillHeight: 84,
   rightHillWidth: 200,
-  middleBumpX: 1200,
+  middleBumpX: 750,
   middleBumpHeight: 34,
   middleBumpWidth: 220,
   waveAmplitude: 7,
@@ -113,10 +117,11 @@ export const TERRAIN_RENDER = {
 } as const;
 
 export const TANK = {
-  // Стартовые позиции разведены под ширину мира: дистанция ~1920 px.
-  playerX: 240,
-  enemyX: WORLD_WIDTH - 240,
-  // Базовое HP ботов/legacy (8.md §5): согласовано с танками и уроном (TTK 4–6).
+  // Стартовые позиции на компактной карте: дистанция 900 px, оба танка в окне 1280 px
+  // при любом допустимом положении камеры (см. комментарий к WORLD_WIDTH).
+  playerX: 300,
+  enemyX: WORLD_WIDTH - 300,
+  // Базовое HP ботов/legacy (8.md §5): согласовано с танками и уроном (TTK 3–4).
   maxHp: BASE_BOT_HP,
   turretPivotY: 30,
   barrelLength: 46,
@@ -124,6 +129,9 @@ export const TANK = {
   barrelTipOffset: 4,
   hitRadius: 28,
   hitOffsetY: 18,
+  // Горизонтальный визуальный радиус танка (тень 86 px, ствол по горизонтали ~50 px):
+  // используется для гарантии, что танк целиком помещается в окно камеры.
+  visualHalfWidth: 50,
 } as const;
 
 export const AIM = {
@@ -139,12 +147,13 @@ export const AIM = {
   powerSpeed: 48,
 } as const;
 
-// Максимальная дальность при maxSpeed и gravity 520 — ~2680 px (с запасом на ветер
-// и рельеф покрывает дистанцию между стартовыми танками ~1900 px и край карты 2400 px).
+// Дальность под компактную карту 1500 px: при maxSpeed 1000 и gravity 520 полёт
+// на 45–55° улетает на ~1700–1900 px (даже со встречным ветром достаёт край карты),
+// стартовая дистанция между танками 900 px; на 50°/50% дуга ~950 px.
 export const PROJECTILE = {
   gravity: 520,
   minSpeed: 420,
-  maxSpeed: 1200,
+  maxSpeed: 1000,
   radius: 6,
 } as const;
 
@@ -193,13 +202,24 @@ export const WIND = {
 } as const;
 
 // Топливо и движение танка игрока (ГДД §5): запас на ход, скорость и поля карты.
-// maxFuel / fuelPerPixel ≈ 150 px пути за ход — меньше ширины карты (960 px).
+// maxFuel / fuelPerPixel ≈ 150 px пути за ход.
+// Поле движения — общая видимая полоса при любом клэмпе камеры
+// [WORLD_WIDTH - CAMERA_VIEW.width, CAMERA_VIEW.width] = [220, 1280] с отступом
+// на визуальный радиус танка: оба танка остаются в кадре и после перемещений.
 export const MOVEMENT = {
   maxFuel: 150,
   speed: 110,
   fuelPerPixel: 1,
-  minX: 36,
-  maxX: WORLD_WIDTH - 36,
+  minX: WORLD_WIDTH - CAMERA_VIEW.width + TANK.visualHalfWidth,
+  maxX: CAMERA_VIEW.width - TANK.visualHalfWidth,
+} as const;
+
+// Виртуальные стики (Спринт 2): мёртвые зоны отклонения ручки как доля радиуса хода.
+export const VIRTUAL_STICK = {
+  // Прицел (правый стик): внутри мёртвой зоны угол и сила не меняются.
+  deadZone: 0.14,
+  // Движение (левый стик): горизонталь влево/вправо срабатывает за пределами мёртвой зоны.
+  moveDeadZone: 0.16,
 } as const;
 
 // Предпочтения оружия по архетипам ботов (ГДД §8.2, срез 8).
@@ -257,15 +277,8 @@ export const SETTINGS = {
   defaults: { music: true, sound: true, shake: true },
 } as const;
 
-// HUD таймера хода игрока: текст и полоса справа под HP-баром врага.
+// HUD таймера хода игрока: только полоса-шкала справа под HP-баром врага (без цифр).
 export const TURN_TIMER_HUD = {
-  textX: GAME.width - 24,
-  textY: 64,
-  fontSize: 15,
-  barX: GAME.width - 24 - 150,
-  barY: 88,
-  barWidth: 150,
-  barHeight: 8,
   refreshMs: 150,
 } as const;
 
@@ -405,10 +418,11 @@ export const BARREL = {
   radius: 15,
   width: 24,
   height: 32,
+  // Первые две бочки — цепочка (90 px < blastRadius + radius), третья в правой половине карты.
   positions: [
-    { x: 820 },
-    { x: 910 },
-    { x: 2040 },
+    { x: 620 },
+    { x: 710 },
+    { x: 1000 },
   ],
   blastRadius: 100,
   damage: 55 * DAMAGE_SCALE,
@@ -638,7 +652,8 @@ export const CAMERA_CONTROL = {
   holdFocusLerpPerSec: 14,
   // Мёртвая зона слежения за снарядом (мир. px): камера не дёргается на мелких отскоках.
   projectileDeadZonePx: 64,
-  // Ручная панорама: порог начала жеста (CSS px) и скорость кнопок-стрелок (мир. px/с).
+  // Ручная панорама драгом по полю: порог начала жеста (CSS px).
+  // panButtonSpeedPxPerSec оставлен для совместимости: экранных стрелок панорамы больше нет.
   panDragThresholdCssPx: 6,
   panButtonSpeedPxPerSec: 720,
 } as const;

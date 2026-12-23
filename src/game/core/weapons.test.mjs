@@ -134,40 +134,40 @@ test('canUseWeapon: учитывает Turn Delay, конечный/нулево
   assert.equal(canUseWeapon(delayed, ammo, getOwnTurnNumber(3)), true);
 });
 
-test('урон базуки: прямое 450, сплэш 320→80 в радиусе 72, вне радиуса 0', () => {
+test('урон базуки: прямое 810, сплэш 576→144 в радиусе 72, вне радиуса 0', () => {
   const bazooka = weaponById('bazooka');
-  assert.equal(getDirectDamage(bazooka), 450);
+  assert.equal(getDirectDamage(bazooka), 810);
   assert.equal(bazooka.blastRadius, 72);
 
-  assert.equal(computeSplashDamage(bazooka, 0), 320);
-  assert.equal(computeSplashDamage(bazooka, 72), 80);
+  assert.equal(computeSplashDamage(bazooka, 0), 576);
+  assert.equal(computeSplashDamage(bazooka, 72), 144);
   assert.equal(computeSplashDamage(bazooka, 72.01), 0);
   assert.equal(computeSplashDamage(bazooka, 200), 0);
 
   // Линейная интерполяция с прежним округлением Math.round.
-  assert.equal(computeSplashDamage(bazooka, 36), 200);
-  assert.equal(computeSplashDamage(bazooka, 18), 260);
-  assert.equal(computeSplashDamage(bazooka, 54), 140);
+  assert.equal(computeSplashDamage(bazooka, 36), 360);
+  assert.equal(computeSplashDamage(bazooka, 18), 468);
+  assert.equal(computeSplashDamage(bazooka, 54), 252);
 
   // Монотонное убывание внутри радиуса.
   let previous = Number.POSITIVE_INFINITY;
   for (let distance = 0; distance <= 72; distance += 4) {
     const damage = computeSplashDamage(bazooka, distance);
     assert.ok(damage <= previous, `урон вырос на расстоянии ${distance}`);
-    assert.ok(damage >= 80 && damage <= 320);
+    assert.ok(damage >= 144 && damage <= 576);
     previous = damage;
   }
 });
 
 test('урон гранаты и дробовика берётся из конфигов', () => {
   const grenade = weaponById('grenade');
-  assert.equal(getDirectDamage(grenade), 380);
+  assert.equal(getDirectDamage(grenade), 684);
   assert.equal(computeSplashDamage(grenade, 0), grenade.splashMaxDamage);
   assert.equal(computeSplashDamage(grenade, grenade.blastRadius), grenade.splashMinDamage);
   assert.equal(computeSplashDamage(grenade, grenade.blastRadius + 1), 0);
 
   const shotgun = weaponById('shotgun');
-  assert.equal(getDirectDamage(shotgun), 160);
+  assert.equal(getDirectDamage(shotgun), 288);
   assert.equal(computeSplashDamage(shotgun, 0), shotgun.splashMaxDamage);
   assert.equal(computeSplashDamage(shotgun, shotgun.blastRadius), shotgun.splashMinDamage);
   assert.equal(computeSplashDamage(shotgun, shotgun.blastRadius + 1), 0);
@@ -190,9 +190,9 @@ test('WEAPONS и getWeaponConfig сохраняют контракт seed-ору
   assert.equal(bazooka.bounces, false);
   assert.equal(bazooka.fuseTime, 0);
   assert.equal(bazooka.blastRadius, 72);
-  assert.equal(bazooka.damage, 450);
-  assert.equal(bazooka.splashMaxDamage, 320);
-  assert.equal(bazooka.splashMinDamage, 80);
+  assert.equal(bazooka.damage, 810);
+  assert.equal(bazooka.splashMaxDamage, 576);
+  assert.equal(bazooka.splashMinDamage, 144);
   assert.equal(bazooka.craterRadius, 52);
   assert.equal(bazooka.projectilesCount, 1);
   assert.equal(bazooka.turnDelay, 0);
@@ -204,7 +204,7 @@ test('WEAPONS и getWeaponConfig сохраняют контракт seed-ору
   assert.equal(shotgun.bounces, false);
   assert.equal(shotgun.fuseTime, 0);
   assert.equal(shotgun.blastRadius, 26);
-  assert.equal(shotgun.damage, 160);
+  assert.equal(shotgun.damage, 288);
   assert.equal(shotgun.projectilesCount, 2);
   assert.equal(shotgun.turnDelay, 0);
   assert.equal(shotgun.ammo, 2);
@@ -217,7 +217,7 @@ test('WEAPONS и getWeaponConfig сохраняют контракт seed-ору
   assert.equal(grenade.bounces, true);
   assert.equal(grenade.fuseTime, 3);
   assert.equal(grenade.blastRadius, 64);
-  assert.equal(grenade.damage, 380);
+  assert.equal(grenade.damage, 684);
   assert.equal(grenade.projectilesCount, 1);
   assert.equal(grenade.turnDelay, 0);
   assert.equal(grenade.ammo, -1);
@@ -226,19 +226,19 @@ test('WEAPONS и getWeaponConfig сохраняют контракт seed-ору
   assert.ok(shotgun.craterRadius < grenade.craterRadius);
 });
 
-test('большие цифры: урон оружия ×10, отброс не растёт вместе с уроном', () => {
+test('большие цифры: урон оружия ×18, отброс не растёт вместе с уроном', () => {
   const bazooka = weaponById('bazooka');
   const grenade = weaponById('grenade');
   const shotgun = weaponById('shotgun');
   const meteor = weaponById('meteor');
   const barrage = weaponById('barrage');
 
-  // Обычный выстрел 450–750, мощное оружие 550–740 за снаряд.
-  assert.ok(bazooka.damage >= 450 && bazooka.damage <= 750);
-  assert.equal(meteor.damage, 720);
-  assert.equal(barrage.damage, 740);
-  assert.equal(meteor.splashMaxDamage, Math.round(720 * 0.7));
-  assert.equal(meteor.splashMinDamage, Math.round(720 * 0.18));
+  // Обычный выстрел 810, мощное оружие 1296–1332 за снаряд.
+  assert.ok(bazooka.damage >= 700 && bazooka.damage <= 950);
+  assert.equal(meteor.damage, 1296);
+  assert.equal(barrage.damage, 1332);
+  assert.equal(meteor.splashMaxDamage, Math.round(1296 * 0.7));
+  assert.equal(meteor.splashMinDamage, Math.round(1296 * 0.18));
 
   // Геометрия/радиусы/кратеры не масштабируются вместе с уроном.
   assert.equal(bazooka.blastRadius, 72);

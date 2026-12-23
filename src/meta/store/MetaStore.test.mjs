@@ -1624,3 +1624,89 @@ test('мета-действия: upgradeTank/upgradeWeapon двигают upgrad
     beforeClaim.meta.lifetimeStats.totalCoinsEarned + 200,
   );
 });
+
+// ---------------------------------------------------------------------------
+// Спринт 4: туториальный первый бой
+// ---------------------------------------------------------------------------
+
+test('туториал: новый прогресс не пройден, completeTutorial сохраняет флаг один раз', async () => {
+  const { store, storage } = await createReadyStore({ now: 50_000 });
+  assert.equal(store.getState().progress.tutorialCompleted, false);
+  const savesAtStart = storage.state.saveProgressCalls.length;
+
+  store.completeTutorial();
+  assert.equal(store.getState().progress.tutorialCompleted, true);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
+  assert.equal(storage.state.saveProgressCalls.at(-1).tutorialCompleted, true);
+  assert.equal(storage.state.progress.tutorialCompleted, true);
+
+  // Повторный вызов идемпотентен и не пишет в storage.
+  const stateAfter = store.getState();
+  store.completeTutorial();
+  assert.equal(store.getState(), stateAfter);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
+});
+
+test('туториал: prepareBattleRequest({tutorial:true}) — 1 уровень, стартовый танк, бустеры не списаны', async () => {
+  const now = localDay(2026, 5, 1);
+  const progress = makeTodayProgress(
+    now,
+    {
+      boostersInventory: { armor_plate: 1, super_charge: 1 },
+      equippedBoosters: ['armor_plate', 'super_charge'],
+    },
+    {
+      currentCampaignLevel: 7,
+      selectedTankId: 'cryo',
+      selectedWeaponId: 'ice_shell',
+      tutorialCompleted: false,
+    },
+  );
+  progress.tanks.cryo = { ...progress.tanks.cryo, unlocked: true };
+  const { store, storage } = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(81),
+  });
+  const savesAtStart = storage.state.saveProgressCalls.length;
+  const before = store.getState().progress;
+
+  const request = store.prepareBattleRequest({ tutorial: true });
+  assert.ok(request);
+  assert.equal(request.tutorial, true);
+  assert.equal(request.campaignLevel, 1);
+  assert.equal(request.tankId, 'avanguard');
+  assert.equal(request.weaponId, 'bazooka');
+  assert.deepEqual(request.activeBoosterIds, []);
+  assert.ok(request.progressSnapshot);
+  assert.equal(request.progressSnapshot.selectedTankId, 'avanguard');
+  assert.equal(request.progressSnapshot.selectedWeaponId, 'bazooka');
+  assert.equal(request.progressSnapshot.currentCampaignLevel, 1);
+  assert.deepEqual(request.progressSnapshot.meta.equippedBoosters, []);
+
+  // Реальный прогресс и бустеры не тронуты, лишних сохранений нет.
+  assert.equal(store.getState().progress, before);
+  assert.deepEqual(store.getState().progress.meta.equippedBoosters, [
+    'armor_plate',
+    'super_charge',
+  ]);
+  assert.equal(store.getState().progress.meta.boostersInventory.armor_plate, 1);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart);
+
+  // Обычный запрос (без опции) ведёт себя по-старому.
+  const normal = store.prepareBattleRequest();
+  assert.ok(normal);
+  assert.equal(normal.tutorial, undefined);
+  assert.equal(normal.campaignLevel, 7);
+  assert.equal(normal.tankId, 'cryo');
+  assert.equal(normal.weaponId, 'ice_shell');
+});
+
+test('туториал: resetProgress снова даёт tutorialCompleted=false', async () => {
+  const { store } = await createReadyStore({ now: 51_000 });
+  store.completeTutorial();
+  assert.equal(store.getState().progress.tutorialCompleted, true);
+
+  await store.resetProgress();
+  assert.equal(store.getState().progress.tutorialCompleted, false);
+});

@@ -1,7 +1,7 @@
 // Юнит-тесты адаптивной раскладки боя (node --test, без Phaser/DOM).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAMERA_VIEW, GAME, WORLD_WIDTH } from '../constants.ts';
+import { CAMERA_VIEW, GAME, MOVEMENT, TANK, WORLD_WIDTH } from '../constants.ts';
 import {
   clampCameraLeft,
   clampDevicePixelRatio,
@@ -95,11 +95,11 @@ test('viewport: фокус на танке центрирует окно и кл
   assert.equal(left.worldLeft, 0);
   assert.equal(left.worldRight, CAMERA_VIEW.width);
 
-  const player = computeViewportMetrics(1920, 1080, 1, 240);
+  const player = computeViewportMetrics(1920, 1080, 1, TANK.playerX);
   assert.equal(player.worldLeft, 0, 'игрок у левого края — окно прижато к 0');
   assert.equal(player.worldRight, CAMERA_VIEW.width);
 
-  const enemy = computeViewportMetrics(1920, 1080, 1, WORLD_WIDTH - 240);
+  const enemy = computeViewportMetrics(1920, 1080, 1, TANK.enemyX);
   assert.equal(enemy.worldLeft, WORLD_WIDTH - CAMERA_VIEW.width);
   assert.equal(enemy.worldRight, WORLD_WIDTH);
 
@@ -124,30 +124,74 @@ test('viewport: фокус на танке центрирует окно и кл
 
 test('clampCameraLeft и computeCameraViewRect: границы мира и живой worldView камеры', () => {
   assert.equal(clampCameraLeft(0, CAMERA_VIEW.width, WORLD_WIDTH), 0);
-  assert.equal(clampCameraLeft(240, CAMERA_VIEW.width, WORLD_WIDTH), 0);
+  assert.equal(clampCameraLeft(TANK.playerX, CAMERA_VIEW.width, WORLD_WIDTH), 0);
   assert.equal(
-    clampCameraLeft(WORLD_WIDTH - 240, CAMERA_VIEW.width, WORLD_WIDTH),
+    clampCameraLeft(TANK.enemyX, CAMERA_VIEW.width, WORLD_WIDTH),
     WORLD_WIDTH - CAMERA_VIEW.width,
   );
 
-  // Камера 1920×1080 px, zoom 1.5, центр в world (1760, 320) → scroll (800, -220).
-  const view = computeCameraViewRect(1920, 1080, 1.5, 800, -220);
+  // Камера 1600×900 px, zoom 1.25 → окно 1280×720; scroll (0, -40) → view [160, 1440] × [50, 770].
+  const view = computeCameraViewRect(1600, 900, 1.25, 0, -40);
   assertClose(view.width, 1280, 1e-9, 'ширина окна');
   assertClose(view.height, 720, 1e-9, 'высота окна');
-  assertClose(view.left, 1120, 1e-9, 'левый край');
-  assertClose(view.right, 2400, 1e-9, 'правый край');
-  assertClose(view.top, -40, 1e-9, 'верх окна');
-  assertClose(view.bottom, 680, 1e-9, 'низ окна');
+  assertClose(view.left, 160, 1e-9, 'левый край');
+  assertClose(view.right, 1440, 1e-9, 'правый край');
+  assertClose(view.top, 50, 1e-9, 'верх окна');
+  assertClose(view.bottom, 770, 1e-9, 'низ окна');
+});
+
+test('компактный мир: оба танка целиком видны при любом допустимом положении камеры', () => {
+  // Пересечение всех допустимых окон [focus - 640, focus + 640] при клампе [0, WORLD_WIDTH].
+  const commonLeft = WORLD_WIDTH - CAMERA_VIEW.width;
+  const commonRight = CAMERA_VIEW.width;
+  // Визуальный радиус танка (корпус/тень 86 px, ствол по горизонтали ~50 px) — TANK.visualHalfWidth.
+  const tankHalfWidth = TANK.visualHalfWidth;
+  assert.ok(
+    TANK.playerX - tankHalfWidth >= commonLeft,
+    `левый танк целиком в общей видимой полосе: ${TANK.playerX - tankHalfWidth} >= ${commonLeft}`,
+  );
+  assert.ok(
+    TANK.enemyX + tankHalfWidth <= commonRight,
+    `правый танк целиком в общей видимой полосе: ${TANK.enemyX + tankHalfWidth} <= ${commonRight}`,
+  );
+  // Даже в крайних точках поля движения танки остаются в общей видимой полосе.
+  assert.ok(
+    MOVEMENT.minX - tankHalfWidth >= commonLeft,
+    `граница движения слева в кадре: ${MOVEMENT.minX - tankHalfWidth} >= ${commonLeft}`,
+  );
+  assert.ok(
+    MOVEMENT.maxX + tankHalfWidth <= commonRight,
+    `граница движения справа в кадре: ${MOVEMENT.maxX + tankHalfWidth} <= ${commonRight}`,
+  );
+  assert.ok(MOVEMENT.minX <= TANK.playerX && TANK.playerX <= TANK.enemyX && TANK.enemyX <= MOVEMENT.maxX);
+  assert.ok(WORLD_WIDTH > CAMERA_VIEW.width, 'камера всё ещё может панорамировать по миру');
+  assert.ok(CAMERA_VIEW.width - (WORLD_WIDTH - CAMERA_VIEW.width) >= 1000, 'запас хода камеры умеренный');
+
+  const ratios = [
+    [1920, 1080],
+    [1280, 800],
+    [1024, 768],
+    [900, 1200],
+    [667, 375],
+    [360, 640],
+  ];
+  for (const [w, h] of ratios) {
+    for (const focus of [-9999, 0, TANK.playerX, WORLD_WIDTH / 2, TANK.enemyX, 9999]) {
+      const m = computeViewportMetrics(w, h, 1, focus);
+      assert.ok(m.worldLeft <= TANK.playerX - tankHalfWidth, `${w}x${h} focus ${focus}: левый танк виден`);
+      assert.ok(m.worldRight >= TANK.enemyX + tankHalfWidth, `${w}x${h} focus ${focus}: правый танк виден`);
+    }
+  }
 });
 
 test('viewport: computeViewportMetricsFromPixels совпадает с расчётом по DPR и фокусу', () => {
-  const a = computeViewportMetrics(1366, 768, 1.25, 2100);
+  const a = computeViewportMetrics(1366, 768, 1.25, TANK.enemyX);
   const b = computeViewportMetricsFromPixels(
     1366,
     768,
     a.pixelWidth,
     a.pixelHeight,
-    2100,
+    TANK.enemyX,
   );
   assert.equal(b.zoom, a.zoom);
   assert.equal(b.worldLeft, a.worldLeft);
@@ -211,39 +255,83 @@ test('HUD: при любом размере все элементы в пред�
       assert.ok(L.centerPillY - L.centerPillHeight / 2 >= safe.top - 0.5);
       assert.ok(L.windTextY + L.windTextSize <= c.h, `${label}: ветер в экране`);
 
-      // Таймер и пауза.
+      // Таймер (только полоса без числового текста) и пауза.
       assert.ok(L.timerX >= safe.left, `${label}: таймер`);
       assert.ok(L.timerX + L.timerWidth <= c.w - safe.right + 0.5, `${label}: таймер справа`);
+      assert.ok(L.timerWidth > 0 && L.timerHeight > 0, `${label}: плашка таймера`);
+      assert.ok(L.timerBarWidth > 0 && L.timerBarWidth <= L.timerWidth, `${label}: полоса таймера`);
+      assert.ok(L.timerBarHeight > 0 && L.timerBarHeight <= L.timerHeight, `${label}: высота полосы таймера`);
+      assert.equal('timerTextX' in L, false, `${label}: в раскладке нет текста таймера`);
+      assert.equal('timerTextY' in L, false, `${label}: в раскладке нет текста таймера`);
+      assert.equal('timerTextSize' in L, false, `${label}: в раскладке нет текста таймера`);
       withinX(L.pauseX, L.pauseWidth / 2, 'pause');
       withinY(L.pauseY, L.pauseHeight / 2, 'pause');
       assert.ok(L.timerY + L.timerHeight <= L.pauseY + L.pauseHeight / 2 + 1, `${label}: пауза под таймером`);
 
-      // Кнопка «Обзор» и стрелки панорамы камеры: под паузой, в safe-area и без наложений.
-      const viewTop = L.viewButtonY - L.viewButtonHeight / 2;
-      const viewBottom = L.viewButtonY + L.viewButtonHeight / 2;
-      const panLeftEdge = L.panLeftX - L.panWidth / 2;
-      const panLeftRight = L.panLeftX + L.panWidth / 2;
-      const panRightEdge = L.panRightX - L.panWidth / 2;
-      const panRightRight = L.panRightX + L.panWidth / 2;
+      // Кнопка «Обзор» под паузой, в safe-area; старых стрелок панорамы больше нет.
+      const topHudBottom = Math.max(
+        L.timerY + L.timerHeight,
+        L.pauseY + L.pauseHeight / 2,
+        L.viewButtonY + L.viewButtonHeight / 2,
+        L.windTextY + L.windTextSize,
+        L.centerPillY + L.centerPillHeight / 2,
+      );
       withinX(L.viewButtonX, L.viewButtonWidth / 2, 'view button');
       withinY(L.viewButtonY, L.viewButtonHeight / 2, 'view button');
-      withinX(L.panLeftX, L.panWidth / 2, 'pan left');
-      withinX(L.panRightX, L.panWidth / 2, 'pan right');
-      withinY(L.panY, L.panHeight / 2, 'pan row');
-      assert.ok(viewTop >= L.pauseY + L.pauseHeight / 2 + 0.5, `${label}: обзор ниже паузы`);
-      assert.ok(viewTop >= L.windTextY + L.windTextSize, `${label}: обзор ниже ветра`);
-      assert.ok(L.panY === L.viewButtonY, `${label}: стрелки на одной линии с обзором`);
-      assert.ok(panLeftRight < panRightEdge, `${label}: стрелки не перекрываются`);
-      assert.ok(panRightRight < L.viewButtonX - L.viewButtonWidth / 2, `${label}: стрелки левее обзора`);
-      assert.ok(panLeftEdge >= safe.left - 0.5, `${label}: стрелки в safe-area`);
-      assert.ok(panLeftEdge >= L.centerX + L.centerPillWidth / 2 - 0.5 || viewTop >= L.centerPillY + L.centerPillHeight / 2, `${label}: камера-кнопки не на центральной таблетке`);
+      assert.ok(L.viewButtonY - L.viewButtonHeight / 2 >= L.pauseY + L.pauseHeight / 2 + 0.5, `${label}: обзор ниже паузы`);
+      assert.ok(L.viewButtonY - L.viewButtonHeight / 2 >= L.windTextY + L.windTextSize, `${label}: обзор ниже ветра`);
+      assert.ok(L.viewButtonY >= L.centerPillY + L.centerPillHeight / 2, `${label}: обзор ниже центральной таблетки`);
+      assert.equal('panLeftX' in L, false, `${label}: старых стрелок панорамы нет`);
+      assert.equal('panRightX' in L, false, `${label}: старых стрелок панорамы нет`);
+      assert.equal('moveLeftX' in L, false, `${label}: старых кнопок движения нет`);
+      assert.equal('moveRightX' in L, false, `${label}: старых кнопок движения нет`);
+      assert.equal('aimExclusionTopY' in L, false, `${label}: зоны исключения прицела нет`);
 
-      // Нижние элементы управления.
-      withinX(L.moveLeftX, L.moveSize / 2, 'move left');
-      withinX(L.moveRightX, L.moveSize / 2, 'move right');
-      withinY(L.moveY, L.moveSize / 2, 'move row');
-      assert.ok(L.fuelStartX > L.moveRightX + L.moveSize / 2 - 0.5);
-      assert.ok(L.fuelPillWidth > 0);
+      // Нижние элементы управления: два виртуальных стика в углах safe-area.
+      withinX(L.leftStickX, L.stickHitRadius, 'left stick zone');
+      assert.ok(L.leftStickX - L.stickHitRadius >= safe.left - 0.5, `${label}: зона левого стика слева в safe-area`);
+      assert.ok(L.leftStickX + L.stickHitRadius <= c.w - safe.right + 0.5, `${label}: левый стик в экране`);
+      assert.ok(L.rightStickX - L.stickHitRadius >= safe.left - 0.5, `${label}: правый стик в экране`);
+      withinX(L.rightStickX, L.stickHitRadius, 'right stick zone');
+      withinY(L.leftStickY, L.stickHitRadius, 'left stick zone');
+      withinY(L.rightStickY, L.stickHitRadius, 'right stick zone');
+      assert.equal(L.leftStickY, L.rightStickY, `${label}: стики на одной высоте`);
+      assert.ok(L.leftStickX < c.w / 2 && L.rightStickX > c.w / 2, `${label}: стики по разным сторонам`);
+      assert.ok(L.leftStickY > c.h / 2, `${label}: стики в нижней половине`);
+      assert.ok(
+        L.leftStickX + L.stickBaseRadius < L.rightStickX - L.stickBaseRadius,
+        `${label}: базы стиков не пересекаются`,
+      );
+      assert.ok(L.stickKnobRadius > 0 && L.stickKnobRadius < L.stickBaseRadius, `${label}: ручка меньше базы`);
+      assert.ok(
+        L.stickKnobTravel > 0 &&
+          L.stickKnobTravel + L.stickKnobRadius <= L.stickBaseRadius + 0.5,
+        `${label}: ручка не выходит за базу`,
+      );
+      assert.ok(L.stickHitRadius > L.stickBaseRadius, `${label}: зона захвата шире базы`);
+      const leftStickBaseTop = L.leftStickY - L.stickBaseRadius;
+      const rightStickBaseTop = L.rightStickY - L.stickBaseRadius;
+      assert.ok(leftStickBaseTop >= topHudBottom + 0.5, `${label}: левый стик ниже верхнего HUD`);
+      assert.ok(rightStickBaseTop >= topHudBottom + 0.5, `${label}: правый стик ниже верхнего HUD`);
+
+      // Блок УГОЛ/СИЛА и шкала силы над левым стиком, ниже верхнего HUD.
+      const pillsLeft = L.anglePillX - L.aimPillWidth / 2;
+      const pillsRight = L.powerPillX + L.aimPillWidth / 2;
+      const pillsTop = L.aimPillY - L.aimPillHeight / 2;
+      const pillsBottom = L.aimPillY + L.aimPillHeight / 2;
+      assert.ok(pillsBottom + 0.5 <= leftStickBaseTop, `${label}: УГОЛ/СИЛА выше левого стика`);
+      assert.ok(pillsLeft >= safe.left - 0.5, `${label}: УГОЛ/СИЛА в safe-area слева`);
+      const powerScaleTop = L.powerScaleY - L.powerScaleHeight / 2 - L.powerScaleTickOverhang;
+      const powerScaleBottom = L.powerScaleY + L.powerScaleHeight / 2 + L.powerScaleTickOverhang;
+      assert.ok(powerScaleBottom + 0.5 <= pillsTop, `${label}: шкала силы выше пилюль`);
+      assert.ok(powerScaleTop >= topHudBottom + 0.5, `${label}: шкала силы ниже верхнего HUD`);
+      withinX(L.anglePillX, L.aimPillWidth / 2, 'angle pill');
+      withinX(L.powerPillX, L.aimPillWidth / 2, 'power pill');
+      withinY(L.aimPillY, L.aimPillHeight / 2, 'aim pills');
+      withinX(L.powerScaleX + L.powerScaleWidth / 2, L.powerScaleWidth / 2, 'power scale');
+      withinY(L.powerScaleY, L.powerScaleHeight / 2 + L.powerScaleTickOverhang, 'power scale');
+
+      // Топливо между левым стиком и группой кнопок выбора оружия / «ОГОНЬ!».
       const groupLeft = Math.min(
         L.weaponToggleX - L.weaponToggleWidth / 2,
         L.fireX - L.fireWidth / 2,
@@ -260,38 +348,58 @@ test('HUD: при любом размере все элементы в пред�
         L.weaponToggleY + L.weaponToggleHeight / 2,
         L.fireY + L.fireHeight / 2,
       );
-      assert.ok(L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft + 1, `${label}: топливо не перекрывает кнопку выбора оружия`);
-      assert.ok(groupLeft >= L.moveRightX + L.moveSize / 2 - 0.5);
-      withinX(L.anglePillX, L.aimPillWidth / 2, 'angle pill');
-      withinX(L.powerPillX, L.aimPillWidth / 2, 'power pill');
-      withinY(L.aimPillY, L.aimPillHeight / 2, 'aim pills');
+      assert.ok(L.fuelStartX >= L.leftStickX + L.stickBaseRadius - 0.5, `${label}: топливо правее левого стика`);
+      withinX(L.fuelPillX, L.fuelPillWidth / 2, 'fuel pill');
+      withinY(L.fuelY, L.fuelHeight / 2, 'fuel pill');
+      assert.ok(L.fuelPillWidth > 0 && L.fuelPillWidth <= 200 * L.controlScale + 0.5, `${label}: ширина топлива`);
+      assert.ok(L.fuelLabelY < L.fuelY, `${label}: подпись топлива над полосой`);
+      assert.ok(
+        L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft - 0.5,
+        `${label}: топливо не перекрывает кнопку выбора оружия`,
+      );
+      assert.ok(
+        groupLeft >= L.leftStickX + L.stickBaseRadius - 0.5,
+        `${label}: группа правее левого стика`,
+      );
 
-      // Кнопка выбора оружия и «ОГОНЬ!»: в safe-area, не перекрывают УГОЛ/СИЛУ и камеру.
+      // Кнопка выбора оружия и «ОГОНЬ!»: в safe-area, левее правого стика и ниже УГОЛ/СИЛЫ.
       withinX(L.weaponToggleX, L.weaponToggleWidth / 2, 'weapon toggle');
       withinY(L.weaponToggleY, L.weaponToggleHeight / 2, 'weapon toggle');
       withinX(L.fireX, L.fireWidth / 2, 'fire');
       withinY(L.fireY, L.fireHeight / 2, 'fire');
       assert.ok(groupBottom <= c.h - safe.bottom + 0.5, `${label}: группа снизу в safe-area`);
+      assert.ok(
+        groupRight <= L.rightStickX - L.stickBaseRadius - 0.5,
+        `${label}: группа левее правого стика`,
+      );
+      assert.ok(
+        L.leftStickX + L.stickHitRadius <= L.fuelStartX + 0.5,
+        `${label}: зона левого стика не заходит на топливо`,
+      );
+      assert.ok(
+        groupRight <= L.rightStickX - L.stickHitRadius + 0.5,
+        `${label}: зона правого стика не заходит на группу кнопок`,
+      );
       assertClose(
         L.fireY + L.fireHeight / 2,
         L.weaponToggleY + L.weaponToggleHeight / 2,
         0.5,
         `${label}: нижние края ОГОНЬ и переключателя совпадают`,
       );
-      const pillsLeft = L.anglePillX - L.aimPillWidth / 2;
-      const pillsRight = L.powerPillX + L.aimPillWidth / 2;
-      const pillsTop = L.aimPillY - L.aimPillHeight / 2;
-      const pillsBottom = L.aimPillY + L.aimPillHeight / 2;
       const overlapsPills =
         groupLeft < pillsRight && groupRight > pillsLeft &&
         groupTop < pillsBottom && groupBottom > pillsTop;
       assert.ok(!overlapsPills, `${label}: группа не перекрывает УГОЛ/СИЛУ`);
-      const topControlsBottom = Math.max(
-        L.pauseY + L.pauseHeight / 2,
-        L.viewButtonY + L.viewButtonHeight / 2,
-        L.panY + L.panHeight / 2,
+      assert.ok(groupTop >= topHudBottom + 0.5, `${label}: группа ниже кнопок камеры/паузы`);
+      assert.ok(
+        groupTop >= pillsBottom + 0.5 || groupRight <= pillsLeft + 0.5,
+        `${label}: группа не залезает на блок прицела`,
       );
-      assert.ok(groupTop >= topControlsBottom + 0.5, `${label}: группа ниже кнопок камеры/паузы`);
+      // Базы стиков не пересекаются с верхним HUD и блоком прицела по вертикали.
+      assert.ok(leftStickBaseTop >= topHudBottom + 0.5, `${label}: левый стик ниже верхнего HUD`);
+      assert.ok(rightStickBaseTop >= topHudBottom + 0.5, `${label}: правый стик ниже верхнего HUD`);
+      withinY(L.leftStickY, L.stickBaseRadius, 'left stick base');
+      withinY(L.rightStickY, L.stickBaseRadius, 'right stick base');
 
       // Внутренняя геометрия переключателя: выступ со стрелками слева, иконка 58×58 справа, бейдж внутри.
       assert.ok(L.weaponToggleWidth > L.weaponToggleIconSize, `${label}: скрим выступает влево`);
@@ -371,7 +479,6 @@ test('HUD: при любом размере все элементы в пред�
       assert.ok(L.selectorIconSize > 0 && L.selectorIconSize <= L.selectorRowHeight + 0.5);
       assert.ok(L.selectorStarSize > 0 && L.selectorStarGap > 0);
       assert.ok(L.selectorNameSize >= 8 && L.selectorStatusSize >= 8);
-      assert.ok(L.aimExclusionTopY > 0 && L.aimExclusionTopY < c.h);
     }
   }
 });
@@ -389,9 +496,10 @@ test('HUD: кнопка «Обзор» прижата к правому краю
     const pauseRight = L.pauseX + L.pauseWidth / 2;
     assertClose(viewRight, pauseRight, 0.5, `${c.name}: правый край обзора = правый край паузы`);
     assert.ok(L.viewButtonWidth > 0 && L.viewButtonHeight > 0);
-    assert.ok(L.viewButtonFontSize >= 8 && L.panFontSize >= 8);
-    assert.ok(L.viewButtonRadius > 0 && L.panRadius > 0);
-    assert.ok(L.panWidth > 0 && L.panHeight > 0);
+    assert.ok(L.viewButtonFontSize >= 8);
+    assert.ok(L.viewButtonRadius > 0);
+    assert.equal('panLeftX' in L, false, `${c.name}: стрелок панорамы нет`);
+    assert.equal('panRightX' in L, false, `${c.name}: стрелок панорамы нет`);
   }
 });
 
