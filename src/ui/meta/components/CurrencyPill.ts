@@ -2,6 +2,7 @@
 
 import { el, formatNumber } from '../dom';
 import { icon, type IconName } from '../icons';
+import { tr } from '../../../i18n.ts';
 
 export type CurrencyKind = 'coins' | 'parts' | 'gems';
 
@@ -18,10 +19,12 @@ export interface CurrencyPillHandle {
   destroy(): void;
 }
 
-const CURRENCY_META: Readonly<Record<CurrencyKind, { icon: IconName; label: string }>> = {
-  coins: { icon: 'coin', label: 'Монеты' },
-  parts: { icon: 'parts', label: 'Шестерёнки' },
-  gems: { icon: 'gem', label: 'Кристаллы' },
+const CURRENCY_META: Readonly<
+  Record<CurrencyKind, { icon: IconName; labelRu: string; labelEn: string }>
+> = {
+  coins: { icon: 'coin', labelRu: 'Монеты', labelEn: 'Coins' },
+  parts: { icon: 'parts', labelRu: 'Шестерёнки', labelEn: 'Gears' },
+  gems: { icon: 'gem', labelRu: 'Кристаллы', labelEn: 'Gems' },
 };
 
 const PILL_ICON_SIZE = 22;
@@ -29,6 +32,7 @@ const PILL_ICON_SIZE = 22;
 /** Создаёт капсулу валюты с иконкой и форматированным значением. */
 export function createCurrencyPill(opts: CurrencyPillOptions): CurrencyPillHandle {
   const meta = CURRENCY_META[opts.kind];
+  const getLabel = (): string => tr(meta.labelRu, meta.labelEn);
   const iconWrap = el('span', { className: 'tt-currency-pill__icon' });
   iconWrap.append(icon(meta.icon, PILL_ICON_SIZE));
 
@@ -42,12 +46,14 @@ export function createCurrencyPill(opts: CurrencyPillOptions): CurrencyPillHandl
     iconWrap,
     valueEl,
   );
-  element.title = meta.label;
+  element.title = getLabel();
 
   const setValue = (value: number): void => {
     const text = formatNumber(value);
     valueEl.textContent = text;
-    element.setAttribute('aria-label', `${meta.label}: ${text}`);
+    const label = getLabel();
+    element.title = label;
+    element.setAttribute('aria-label', `${label}: ${text}`);
   };
 
   setValue(opts.value);

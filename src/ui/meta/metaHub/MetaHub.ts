@@ -15,6 +15,7 @@ import { mountProfileTab } from './tabs/profileTab';
 import { mountProgressionTab } from './tabs/progressionTab';
 import { mountSkillsTab } from './tabs/skillsTab';
 import type { MetaHubTabId } from './types';
+import { tr } from '../../../i18n.ts';
 import './metaHub.css';
 
 const BACK_SCREEN = 'campaign';
@@ -31,12 +32,12 @@ interface MetaHubTabDef {
 
 /** Порядок и подписи вкладок левого сайдбара (сверху вниз). */
 const TAB_DEFS: readonly MetaHubTabDef[] = [
-  { id: 'profile', label: 'Профиль', icon: 'profile' },
-  { id: 'progress', label: 'Прогрессия', icon: 'progress' },
-  { id: 'achievements', label: 'Достижения', icon: 'achievement' },
-  { id: 'skills', label: 'Скиллы', icon: 'skill' },
-  { id: 'captains', label: 'Капитаны', icon: 'captain' },
-  { id: 'boosters', label: 'Бустеры', icon: 'booster' },
+  { id: 'profile', get label() { return tr('Профиль', 'Profile'); }, icon: 'profile' },
+  { id: 'progress', get label() { return tr('Прогрессия', 'Progression'); }, icon: 'progress' },
+  { id: 'achievements', get label() { return tr('Достижения', 'Achievements'); }, icon: 'achievement' },
+  { id: 'skills', get label() { return tr('Скиллы', 'Skills'); }, icon: 'skill' },
+  { id: 'captains', get label() { return tr('Капитаны', 'Captains'); }, icon: 'captain' },
+  { id: 'boosters', get label() { return tr('Бустеры', 'Boosters'); }, icon: 'booster' },
 ];
 
 type TabMountFn = (container: HTMLElement, ctx: ScreenContext) => ScreenHandle;
@@ -88,8 +89,8 @@ export function mountMetaHub(
       className: 'tt-metahub__back',
       attrs: {
         type: 'button',
-        'aria-label': 'Назад к карте кампании',
-        title: 'Назад к карте кампании',
+        'aria-label': tr('Назад к карте кампании', 'Back to campaign map'),
+        title: tr('Назад к карте кампании', 'Back to campaign map'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -114,7 +115,7 @@ export function mountMetaHub(
       className: 'tt-progress tt-progress--gold tt-metahub__xp-bar',
       attrs: {
         role: 'progressbar',
-        'aria-label': 'Опыт игрока',
+        'aria-label': tr('Опыт игрока', 'Player XP'),
         'aria-valuemin': '0',
         'aria-valuemax': String(DEFAULT_XP_NEEDED),
         'aria-valuenow': '0',
@@ -150,7 +151,7 @@ export function mountMetaHub(
       { className: 'tt-metahub__topbar-left' },
       backButton,
       xpBadge,
-      el('h1', { className: 'tt-sr-only', text: 'Меню прогресса' }),
+      el('h1', { className: 'tt-sr-only', text: tr('Меню прогресса', 'Progress menu') }),
     ),
     el(
       'div',
@@ -197,7 +198,7 @@ export function mountMetaHub(
     className: 'tt-metahub__tabs',
     attrs: {
       role: 'tablist',
-      'aria-label': 'Разделы меню',
+      'aria-label': tr('Разделы меню', 'Menu sections'),
       'aria-orientation': 'vertical',
     },
   });
@@ -237,7 +238,7 @@ export function mountMetaHub(
     'aside',
     {
       className: 'tt-metahub__sidebar',
-      attrs: { 'aria-label': 'Навигация по мета-меню' },
+      attrs: { 'aria-label': tr('Навигация по мета-меню', 'Meta menu navigation') },
     },
     tabsList,
   );
@@ -288,10 +289,16 @@ export function mountMetaHub(
     xpBar.setAttribute('aria-valuemax', String(xpForNext));
     xpBar.setAttribute('aria-valuenow', String(xp));
     xpBar.setAttribute('aria-valuetext', xpText);
-    xpBadge.title = `Опыт: ${xpText} до уровня ${level + 1}`;
+    xpBadge.title = tr(
+      `Опыт: ${xpText} до уровня ${level + 1}`,
+      `XP: ${xpText} to level ${level + 1}`,
+    );
     xpBadge.setAttribute(
       'aria-label',
-      `Уровень игрока ${level}. Опыт ${xpText} до следующего уровня.`,
+      tr(
+        `Уровень игрока ${level}. Опыт ${xpText} до следующего уровня.`,
+        `Player level ${level}. XP ${xpText} to the next level.`,
+      ),
     );
 
     coinsPill.setValue(progress.coins);

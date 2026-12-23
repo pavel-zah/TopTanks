@@ -11,6 +11,7 @@ import {
   icon,
 } from '../../index';
 import type { Button3DHandle, IconName, NotificationDotHandle } from '../../index';
+import { tr } from '../../../../i18n.ts';
 import type {
   ScreenContext,
   ScreenHandle,
@@ -92,11 +93,18 @@ const ACHIEVEMENT_NAV_TARGET: Readonly<Record<AchievementTierId, ScreenId>> = {
 };
 
 /** Подсказки к целевому экрану для aria-label кнопки «ПЕРЕЙТИ». */
-const NAV_HINTS: Readonly<Partial<Record<ScreenId, string>>> = {
-  campaign: 'карта кампании',
-  missions: 'миссии',
-  hangar: 'ангар',
-};
+function getNavHint(screen: ScreenId): string {
+  if (screen === 'campaign') {
+    return tr('карта кампании', 'campaign map');
+  }
+  if (screen === 'missions') {
+    return tr('миссии', 'missions');
+  }
+  if (screen === 'hangar') {
+    return tr('ангар', 'hangar');
+  }
+  return tr('нужный экран', 'relevant screen');
+}
 
 const ACHIEVEMENTS_CSS = `
 .tt-metahub-ach {
@@ -721,22 +729,34 @@ function getTierAriaLabel(state: AchievementTierState, stageIndex: AchievementSt
   const threshold = def.thresholds[stageIndex];
   const visual = getTierVisualState(state, stageIndex);
   if (visual === 'claimed') {
-    return `Ступень ${label}: получена`;
+    return tr(`Ступень ${label}: получена`, `Tier ${label}: claimed`);
   }
   if (visual === 'ready') {
-    return `Ступень ${label}: доступна к получению, +${formatNumber(reward)} кристаллов`;
+    return tr(
+      `Ступень ${label}: доступна к получению, +${formatNumber(reward)} кристаллов`,
+      `Tier ${label}: available to claim, +${formatNumber(reward)} crystals`,
+    );
   }
   if (visual === 'current') {
-    return `Ступень ${label}: следующая цель — ${formatNumber(threshold)} (${def.metricLabel}), награда +${formatNumber(reward)} кристаллов`;
+    return tr(
+      `Ступень ${label}: следующая цель — ${formatNumber(threshold)} (${def.metricLabel}), награда +${formatNumber(reward)} кристаллов`,
+      `Tier ${label}: next goal — ${formatNumber(threshold)} (${def.metricLabel}), reward +${formatNumber(reward)} crystals`,
+    );
   }
-  return `Ступень ${label}: заблокирована, цель — ${formatNumber(threshold)} (${def.metricLabel})`;
+  return tr(
+    `Ступень ${label}: заблокирована, цель — ${formatNumber(threshold)} (${def.metricLabel})`,
+    `Tier ${label}: locked, goal — ${formatNumber(threshold)} (${def.metricLabel})`,
+  );
 }
 
 function getCardAriaLabel(state: AchievementTierState): string {
   const def = state.def;
-  const base = `Достижение ${def.title}, ${def.metricLabel}. Забрано ступеней: ${state.claimedTiers} из ${ACHIEVEMENT_STAGE_COUNT}.`;
+  const base = tr(
+    `Достижение ${def.title}, ${def.metricLabel}. Забрано ступеней: ${state.claimedTiers} из ${ACHIEVEMENT_STAGE_COUNT}.`,
+    `Achievement ${def.title}, ${def.metricLabel}. Tiers claimed: ${state.claimedTiers} of ${ACHIEVEMENT_STAGE_COUNT}.`,
+  );
   if (state.isMaxed) {
-    return `${base} Все ступени получены.`;
+    return `${base} ${tr('Все ступени получены.', 'All tiers claimed.')}`;
   }
   const nextIndex = state.nextTierIndex;
   const target = state.target;
@@ -745,9 +765,15 @@ function getCardAriaLabel(state: AchievementTierState): string {
   }
   const stage = getAchievementStageLabel(nextIndex);
   if (state.canClaim) {
-    return `${base} Ступень ${stage} готова к получению: +${formatNumber(state.rewardGems)} кристаллов.`;
+    return `${base} ${tr(
+      `Ступень ${stage} готова к получению: +${formatNumber(state.rewardGems)} кристаллов.`,
+      `Tier ${stage} is ready to claim: +${formatNumber(state.rewardGems)} crystals.`,
+    )}`;
   }
-  return `${base} Следующая ступень ${stage}: ${formatNumber(state.value)} из ${formatNumber(target)}.`;
+  return `${base} ${tr(
+    `Следующая ступень ${stage}: ${formatNumber(state.value)} из ${formatNumber(target)}.`,
+    `Next tier ${stage}: ${formatNumber(state.value)} of ${formatNumber(target)}.`,
+  )}`;
 }
 
 /**
@@ -776,7 +802,7 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
       className: 'tt-metahub-ach-summary__bar',
       attrs: {
         role: 'progressbar',
-        'aria-label': 'Общий прогресс достижений',
+        'aria-label': tr('Общий прогресс достижений', 'Overall achievement progress'),
         'aria-valuemin': '0',
         'aria-valuemax': '1',
         'aria-valuenow': '0',
@@ -794,7 +820,7 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
     'section',
     {
       className: 'tt-metahub-ach-summary',
-      attrs: { 'aria-label': 'Общий прогресс достижений' },
+      attrs: { 'aria-label': tr('Общий прогресс достижений', 'Overall achievement progress') },
     },
     summaryIconWrap,
     el(
@@ -803,7 +829,10 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
       el(
         'div',
         { className: 'tt-metahub-ach-summary__row' },
-        el('span', { className: 'tt-metahub-ach-summary__label', text: 'Общий прогресс' }),
+        el('span', {
+          className: 'tt-metahub-ach-summary__label',
+          text: tr('Общий прогресс', 'Overall progress'),
+        }),
         summaryValueEl,
       ),
       summaryBar,
@@ -815,7 +844,7 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
 
   const listEl = el('div', {
     className: 'tt-metahub-ach-list',
-    attrs: { role: 'list', 'aria-label': 'Список достижений' },
+    attrs: { role: 'list', 'aria-label': tr('Список достижений', 'Achievements list') },
   });
   const liveStatusEl = el('div', {
     className: 'tt-sr-only',
@@ -846,7 +875,10 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
       return;
     }
     const gems = result.gems ?? 0;
-    const message = `Получено ${formatNumber(gems)} кристаллов`;
+    const message = tr(
+      `Получено ${formatNumber(gems)} кристаллов`,
+      `Received ${formatNumber(gems)} crystals`,
+    );
     liveStatusEl.textContent = `${message}: ${def?.title ?? id}`;
     ctx.toast(message);
   }
@@ -874,7 +906,10 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
         attrs: {
           role: 'listitem',
           'aria-label': ariaLabel,
-          title: `${ariaLabel}. Награда: +${formatNumber(def.rewards[stageIndex])} кристаллов`,
+          title: tr(
+            `${ariaLabel}. Награда: +${formatNumber(def.rewards[stageIndex])} кристаллов`,
+            `${ariaLabel}. Reward: +${formatNumber(def.rewards[stageIndex])} crystals`,
+          ),
         },
       },
       mark,
@@ -918,13 +953,19 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
         className: 'tt-metahub-ach-card__bar',
         attrs: {
           role: 'progressbar',
-          'aria-label': `Прогресс достижения ${def.title}`,
+          'aria-label': tr(`Прогресс достижения ${def.title}`, `Achievement progress: ${def.title}`),
           'aria-valuemin': '0',
           'aria-valuemax': maxed ? '100' : String(target ?? 0),
           'aria-valuenow': maxed ? '100' : String(clamp(state.value, 0, target ?? 0)),
           'aria-valuetext': maxed
-            ? `${formatNumber(state.value)}: все ступени получены`
-            : `${formatNumber(state.value)} из ${formatNumber(target ?? 0)}`,
+            ? tr(
+                `${formatNumber(state.value)}: все ступени получены`,
+                `${formatNumber(state.value)}: all tiers claimed`,
+              )
+            : tr(
+                `${formatNumber(state.value)} из ${formatNumber(target ?? 0)}`,
+                `${formatNumber(state.value)} of ${formatNumber(target ?? 0)}`,
+              ),
         },
       },
       el('div', {
@@ -940,7 +981,10 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
 
     const tiersEl = el('div', {
       className: 'tt-metahub-ach-card__tiers',
-      attrs: { role: 'list', 'aria-label': `Ступени достижения ${def.title}` },
+      attrs: {
+        role: 'list',
+        'aria-label': tr(`Ступени достижения ${def.title}`, `Achievement tiers: ${def.title}`),
+      },
     });
     for (const stageIndex of STAGE_INDEXES) {
       tiersEl.append(createTierChip(state, stageIndex));
@@ -962,15 +1006,24 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
     const rewardStageLabel =
       nextIndex !== null ? getAchievementStageLabel(nextIndex) : getAchievementStageLabel(2);
     const rewardAria = maxed
-      ? `Все награды получены: +${formatNumber(rewardGems)} кристаллов`
-      : `Награда за ступень ${rewardStageLabel}: +${formatNumber(rewardGems)} кристаллов`;
+      ? tr(
+          `Все награды получены: +${formatNumber(rewardGems)} кристаллов`,
+          `All rewards claimed: +${formatNumber(rewardGems)} crystals`,
+        )
+      : tr(
+          `Награда за ступень ${rewardStageLabel}: +${formatNumber(rewardGems)} кристаллов`,
+          `Reward for tier ${rewardStageLabel}: +${formatNumber(rewardGems)} crystals`,
+        );
     const rewardPlate = el(
       'div',
       {
         className: 'tt-metahub-ach-card__reward',
         attrs: { role: 'group', 'aria-label': rewardAria, title: rewardAria },
       },
-      el('span', { className: 'tt-metahub-ach-card__reward-label', text: 'Награда' }),
+      el('span', {
+        className: 'tt-metahub-ach-card__reward-label',
+        text: tr('Награда', 'Reward'),
+      }),
       el(
         'span',
         { className: 'tt-metahub-ach-card__reward-value' },
@@ -990,19 +1043,25 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
             className: 'tt-metahub-ach-done',
             attrs: {
               role: 'note',
-              'aria-label': `Все ступени получены: ${state.claimedTiers} из ${ACHIEVEMENT_STAGE_COUNT}`,
-              title: `Получено ${state.claimedTiers} из ${ACHIEVEMENT_STAGE_COUNT}`,
+              'aria-label': tr(
+                `Все ступени получены: ${state.claimedTiers} из ${ACHIEVEMENT_STAGE_COUNT}`,
+                `All tiers claimed: ${state.claimedTiers} of ${ACHIEVEMENT_STAGE_COUNT}`,
+              ),
+              title: tr(
+                `Получено ${state.claimedTiers} из ${ACHIEVEMENT_STAGE_COUNT}`,
+                `Claimed ${state.claimedTiers} of ${ACHIEVEMENT_STAGE_COUNT}`,
+              ),
             },
           },
           icon('check', DONE_ICON_SIZE),
-          el('span', { text: 'Получено' }),
+          el('span', { text: tr('Получено', 'Claimed') }),
         ),
       );
     } else if (nextIndex !== null) {
       if (state.canClaim) {
         const nextStageLabel = getAchievementStageLabel(nextIndex);
         button = createButton3D({
-          label: 'Забрать',
+          label: tr('Забрать', 'Claim'),
           scheme: 'green',
           size: 'sm',
           icon: 'gem',
@@ -1011,14 +1070,20 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
         });
         button.element.setAttribute(
           'aria-label',
-          `Забрать ступень ${nextStageLabel} достижения ${def.title}: +${formatNumber(state.rewardGems)} кристаллов`,
+          tr(
+            `Забрать ступень ${nextStageLabel} достижения ${def.title}: +${formatNumber(state.rewardGems)} кристаллов`,
+            `Claim tier ${nextStageLabel} of achievement ${def.title}: +${formatNumber(state.rewardGems)} crystals`,
+          ),
         );
-        button.element.title = `Забрать награду (${nextStageLabel}): +${formatNumber(state.rewardGems)} кристаллов`;
+        button.element.title = tr(
+          `Забрать награду (${nextStageLabel}): +${formatNumber(state.rewardGems)} кристаллов`,
+          `Claim reward (${nextStageLabel}): +${formatNumber(state.rewardGems)} crystals`,
+        );
       } else {
         const targetScreen = ACHIEVEMENT_NAV_TARGET[def.id];
-        const navHint = NAV_HINTS[targetScreen] ?? 'нужный экран';
+        const navHint = getNavHint(targetScreen);
         button = createButton3D({
-          label: 'Перейти',
+          label: tr('Перейти', 'Go to'),
           scheme: 'gold',
           size: 'sm',
           icon: 'arrow-right',
@@ -1031,9 +1096,12 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
         });
         button.element.setAttribute(
           'aria-label',
-          `Перейти к цели достижения ${def.title}: ${navHint}`,
+          tr(
+            `Перейти к цели достижения ${def.title}: ${navHint}`,
+            `Go to the goal of achievement ${def.title}: ${navHint}`,
+          ),
         );
-        button.element.title = `Перейти: ${navHint}`;
+        button.element.title = tr(`Перейти: ${navHint}`, `Go to: ${navHint}`);
       }
       action.append(button.element);
     }
@@ -1066,7 +1134,10 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
     summaryBar.setAttribute('aria-valuenow', String(overall.claimedTiers));
     summaryBar.setAttribute(
       'aria-valuetext',
-      `Забрано ${overall.claimedTiers} из ${overall.totalTiers} ступеней`,
+      tr(
+        `Забрано ${overall.claimedTiers} из ${overall.totalTiers} ступеней`,
+        `Claimed ${overall.claimedTiers} of ${overall.totalTiers} tiers`,
+      ),
     );
 
     clear(summaryBadgeEl);
@@ -1074,25 +1145,35 @@ export function mountAchievementsTab(container: HTMLElement, ctx: ScreenContext)
       summaryBadgeEl.className = 'tt-metahub-ach-summary__badge is-ready';
       summaryBadgeEl.append(
         icon('gift', SUMMARY_BADGE_ICON_SIZE),
-        el('span', { text: `Готово: ${claimableCount}` }),
+        el('span', {
+          text: tr(`Готово: ${claimableCount}`, `Ready: ${claimableCount}`),
+        }),
         summaryDot.element,
       );
-      summaryBadgeEl.setAttribute('aria-label', `Можно забрать наград: ${claimableCount}`);
-      summaryBadgeEl.title = `Можно забрать наград: ${claimableCount}`;
+      const readyLabel = tr(
+        `Можно забрать наград: ${claimableCount}`,
+        `Rewards available to claim: ${claimableCount}`,
+      );
+      summaryBadgeEl.setAttribute('aria-label', readyLabel);
+      summaryBadgeEl.title = readyLabel;
       summaryDot.setVisible(true);
     } else {
       summaryBadgeEl.className = 'tt-metahub-ach-summary__badge';
       summaryBadgeEl.append(
         icon('check', SUMMARY_BADGE_ICON_SIZE),
         el('span', {
-          text: `Макс: ${overall.completedAchievements} / ${overall.totalAchievements}`,
+          text: tr(
+            `Макс: ${overall.completedAchievements} / ${overall.totalAchievements}`,
+            `Max: ${overall.completedAchievements} / ${overall.totalAchievements}`,
+          ),
         }),
       );
-      summaryBadgeEl.setAttribute(
-        'aria-label',
+      const completedLabel = tr(
         `Пройдено достижений полностью: ${overall.completedAchievements} из ${overall.totalAchievements}`,
+        `Achievements fully completed: ${overall.completedAchievements} of ${overall.totalAchievements}`,
       );
-      summaryBadgeEl.title = `Пройдено достижений полностью: ${overall.completedAchievements} из ${overall.totalAchievements}`;
+      summaryBadgeEl.setAttribute('aria-label', completedLabel);
+      summaryBadgeEl.title = completedLabel;
       summaryDot.setVisible(false);
     }
   }

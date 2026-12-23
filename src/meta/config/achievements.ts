@@ -1,5 +1,6 @@
 // Конфиги 4 достижений мета-игры: цели, метрики боя/прогресса и награды.
 
+import { tr } from '../../i18n.ts';
 import type { AchievementId } from '../types.ts';
 
 /**
@@ -30,32 +31,54 @@ export interface AchievementDef {
 export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
   {
     id: 'sniper',
-    title: 'Снайпер',
-    description: 'Попади по врагу 3 раза подряд за один бой.',
+    get title() {
+      return tr('Снайпер', 'Sniper');
+    },
+    get description() {
+      return tr(
+        'Попади по врагу 3 раза подряд за один бой.',
+        'Hit an enemy 3 times in a row in a single battle.',
+      );
+    },
     target: 3,
     metric: 'max_hit_streak',
     reward: { gems: 5, parts: 10 },
   },
   {
     id: 'acid_bath',
-    title: 'Кислотная ванна',
-    description: 'Сбрось врага в кислоту 3 раза.',
+    get title() {
+      return tr('Кислотная ванна', 'Acid Bath');
+    },
+    get description() {
+      return tr('Сбрось врага в кислоту 3 раза.', 'Knock an enemy into acid 3 times.');
+    },
     target: 3,
     metric: 'acid_drops',
     reward: { gems: 8, parts: 15 },
   },
   {
     id: 'demolitionist',
-    title: 'Подрывник',
-    description: 'Взорви 5 бочек, задевших врага.',
+    get title() {
+      return tr('Подрывник', 'Demolitionist');
+    },
+    get description() {
+      return tr(
+        'Взорви 5 бочек, задевших врага.',
+        'Detonate 5 barrels that hit an enemy.',
+      );
+    },
     target: 5,
     metric: 'barrel_blasts',
     reward: { gems: 10, parts: 20 },
   },
   {
     id: 'collector',
-    title: 'Коллекционер',
-    description: 'Купи второй танк в ангаре.',
+    get title() {
+      return tr('Коллекционер', 'Collector');
+    },
+    get description() {
+      return tr('Купи второй танк в ангаре.', 'Buy a second tank in the hangar.');
+    },
     target: 2,
     metric: 'tanks_owned',
     reward: { gems: 15, parts: 25 },

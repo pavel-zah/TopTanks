@@ -38,9 +38,9 @@ import { getDailyMissionsSummary } from '../../../meta/logic/selectors.ts';
 import { DAILY_BONUS_CHEST_REWARD, getDailyMissionTemplate } from '../../../meta/missionsConfig.ts';
 import type { MissionCategory } from '../../../meta/missionsConfig.ts';
 import type { DailyMissionState, GameProgress, LootCard } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-s7-missions-styles';
-const SCREEN_TITLE = 'МИССИИ И КАЛЕНДАРЬ';
 const BACK_SCREEN = 'hub';
 
 // Угловатая геометрическая иконка реролла (две прямые стрелки) вместо юникод-символа.
@@ -65,38 +65,60 @@ const FLY_ICON_COUNT_MULTI = 5;
 const FLY_ICON_COUNT_MAX = 8;
 const FLY_ICON_BIG_DELTA = 300;
 
-const CATEGORY_META: Readonly<Record<MissionCategory, { label: string; icon: IconName }>> = {
-  A: { label: 'Лёгкая', icon: 'star' },
-  B: { label: 'Средняя', icon: 'fire' },
-  C: { label: 'Сложная', icon: 'skull' },
+const CATEGORY_META: Readonly<
+  Record<MissionCategory, { labelRu: string; labelEn: string; icon: IconName }>
+> = {
+  A: { labelRu: 'Лёгкая', labelEn: 'Easy', icon: 'star' },
+  B: { labelRu: 'Средняя', labelEn: 'Medium', icon: 'fire' },
+  C: { labelRu: 'Сложная', labelEn: 'Hard', icon: 'skull' },
 };
 
-const MISSION_STATUS_LABEL: Readonly<Record<DailyMissionStatus, string>> = {
-  active: 'В процессе',
-  completed: 'Готово к получению',
-  claimed: 'Получено',
+function getCategoryMeta(category: MissionCategory): { label: string; icon: IconName } {
+  const meta = CATEGORY_META[category];
+  return { label: tr(meta.labelRu, meta.labelEn), icon: meta.icon };
+}
+
+const MISSION_STATUS_LABEL: Readonly<
+  Record<DailyMissionStatus, { ru: string; en: string }>
+> = {
+  active: { ru: 'В процессе', en: 'In progress' },
+  completed: { ru: 'Готово к получению', en: 'Ready to claim' },
+  claimed: { ru: 'Получено', en: 'Claimed' },
 };
 
-const CALENDAR_DAY_STATUS_LABEL: Readonly<Record<CalendarDayStatus, string>> = {
-  claimed: 'Получено',
-  available: 'Доступно',
-  future: 'Будущее',
+function getMissionStatusLabel(status: DailyMissionStatus): string {
+  const label = MISSION_STATUS_LABEL[status];
+  return tr(label.ru, label.en);
+}
+
+const CALENDAR_DAY_STATUS_LABEL: Readonly<
+  Record<CalendarDayStatus, { ru: string; en: string }>
+> = {
+  claimed: { ru: 'Получено', en: 'Claimed' },
+  available: { ru: 'Доступно', en: 'Available' },
+  future: { ru: 'Будущее', en: 'Upcoming' },
 };
+
+function getCalendarDayStatusLabel(status: CalendarDayStatus): string {
+  const label = CALENDAR_DAY_STATUS_LABEL[status];
+  return tr(label.ru, label.en);
+}
 
 type RewardChipKey = 'coins' | 'parts' | 'gems' | 'xp';
 
 interface RewardChipMeta {
   key: RewardChipKey;
   icon: IconName;
-  title: string;
+  titleRu: string;
+  titleEn: string;
   suffix: string;
 }
 
 const REWARD_CHIP_META: readonly RewardChipMeta[] = [
-  { key: 'coins', icon: 'coin', title: 'Монеты', suffix: '' },
-  { key: 'parts', icon: 'parts', title: 'Шестерёнки', suffix: '' },
-  { key: 'gems', icon: 'gem', title: 'Кристаллы', suffix: '' },
-  { key: 'xp', icon: 'star', title: 'Опыт', suffix: ' XP' },
+  { key: 'coins', icon: 'coin', titleRu: 'Монеты', titleEn: 'Coins', suffix: '' },
+  { key: 'parts', icon: 'parts', titleRu: 'Шестерёнки', titleEn: 'Gears', suffix: '' },
+  { key: 'gems', icon: 'gem', titleRu: 'Кристаллы', titleEn: 'Gems', suffix: '' },
+  { key: 'xp', icon: 'star', titleRu: 'Опыт', titleEn: 'XP', suffix: ' XP' },
 ];
 
 const MISSIONS_CSS = `
@@ -980,7 +1002,7 @@ function createRewardChips(reward: RewardAmounts): HTMLElement[] {
       continue;
     }
     const text = `+${formatNumber(amount)}${meta.suffix}`;
-    const title = `${meta.title}: ${text}`;
+    const title = `${tr(meta.titleRu, meta.titleEn)}: ${text}`;
     chips.push(
       el(
         'span',
@@ -996,16 +1018,28 @@ function createRewardChips(reward: RewardAmounts): HTMLElement[] {
   return chips;
 }
 
+function formatRewardAmount(
+  amount: number,
+  ruLabel: string,
+  enSingular: string,
+  enPlural: string,
+): string {
+  const value = formatNumber(amount);
+  const ru = `+${value} ${ruLabel}`;
+  const en = `+${value} ${amount === 1 ? enSingular : enPlural}`;
+  return tr(ru, en);
+}
+
 function formatRewardParts(coins: number, parts: number, gems: number, xp: number): string {
   const items: string[] = [];
   if (Number.isFinite(coins) && coins > 0) {
-    items.push(`+${formatNumber(coins)} монет`);
+    items.push(formatRewardAmount(coins, 'монет', 'coin', 'coins'));
   }
   if (Number.isFinite(parts) && parts > 0) {
-    items.push(`+${formatNumber(parts)} шестерёнок`);
+    items.push(formatRewardAmount(parts, 'шестерёнок', 'gear', 'gears'));
   }
   if (Number.isFinite(gems) && gems > 0) {
-    items.push(`+${formatNumber(gems)} кристаллов`);
+    items.push(formatRewardAmount(gems, 'кристаллов', 'gem', 'gems'));
   }
   if (Number.isFinite(xp) && xp > 0) {
     items.push(`+${formatNumber(xp)} XP`);
@@ -1087,36 +1121,54 @@ function getCalendarHint(
 
   if (calendarState.isStreakBroken) {
     return {
-      text: 'Вы пропустили день — серия прервана. Начните новый цикл с дня 1.',
+      text: tr(
+        'Вы пропустили день — серия прервана. Начните новый цикл с дня 1.',
+        'You missed a day — your streak is broken. Start a new cycle from day 1.',
+      ),
       warning: true,
     };
   }
   if (calendarState.canClaim) {
     if (calendarState.dayToClaim > 1) {
       return {
-        text: `Серия продолжается: сегодня доступен день ${calendarState.dayToClaim} из ${LOGIN_CALENDAR_DAYS}.`,
+        text: tr(
+          `Серия продолжается: сегодня доступен день ${calendarState.dayToClaim} из ${LOGIN_CALENDAR_DAYS}.`,
+          `Streak continues: day ${calendarState.dayToClaim} of ${LOGIN_CALENDAR_DAYS} is available today.`,
+        ),
         warning: false,
       };
     }
     if (hasHistory) {
       return {
-        text: `Новый ${LOGIN_CALENDAR_DAYS}-дневный цикл! Сегодня доступен день 1 из ${LOGIN_CALENDAR_DAYS}.`,
+        text: tr(
+          `Новый ${LOGIN_CALENDAR_DAYS}-дневный цикл! Сегодня доступен день 1 из ${LOGIN_CALENDAR_DAYS}.`,
+          `New ${LOGIN_CALENDAR_DAYS}-day cycle! Day 1 of ${LOGIN_CALENDAR_DAYS} is available today.`,
+        ),
         warning: false,
       };
     }
     return {
-      text: `Заберите награду за день 1 и начните серию из ${LOGIN_CALENDAR_DAYS} дней!`,
+      text: tr(
+        `Заберите награду за день 1 и начните серию из ${LOGIN_CALENDAR_DAYS} дней!`,
+        `Claim the day 1 reward and start a ${LOGIN_CALENDAR_DAYS}-day streak!`,
+      ),
       warning: false,
     };
   }
   if (todayDay >= LOGIN_CALENDAR_DAYS) {
     return {
-      text: `Все ${LOGIN_CALENDAR_DAYS} дней цикла собраны! Завтра начнётся новый цикл с дня 1.`,
+      text: tr(
+        `Все ${LOGIN_CALENDAR_DAYS} дней цикла собраны! Завтра начнётся новый цикл с дня 1.`,
+        `All ${LOGIN_CALENDAR_DAYS} days of the cycle collected! A new cycle starts tomorrow from day 1.`,
+      ),
       warning: false,
     };
   }
   return {
-    text: `Награда за сегодня получена. Завтра — день ${calendarState.dayToClaim} (серия ${claimedCount}/${LOGIN_CALENDAR_DAYS}).`,
+    text: tr(
+      `Награда за сегодня получена. Завтра — день ${calendarState.dayToClaim} (серия ${claimedCount}/${LOGIN_CALENDAR_DAYS}).`,
+      `Today's reward has been claimed. Tomorrow is day ${calendarState.dayToClaim} (streak ${claimedCount}/${LOGIN_CALENDAR_DAYS}).`,
+    ),
     warning: false,
   };
 }
@@ -1145,8 +1197,15 @@ function getCalendarRewardVisual(reward: CalendarReward): CalendarRewardVisual {
     label = CHESTS[reward.chest]?.name ?? reward.label;
     if (reward.gems && reward.gems > 0) {
       const gemsText = `+${formatNumber(reward.gems)}`;
-      bonus = { icon: 'gem', text: gemsText, title: `Кристаллы: ${gemsText}` };
-      title = `${label} + ${formatNumber(reward.gems)} кристаллов`;
+      bonus = {
+        icon: 'gem',
+        text: gemsText,
+        title: tr(`Кристаллы: ${gemsText}`, `Gems: ${gemsText}`),
+      };
+      title = tr(
+        `${label} + ${formatNumber(reward.gems)} кристаллов`,
+        `${label} + ${formatNumber(reward.gems)} ${reward.gems === 1 ? 'gem' : 'gems'}`,
+      );
     } else {
       title = label;
     }
@@ -1177,11 +1236,11 @@ function describeLootCard(card: LootCard): LootVisual {
   switch (card.kind) {
     case 'coins': {
       const text = `+${formatNumber(card.amount)}`;
-      return { icon: 'coin', text, title: `Монеты: ${text}` };
+      return { icon: 'coin', text, title: tr(`Монеты: ${text}`, `Coins: ${text}`) };
     }
     case 'parts': {
       const text = `+${formatNumber(card.amount)}`;
-      return { icon: 'parts', text, title: `Шестерёнки: ${text}` };
+      return { icon: 'parts', text, title: tr(`Шестерёнки: ${text}`, `Gears: ${text}`) };
     }
     case 'tank_cards': {
       const name = getTankConfig(card.tankId)?.name ?? card.tankId;
@@ -1189,7 +1248,10 @@ function describeLootCard(card: LootCard): LootVisual {
       return {
         icon: 'tank',
         text: `${name} +${amount}`,
-        title: `Карточки танка «${name}»: +${amount}`,
+        title: tr(
+          `Карточки танка «${name}»: +${amount}`,
+          `Tank cards "${name}": +${amount}`,
+        ),
       };
     }
     case 'weapon_cards': {
@@ -1198,27 +1260,45 @@ function describeLootCard(card: LootCard): LootVisual {
       return {
         icon: 'weapon',
         text: `${name} +${amount}`,
-        title: `Карточки оружия «${name}»: +${amount}`,
+        title: tr(
+          `Карточки оружия «${name}»: +${amount}`,
+          `Weapon cards "${name}": +${amount}`,
+        ),
       };
     }
     case 'avatar': {
       const name = getAvatarDef(card.avatarId)?.name ?? card.avatarId;
-      return { icon: 'crown', text: name, title: `Новый аватар: ${name}` };
+      return {
+        icon: 'crown',
+        text: name,
+        title: tr(`Новый аватар: ${name}`, `New avatar: ${name}`),
+      };
     }
-    default:
-      return { icon: 'gift', text: 'Награда', title: 'Награда' };
+    default: {
+      const label = tr('Награда', 'Reward');
+      return { icon: 'gift', text: label, title: label };
+    }
   }
 }
 
 function buildCalendarDayAria(dayView: CalendarDayView): string {
   const visual = getCalendarRewardVisual(dayView.reward);
   if (dayView.status === 'available') {
-    return `День ${dayView.day}: ${visual.title} — доступно сегодня. Нажмите, чтобы забрать.`;
+    return tr(
+      `День ${dayView.day}: ${visual.title} — доступно сегодня. Нажмите, чтобы забрать.`,
+      `Day ${dayView.day}: ${visual.title} — available today. Tap to claim.`,
+    );
   }
   if (dayView.status === 'claimed') {
-    return `День ${dayView.day}: ${visual.title} — получено${dayView.isClaimedToday ? ' сегодня' : ''}.`;
+    return tr(
+      `День ${dayView.day}: ${visual.title} — получено${dayView.isClaimedToday ? ' сегодня' : ''}.`,
+      `Day ${dayView.day}: ${visual.title} — claimed${dayView.isClaimedToday ? ' today' : ''}.`,
+    );
   }
-  return `День ${dayView.day}: ${visual.title} — откроется позже.`;
+  return tr(
+    `День ${dayView.day}: ${visual.title} — откроется позже.`,
+    `Day ${dayView.day}: ${visual.title} — unlocks later.`,
+  );
 }
 
 interface CalendarClaimResult {
@@ -1238,7 +1318,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   // --- Верхняя панель --------------------------------------------------------
 
   const backButton = createButton3D({
-    label: 'Назад',
+    label: tr('Назад', 'Back'),
     scheme: 'neutral',
     size: 'sm',
     icon: 'back',
@@ -1261,7 +1341,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       'div',
       { className: 'tt-topbar__group tt-mis-topbar__left' },
       backButton.element,
-      el('h1', { className: 'tt-title tt-mis-title', text: SCREEN_TITLE }),
+      el('h1', {
+        className: 'tt-title tt-mis-title',
+        text: tr('МИССИИ И КАЛЕНДАРЬ', 'MISSIONS & CALENDAR'),
+      }),
     ),
     el(
       'div',
@@ -1292,11 +1375,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el('h2', {
           className: 'tt-mis-sec-title',
           attrs: { id: missionsTitleId },
-          text: 'Ежедневные миссии',
+          text: tr('Ежедневные миссии', 'Daily missions'),
         }),
         el('p', {
           className: 'tt-mis-sec-sub',
-          text: 'Выполняйте задания и забирайте награды — новые каждый день.',
+          text: tr(
+            'Выполняйте задания и забирайте награды — новые каждый день.',
+            'Complete tasks and claim rewards — new ones every day.',
+          ),
         }),
       ),
       misCountEl,
@@ -1313,7 +1399,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   calendarResultEl.hidden = true;
   const calendarStatusEl = el('p', { className: 'tt-mis-cal-status' });
   const calendarClaimButton = createButton3D({
-    label: 'Забрать день 1',
+    label: tr('Забрать день 1', 'Claim day 1'),
     scheme: 'green',
     size: 'md',
     icon: 'gift',
@@ -1334,11 +1420,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el('h2', {
           className: 'tt-mis-sec-title',
           attrs: { id: calendarTitleId },
-          text: 'Календарь наград',
+          text: tr('Календарь наград', 'Reward calendar'),
         }),
         el('p', {
           className: 'tt-mis-sec-sub',
-          text: `Заходите каждый день и забирайте награды ${LOGIN_CALENDAR_DAYS} дней подряд.`,
+          text: tr(
+            `Заходите каждый день и забирайте награды ${LOGIN_CALENDAR_DAYS} дней подряд.`,
+            `Log in every day and claim rewards for ${LOGIN_CALENDAR_DAYS} days in a row.`,
+          ),
         }),
       ),
       calCountEl,
@@ -1419,7 +1508,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }
     const before = ctx.store.getState().progress;
     if (before.meta.dailyRerollUsed) {
-      ctx.toast('Реролл уже использован');
+      ctx.toast(tr('Реролл уже использован', 'Reroll already used'));
       return;
     }
     const index = before.meta.dailyMissions.findIndex((mission) => mission.id === missionId);
@@ -1427,14 +1516,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     if (!ok) {
       const after = ctx.store.getState().progress;
       ctx.toast(
-        after.meta.dailyRerollUsed ? 'Реролл уже использован' : 'Нельзя заменить эту миссию',
+        after.meta.dailyRerollUsed
+          ? tr('Реролл уже использован', 'Reroll already used')
+          : tr('Нельзя заменить эту миссию', 'Cannot replace this mission'),
       );
       return;
     }
     const after = ctx.store.getState().progress;
     const replacement = index >= 0 ? after.meta.dailyMissions[index] : undefined;
     const replacementTitle = replacement ? getDailyMissionTemplate(replacement.id)?.title : undefined;
-    ctx.toast(replacementTitle ? `Миссия заменена: ${replacementTitle}` : 'Миссия заменена');
+    ctx.toast(
+      replacementTitle
+        ? tr(`Миссия заменена: ${replacementTitle}`, `Mission replaced: ${replacementTitle}`)
+        : tr('Миссия заменена', 'Mission replaced'),
+    );
   }
 
   function handleClaimMission(missionId: string, source?: Element | null): void {
@@ -1456,8 +1551,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     flyCurrencyGains(origin, current, ctx.store.getState().progress);
     const rewardText = template
       ? formatRewardParts(template.reward.coins, template.reward.parts ?? 0, template.reward.gems ?? 0, template.reward.xp)
-      : 'награда';
-    ctx.toast(`Награда получена: ${rewardText}`);
+      : tr('награда', 'reward');
+    ctx.toast(tr(`Награда получена: ${rewardText}`, `Reward claimed: ${rewardText}`));
   }
 
   function handleClaimBonus(source?: Element | null): void {
@@ -1475,7 +1570,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }
     flyCurrencyGains(origin, before, ctx.store.getState().progress);
     const reward = DAILY_BONUS_CHEST_REWARD;
-    ctx.toast(`Сундук получен: ${formatRewardParts(reward.coins, reward.parts, reward.gems, 0)}`);
+    const rewardText = formatRewardParts(reward.coins, reward.parts, reward.gems, 0);
+    ctx.toast(tr(`Сундук получен: ${rewardText}`, `Chest claimed: ${rewardText}`));
   }
 
   function handleClaimCalendar(source?: Element | null): void {
@@ -1486,15 +1582,17 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const origin = captureCenter(source);
     const res = ctx.store.claimLoginReward();
     if (!res.ok) {
-      ctx.toast('Награда за сегодня уже получена');
+      ctx.toast(
+        tr('Награда за сегодня уже получена', "Today's reward has already been claimed"),
+      );
       return;
     }
     flyCurrencyGains(origin, before, ctx.store.getState().progress);
-    const label = res.reward?.label ?? 'награда';
+    const label = res.reward?.label ?? tr('награда', 'reward');
     const loot: readonly LootCard[] = res.loot && res.loot.length > 0 ? res.loot : [];
     lastCalendarClaim = { label, loot };
     updateCalendarResult();
-    ctx.toast(`Получено: ${label}!`);
+    ctx.toast(tr(`Получено: ${label}!`, `Claimed: ${label}!`));
   }
 
   // --- Отрисовка -------------------------------------------------------------
@@ -1515,7 +1613,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     calendarResultEl.append(
       el('span', {
         className: 'tt-mis-cal-result__title',
-        text: `Получено: ${lastCalendarClaim.label}`,
+        text: tr(
+          `Получено: ${lastCalendarClaim.label}`,
+          `Claimed: ${lastCalendarClaim.label}`,
+        ),
       }),
     );
     if (lastCalendarClaim.loot.length > 0) {
@@ -1556,7 +1657,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         ? 'completed'
         : 'active';
     const percent = clamp((progressValue / target) * PERCENT_MAX, 0, PERCENT_MAX);
-    const categoryMeta = category ? CATEGORY_META[category] : null;
+    const categoryMeta = category ? getCategoryMeta(category) : null;
     const rewardText = template
       ? formatRewardParts(
           template.reward.coins,
@@ -1564,8 +1665,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           template.reward.gems ?? 0,
           template.reward.xp,
         )
-      : 'награда';
-    const ariaLabel = `Миссия «${title}» (${categoryMeta?.label ?? 'задание'}): ${progressValue} из ${target}. Награда: ${rewardText}. ${MISSION_STATUS_LABEL[status]}.`;
+      : tr('награда', 'reward');
+    const ariaLabel = tr(
+      `Миссия «${title}» (${categoryMeta?.label ?? 'задание'}): ${progressValue} из ${target}. Награда: ${rewardText}. ${getMissionStatusLabel(status)}.`,
+      `Mission "${title}" (${categoryMeta?.label ?? 'task'}): ${progressValue} of ${target}. Reward: ${rewardText}. ${getMissionStatusLabel(status)}.`,
+    );
 
     const classes = ['tt-card', 'tt-mis-mission', `is-${status}`];
     if (category) {
@@ -1598,7 +1702,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           'span',
           { className: 'tt-mis-ready' },
           icon('gift', 11),
-          el('span', { text: 'Готово!' }),
+          el('span', { text: tr('Готово!', 'Ready!') }),
         ),
       );
     }
@@ -1618,7 +1722,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         className: barClass,
         attrs: {
           role: 'progressbar',
-          'aria-label': `Прогресс миссии «${title}»`,
+          'aria-label': tr(
+            `Прогресс миссии «${title}»`,
+            `Progress of mission "${title}"`,
+          ),
           'aria-valuemin': '0',
           'aria-valuemax': String(target),
           'aria-valuenow': String(progressValue),
@@ -1653,10 +1760,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const actionEl = el('div', { className: 'tt-mis-mission__action' });
     if (status === 'active') {
       const rerollUsed = progress.meta.dailyRerollUsed === true;
-      const rerollText = rerollUsed ? 'Реролл 0/1' : 'Реролл 1/1';
+      const rerollText = rerollUsed ? tr('Реролл 0/1', 'Reroll 0/1') : tr('Реролл 1/1', 'Reroll 1/1');
       const rerollLabel = rerollUsed
-        ? `Реролл уже использован. Миссия «${title}»`
-        : `Заменить миссию «${title}» (реролл 1 из 1)`;
+        ? tr(`Реролл уже использован. Миссия «${title}»`, `Reroll already used. Mission "${title}"`)
+        : tr(
+            `Заменить миссию «${title}» (реролл 1 из 1)`,
+            `Replace mission "${title}" (reroll 1 of 1)`,
+          );
       const rerollButton = el(
         'button',
         {
@@ -1679,14 +1789,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       actionEl.append(rerollButton);
     } else if (status === 'completed') {
       const claimButton = createButton3D({
-        label: 'Забрать',
+        label: tr('Забрать', 'Claim'),
         scheme: 'green',
         size: 'sm',
         icon: 'gift',
         onClick: () => handleClaimMission(mission.id, claimButton.element),
       });
-      claimButton.element.setAttribute('aria-label', `Забрать награду за миссию «${title}»`);
-      claimButton.element.title = `Забрать награду: ${rewardText}`;
+      claimButton.element.setAttribute(
+        'aria-label',
+        tr(`Забрать награду за миссию «${title}»`, `Claim reward for mission "${title}"`),
+      );
+      claimButton.element.title = tr(
+        `Забрать награду: ${rewardText}`,
+        `Claim reward: ${rewardText}`,
+      );
       missionButtons.push(claimButton);
       actionEl.append(claimButton.element);
     } else {
@@ -1695,7 +1811,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           'span',
           { className: 'tt-mis-done' },
           icon('check', 14),
-          el('span', { text: 'Получено' }),
+          el('span', { text: tr('Получено', 'Claimed') }),
         ),
       );
     }
@@ -1723,8 +1839,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     misCountEl.append(icon('star', 14), el('span', { text: `${completed} / ${total}` }));
     const countTitle =
       summary.claimableCount > 0
-        ? `Выполнено ${completed} из ${total}. Наград к получению: ${summary.claimableCount}`
-        : `Выполнено ${completed} из ${total}`;
+        ? tr(
+            `Выполнено ${completed} из ${total}. Наград к получению: ${summary.claimableCount}`,
+            `Completed ${completed} of ${total}. ${summary.claimableCount === 1 ? 'Reward' : 'Rewards'} to claim: ${summary.claimableCount}`,
+          )
+        : tr(
+            `Выполнено ${completed} из ${total}`,
+            `Completed ${completed} of ${total}`,
+          );
     misCountEl.title = countTitle;
     misCountEl.setAttribute('aria-label', countTitle);
 
@@ -1735,7 +1857,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         className: `tt-progress${bonusReady || bonusClaimed ? ' tt-progress--gold' : ''}`,
         attrs: {
           role: 'progressbar',
-          'aria-label': 'Прогресс бонусного сундука',
+          'aria-label': tr('Прогресс бонусного сундука', 'Bonus chest progress'),
           'aria-valuemin': '0',
           'aria-valuemax': String(total),
           'aria-valuenow': String(completed),
@@ -1747,11 +1869,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       }),
     );
 
+    const missionsWordEn = total === 1 ? 'mission' : 'missions';
     const bonusHintText = bonusClaimed
-      ? 'Сундук за сегодня уже получен.'
+      ? tr('Сундук за сегодня уже получен.', "Today's chest has already been claimed.")
       : bonusReady
-        ? 'Все миссии выполнены — забирайте награду!'
-        : `Выполните все ${total} миссии, чтобы открыть сундук.`;
+        ? tr(
+            'Все миссии выполнены — забирайте награду!',
+            'All missions completed — claim your reward!',
+          )
+        : tr(
+            `Выполните все ${total} миссии, чтобы открыть сундук.`,
+            `Complete all ${total} ${missionsWordEn} to unlock the chest.`,
+          );
 
     const bonusAction = el('div', { className: 'tt-mis-bonus__action' });
     if (bonusClaimed) {
@@ -1760,12 +1889,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           'span',
           { className: 'tt-mis-done' },
           icon('check', 14),
-          el('span', { text: 'Получено' }),
+          el('span', { text: tr('Получено', 'Claimed') }),
         ),
       );
     } else {
       const bonusButton = createButton3D({
-        label: 'Забрать сундук',
+        label: tr('Забрать сундук', 'Claim chest'),
         scheme: 'green',
         size: 'sm',
         icon: bonusReady ? 'gift' : undefined,
@@ -1773,11 +1902,17 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         onClick: () => handleClaimBonus(bonusButton.element),
       });
       if (bonusReady) {
-        const hint = 'Забрать ежедневный сундук за 3 выполненные миссии';
+        const hint = tr(
+          'Забрать ежедневный сундук за 3 выполненные миссии',
+          'Claim the daily chest for completing 3 missions',
+        );
         bonusButton.element.title = hint;
         bonusButton.element.setAttribute('aria-label', hint);
       } else {
-        const hint = `Сундук пока недоступен: выполнено ${completed} из ${total} миссий`;
+        const hint = tr(
+          `Сундук пока недоступен: выполнено ${completed} из ${total} миссий`,
+          `Chest unavailable: completed ${completed} of ${total} ${missionsWordEn}`,
+        );
         bonusButton.element.title = hint;
         bonusButton.element.setAttribute('aria-label', hint);
       }
@@ -1801,7 +1936,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el(
           'div',
           { className: 'tt-mis-bonus__head' },
-          el('h3', { className: 'tt-mis-bonus__title', text: 'Ежедневный сундук' }),
+          el('h3', {
+            className: 'tt-mis-bonus__title',
+            text: tr('Ежедневный сундук', 'Daily chest'),
+          }),
         ),
         el(
           'div',
@@ -1814,7 +1952,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           bonusBar,
           el('span', {
             className: 'tt-mis-bonus__label',
-            text: `Выполнено: ${completed} / ${total}`,
+            text: tr(
+              `Выполнено: ${completed} / ${total}`,
+              `Completed: ${completed} / ${total}`,
+            ),
           }),
         ),
         el('p', { className: 'tt-mis-bonus__hint', text: bonusHintText }),
@@ -1824,13 +1965,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const list = el('div', {
       className: 'tt-mis-list',
-      attrs: { role: 'list', 'aria-label': 'Ежедневные миссии' },
+      attrs: { role: 'list', 'aria-label': tr('Ежедневные миссии', 'Daily missions') },
     });
     for (const mission of progress.meta.dailyMissions) {
       list.append(createMissionCard(mission, progress));
     }
     if (progress.meta.dailyMissions.length === 0) {
-      list.append(el('p', { className: 'tt-mis-empty', text: 'На сегодня миссий нет.' }));
+      list.append(
+        el('p', {
+          className: 'tt-mis-empty',
+          text: tr('На сегодня миссий нет.', 'No missions for today.'),
+        }),
+      );
     }
     missionsBody.append(bonusBanner, list);
   }
@@ -1854,13 +2000,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const children: HTMLElement[] = [];
     if (dayView.isToday) {
-      children.push(el('span', { className: 'tt-mis-cal-day__today', text: 'Сегодня' }));
+      children.push(
+        el('span', { className: 'tt-mis-cal-day__today', text: tr('Сегодня', 'Today') }),
+      );
     }
     children.push(
       el(
         'div',
         { className: 'tt-mis-cal-day__head' },
-        el('span', { className: 'tt-mis-cal-day__num', text: `День ${dayView.day}` }),
+        el('span', {
+          className: 'tt-mis-cal-day__num',
+          text: tr(`День ${dayView.day}`, `Day ${dayView.day}`),
+        }),
         el(
           'span',
           { className: 'tt-mis-cal-day__state-icon', attrs: { 'aria-hidden': 'true' } },
@@ -1892,7 +2043,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     children.push(
       el('span', {
         className: 'tt-mis-cal-day__status',
-        text: CALENDAR_DAY_STATUS_LABEL[dayView.status],
+        text: getCalendarDayStatusLabel(dayView.status),
       }),
     );
 
@@ -1931,8 +2082,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       el('span', { text: `${view.claimedCount} / ${LOGIN_CALENDAR_DAYS}` }),
     );
     const countTitle = state.canClaim
-      ? `Сегодня доступна награда: день ${state.dayToClaim}`
-      : `Получено дней в цикле: ${view.claimedCount} из ${LOGIN_CALENDAR_DAYS}`;
+      ? tr(
+          `Сегодня доступна награда: день ${state.dayToClaim}`,
+          `Reward available today: day ${state.dayToClaim}`,
+        )
+      : tr(
+          `Получено дней в цикле: ${view.claimedCount} из ${LOGIN_CALENDAR_DAYS}`,
+          `Days claimed in cycle: ${view.claimedCount} of ${LOGIN_CALENDAR_DAYS}`,
+        );
     calCountEl.title = countTitle;
     calCountEl.setAttribute('aria-label', countTitle);
 
@@ -1946,15 +2103,23 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     calendarStatusEl.classList.toggle('is-warning', hint.warning);
 
     const dayReward = getCalendarReward(state.dayToClaim);
-    const dayRewardLabel = dayReward?.label ?? 'награда';
-    calendarClaimButton.setLabel(`Забрать день ${state.dayToClaim}`);
+    const dayRewardLabel = dayReward?.label ?? tr('награда', 'reward');
+    calendarClaimButton.setLabel(
+      tr(`Забрать день ${state.dayToClaim}`, `Claim day ${state.dayToClaim}`),
+    );
     calendarClaimButton.setDisabled(!state.canClaim);
     if (state.canClaim) {
-      const label = `Забрать награду за день ${state.dayToClaim}: ${dayRewardLabel}`;
+      const label = tr(
+        `Забрать награду за день ${state.dayToClaim}: ${dayRewardLabel}`,
+        `Claim reward for day ${state.dayToClaim}: ${dayRewardLabel}`,
+      );
       calendarClaimButton.element.title = label;
       calendarClaimButton.element.setAttribute('aria-label', label);
     } else {
-      const label = `Награда за сегодня уже получена. Следующая награда — день ${state.dayToClaim}`;
+      const label = tr(
+        `Награда за сегодня уже получена. Следующая награда — день ${state.dayToClaim}`,
+        `Today's reward has already been claimed. Next reward: day ${state.dayToClaim}`,
+      );
       calendarClaimButton.element.title = label;
       calendarClaimButton.element.setAttribute('aria-label', label);
     }

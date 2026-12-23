@@ -15,11 +15,16 @@ import {
 import type { BoosterDef } from '../../../../meta/config/index.ts';
 import { getEquippedBoosterDefs } from '../../../../meta/logic/selectors.ts';
 import type { BoosterId, GameProgress } from '../../../../meta/types.ts';
+import { tr } from '../../../../i18n.ts';
 
 const STYLE_ID = 'tt-metahub-tab-boosters-styles';
-const TAB_TITLE = 'БУСТЕРЫ';
-const SHOP_BUTTON_LABEL = 'Магазин';
-const BOOSTER_SLOTS_FULL_TOAST = `Все ${MAX_EQUIPPED_BOOSTERS} слота заняты — снимите другой бустер`;
+
+function getBoosterSlotsFullToast(): string {
+  return tr(
+    `Все ${MAX_EQUIPPED_BOOSTERS} слота заняты — снимите другой бустер`,
+    `All ${MAX_EQUIPPED_BOOSTERS} slots are full — unequip another booster`,
+  );
+}
 
 const SLOT_ICON_SIZE = 28;
 const CARD_ICON_SIZE = 72;
@@ -716,8 +721,20 @@ function coinsWord(count: number): string {
   return 'монет';
 }
 
+function formatCoins(count: number): string {
+  const abs = Math.abs(Math.round(count));
+  return tr(
+    `${formatNumber(count)} ${coinsWord(count)}`,
+    `${formatNumber(count)} ${abs === 1 ? 'coin' : 'coins'}`,
+  );
+}
+
 function formatMultiplier(value: number): string {
-  return Number.isFinite(value) ? String(value).replace('.', ',') : '1';
+  if (!Number.isFinite(value)) {
+    return '1';
+  }
+  const text = String(value);
+  return tr(text.replace('.', ','), text);
 }
 
 /** Короткая крупная подпись эффекта бустера (без мелкого поясняющего текста). */
@@ -726,16 +743,28 @@ function getEffectShort(def: BoosterDef): string {
     return `+${Math.round((def.hpMultiplier - 1) * 100)}% HP`;
   }
   if (def.fuelMultiplier !== undefined) {
-    return `+${Math.round((def.fuelMultiplier - 1) * 100)}% ТОПЛИВА`;
+    return tr(
+      `+${Math.round((def.fuelMultiplier - 1) * 100)}% ТОПЛИВА`,
+      `+${Math.round((def.fuelMultiplier - 1) * 100)}% FUEL`,
+    );
   }
   if (def.aimLengthMultiplier !== undefined) {
-    return `ПРИЦЕЛ ×${formatMultiplier(def.aimLengthMultiplier)}`;
+    return tr(
+      `ПРИЦЕЛ ×${formatMultiplier(def.aimLengthMultiplier)}`,
+      `AIM ×${formatMultiplier(def.aimLengthMultiplier)}`,
+    );
   }
   if (def.firstShotDamageMultiplier !== undefined) {
-    return `УРОН ×${formatMultiplier(def.firstShotDamageMultiplier)}`;
+    return tr(
+      `УРОН ×${formatMultiplier(def.firstShotDamageMultiplier)}`,
+      `DAMAGE ×${formatMultiplier(def.firstShotDamageMultiplier)}`,
+    );
   }
   if (def.autoRepairPercent !== undefined) {
-    return `РЕМОНТ ${Math.round(def.autoRepairPercent * 100)}%`;
+    return tr(
+      `РЕМОНТ ${Math.round(def.autoRepairPercent * 100)}%`,
+      `REPAIR ${Math.round(def.autoRepairPercent * 100)}%`,
+    );
   }
   return def.description;
 }
@@ -752,12 +781,18 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
 
   // --- Шапка: заголовок, слоты экипировки, кнопка магазина ------------------
 
-  const titleEl = el('h2', { className: 'tt-metahub-boost__title', text: TAB_TITLE });
+  const titleEl = el('h2', {
+    className: 'tt-metahub-boost__title',
+    text: tr('БУСТЕРЫ', 'BOOSTERS'),
+  });
   const slotsLabelEl = el('span', { className: 'tt-metahub-boost__slots-label' });
   const slotButtons: HTMLButtonElement[] = [];
   const slotsEl = el('div', {
     className: 'tt-metahub-boost__slots',
-    attrs: { role: 'group', 'aria-label': 'Слоты экипированных бустеров' },
+    attrs: {
+      role: 'group',
+      'aria-label': tr('Слоты экипированных бустеров', 'Equipped booster slots'),
+    },
   });
   for (let index = 0; index < MAX_EQUIPPED_BOOSTERS; index += 1) {
     const slotIndex = index;
@@ -785,7 +820,7 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
   );
 
   const shopButton = createButton3D({
-    label: SHOP_BUTTON_LABEL,
+    label: tr('Магазин', 'Shop'),
     scheme: 'blue',
     size: 'sm',
     icon: 'shop',
@@ -815,7 +850,7 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
       return;
     }
     if (ctx.store.buyBooster(def.id)) {
-      ctx.toast(`Куплено: ${def.title}`);
+      ctx.toast(tr(`Куплено: ${def.title}`, `Purchased: ${def.title}`));
       return;
     }
     const progress = ctx.store.getState().progress;
@@ -823,11 +858,16 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
     const coins = Number.isFinite(progress.coins) ? Math.max(0, Math.floor(progress.coins)) : 0;
     const count = toBoosterCount(progress.meta.boostersInventory[def.id]);
     if (count >= MAX_BOOSTER_COUNT) {
-      ctx.toast(`Максимум бустеров: ${def.title}`);
+      ctx.toast(tr(`Максимум бустеров: ${def.title}`, `Maximum boosters: ${def.title}`));
       return;
     }
     const short = Math.max(1, price - coins);
-    ctx.toast(`Не хватает ${formatNumber(short)} ${coinsWord(short)} на «${def.title}»`);
+    ctx.toast(
+      tr(
+        `Не хватает ${formatCoins(short)} на «${def.title}»`,
+        `Need ${formatCoins(short)} more for "${def.title}"`,
+      ),
+    );
   }
 
   function handleToggleBooster(def: BoosterDef): void {
@@ -840,22 +880,33 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
     if (!equipped) {
       const count = toBoosterCount(progress.meta.boostersInventory[def.id]);
       if (count <= 0) {
-        ctx.toast(`Бустер «${def.title}» закончился`);
+        ctx.toast(
+          tr(
+            `Бустер «${def.title}» закончился`,
+            `Booster "${def.title}" is out of stock`,
+          ),
+        );
         return;
       }
       if (equippedIds.length >= MAX_EQUIPPED_BOOSTERS) {
-        ctx.toast(BOOSTER_SLOTS_FULL_TOAST);
+        ctx.toast(getBoosterSlotsFullToast());
         return;
       }
     }
     const ok = ctx.store.toggleBoosterEquip(def.id);
     if (!ok) {
       ctx.toast(
-        equipped ? `Не удалось снять: ${def.title}` : `Не удалось надеть: ${def.title}`,
+        equipped
+          ? tr(`Не удалось снять: ${def.title}`, `Failed to unequip: ${def.title}`)
+          : tr(`Не удалось надеть: ${def.title}`, `Failed to equip: ${def.title}`),
       );
       return;
     }
-    ctx.toast(equipped ? `Снят: ${def.title}` : `Надет: ${def.title}`);
+    ctx.toast(
+      equipped
+        ? tr(`Снят: ${def.title}`, `Unequipped: ${def.title}`)
+        : tr(`Надет: ${def.title}`, `Equipped: ${def.title}`),
+    );
   }
 
   function createBoosterView(def: BoosterDef): BoosterView {
@@ -863,10 +914,13 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
 
     const countEl = el('span', {
       className: 'tt-metahub-boost__count',
-      attrs: { title: 'Количество в инвентаре' },
+      attrs: { title: tr('Количество в инвентаре', 'Inventory count') },
     });
     const equippedBadgeEl = el('span', { className: 'tt-metahub-boost__badge' });
-    equippedBadgeEl.append(icon('check', BADGE_ICON_SIZE), el('span', { text: 'Надет' }));
+    equippedBadgeEl.append(
+      icon('check', BADGE_ICON_SIZE),
+      el('span', { text: tr('Надет', 'Equipped') }),
+    );
     equippedBadgeEl.hidden = true;
     const top = el('div', { className: 'tt-metahub-boost__top' }, countEl, equippedBadgeEl);
 
@@ -882,25 +936,26 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
       text: getEffectShort(def),
       attrs: { title: def.description },
     });
+    const priceText = formatCoins(price);
     const priceEl = el(
       'div',
       {
         className: 'tt-metahub-boost__price',
-        attrs: { title: `Цена: ${formatNumber(price)} ${coinsWord(price)}` },
+        attrs: { title: tr(`Цена: ${priceText}`, `Price: ${priceText}`) },
       },
       icon('coin', PRICE_ICON_SIZE),
       el('span', { text: formatNumber(price) }),
     );
 
     const equipButton = createButton3D({
-      label: 'Экипировать',
+      label: tr('Экипировать', 'Equip'),
       scheme: 'blue',
       size: 'sm',
       className: 'tt-metahub-boost__btn tt-metahub-boost__btn--equip',
       onClick: () => handleToggleBooster(def),
     });
     const buyButton = createButton3D({
-      label: 'Купить',
+      label: tr('Купить', 'Buy'),
       scheme: 'green',
       size: 'sm',
       className: 'tt-metahub-boost__btn tt-metahub-boost__btn--buy',
@@ -951,7 +1006,10 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
   function updateSlots(progress: GameProgress): void {
     const defs = getEquippedBoosterDefs(progress);
     const equippedCount = defs.length;
-    slotsLabelEl.textContent = `СЛОТЫ ${equippedCount}/${MAX_EQUIPPED_BOOSTERS}`;
+    slotsLabelEl.textContent = tr(
+      `СЛОТЫ ${equippedCount}/${MAX_EQUIPPED_BOOSTERS}`,
+      `SLOTS ${equippedCount}/${MAX_EQUIPPED_BOOSTERS}`,
+    );
     slotsLabelEl.classList.toggle('is-full', equippedCount >= MAX_EQUIPPED_BOOSTERS);
 
     slotButtons.forEach((button, index) => {
@@ -962,7 +1020,10 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
         button.disabled = false;
         button.dataset.booster = def.id;
         button.append(icon(BOOSTER_ICONS[def.id], SLOT_ICON_SIZE));
-        const label = `Слот ${index + 1}: ${def.title} надет. Нажмите, чтобы снять`;
+        const label = tr(
+          `Слот ${index + 1}: ${def.title} надет. Нажмите, чтобы снять`,
+          `Slot ${index + 1}: ${def.title} equipped. Click to unequip`,
+        );
         button.setAttribute('aria-label', label);
         button.title = label;
       } else {
@@ -970,7 +1031,7 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
         button.disabled = true;
         button.removeAttribute('data-booster');
         button.append(icon('plus', SLOT_ICON_SIZE));
-        const label = `Слот ${index + 1}: пусто`;
+        const label = tr(`Слот ${index + 1}: пусто`, `Slot ${index + 1}: empty`);
         button.setAttribute('aria-label', label);
         button.title = label;
       }
@@ -993,36 +1054,61 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
     view.equippedBadgeEl.hidden = !equipped;
     view.priceEl.classList.toggle('is-short', !maxed && !canAfford);
 
-    view.equipButton.setLabel(equipped ? 'Снять' : 'Экипировать');
+    view.equipButton.setLabel(equipped ? tr('Снять', 'Unequip') : tr('Экипировать', 'Equip'));
     view.equipButton.element.classList.toggle('tt-btn--gold', equipped);
     view.equipButton.element.classList.toggle('tt-btn--blue', !equipped);
 
     let equipTitle: string;
     let equipAria: string;
     if (equipped) {
-      equipTitle = `Снять бустер «${def.title}» (в наличии ${formatNumber(count)})`;
-      equipAria = `Снять бустер «${def.title}»`;
+      equipTitle = tr(
+        `Снять бустер «${def.title}» (в наличии ${formatNumber(count)})`,
+        `Unequip booster "${def.title}" (${formatNumber(count)} in stock)`,
+      );
+      equipAria = tr(`Снять бустер «${def.title}»`, `Unequip booster "${def.title}"`);
     } else if (count <= 0) {
-      equipTitle = `Бустер «${def.title}» закончился`;
-      equipAria = `Экипировать «${def.title}»: бустер закончился`;
+      equipTitle = tr(
+        `Бустер «${def.title}» закончился`,
+        `Booster "${def.title}" is out of stock`,
+      );
+      equipAria = tr(
+        `Экипировать «${def.title}»: бустер закончился`,
+        `Equip "${def.title}": booster is out of stock`,
+      );
     } else if (equippedIds.length >= MAX_EQUIPPED_BOOSTERS) {
-      equipTitle = BOOSTER_SLOTS_FULL_TOAST;
-      equipAria = `Экипировать «${def.title}»: ${BOOSTER_SLOTS_FULL_TOAST.toLowerCase()}`;
+      equipTitle = getBoosterSlotsFullToast();
+      equipAria = tr(
+        `Экипировать «${def.title}»: ${equipTitle.toLowerCase()}`,
+        `Equip "${def.title}": ${equipTitle.toLowerCase()}`,
+      );
     } else {
-      equipTitle = `Надеть бустер «${def.title}» на следующий бой: ${def.description}`;
-      equipAria = `Экипировать бустер «${def.title}» на следующий бой`;
+      equipTitle = tr(
+        `Надеть бустер «${def.title}» на следующий бой: ${def.description}`,
+        `Equip booster "${def.title}" for the next battle: ${def.description}`,
+      );
+      equipAria = tr(
+        `Экипировать бустер «${def.title}» на следующий бой`,
+        `Equip booster "${def.title}" for the next battle`,
+      );
     }
     view.equipButton.element.title = equipTitle;
     view.equipButton.element.setAttribute('aria-label', equipAria);
 
     let buyTitle: string;
     if (maxed) {
-      buyTitle = `Максимум бустеров: ${def.title}`;
+      buyTitle = tr(`Максимум бустеров: ${def.title}`, `Maximum boosters: ${def.title}`);
     } else if (!canAfford) {
       const short = Math.max(1, price - coins);
-      buyTitle = `Не хватает ${formatNumber(short)} ${coinsWord(short)} на «${def.title}»`;
+      buyTitle = tr(
+        `Не хватает ${formatCoins(short)} на «${def.title}»`,
+        `Need ${formatCoins(short)} more for "${def.title}"`,
+      );
     } else {
-      buyTitle = `Купить «${def.title}» за ${formatNumber(price)} ${coinsWord(price)}`;
+      const priceText = formatCoins(price);
+      buyTitle = tr(
+        `Купить «${def.title}» за ${priceText}`,
+        `Buy "${def.title}" for ${priceText}`,
+      );
     }
     view.buyButton.element.title = buyTitle;
     view.buyButton.element.setAttribute('aria-label', buyTitle);

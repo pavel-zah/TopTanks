@@ -14,6 +14,7 @@ import {
 } from '../../../../meta/logic/progression.ts';
 import type { ProgressRewardState } from '../../../../meta/logic/progression.ts';
 import type { GameProgress } from '../../../../meta/types.ts';
+import { tr } from '../../../../i18n.ts';
 
 const STYLE_ID = 'tt-metahub-tab-progression-styles';
 const DEFAULT_MIN_REWARD_LEVEL = 1;
@@ -41,11 +42,16 @@ const REWARD_KIND_ICON: Readonly<Record<ProgressReward['kind'], IconName>> = {
   unlock_tier: 'crown',
 };
 
-const STATE_TITLE: Readonly<Record<ProgressRewardState, string>> = {
-  claimed: 'Получено',
-  available: 'Доступно',
-  locked: 'Закрыто',
+const STATE_TITLE: Readonly<Record<ProgressRewardState, { ru: string; en: string }>> = {
+  claimed: { ru: 'Получено', en: 'Claimed' },
+  available: { ru: 'Доступно', en: 'Available' },
+  locked: { ru: 'Закрыто', en: 'Locked' },
 };
+
+function getStateTitle(state: ProgressRewardState): string {
+  const title = STATE_TITLE[state];
+  return tr(title.ru, title.en);
+}
 
 const STATE_ICON: Readonly<Record<ProgressRewardState, IconName>> = {
   claimed: 'check',
@@ -828,10 +834,11 @@ function clamp(value: number, min: number, max: number): number {
 function getRewardValueText(reward: ProgressReward): string {
   if (reward.kind === 'unlock_tier') {
     const tier = reward.tier ?? 1;
-    return `ТИР ${TIER_ROMAN[tier] ?? String(tier)}`;
+    const roman = TIER_ROMAN[tier] ?? String(tier);
+    return tr(`ТИР ${roman}`, `TIER ${roman}`);
   }
   if (reward.kind === 'chest') {
-    return 'СУНДУК';
+    return tr('СУНДУК', 'CHEST');
   }
   return formatNumber(reward.amount ?? 0);
 }
@@ -879,7 +886,7 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
       className: 'tt-metahub-prog__xp-bar',
       attrs: {
         role: 'progressbar',
-        'aria-label': 'Опыт уровня',
+        'aria-label': tr('Опыт уровня', 'Level XP'),
         'aria-valuemin': '0',
         'aria-valuemax': '0',
         'aria-valuenow': '0',
@@ -921,7 +928,10 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
       attrs: {
         tabindex: '0',
         role: 'list',
-        'aria-label': 'Шкала наград за уровни игрока',
+        'aria-label': tr(
+          'Шкала наград за уровни игрока',
+          'Player level reward track',
+        ),
       },
     },
     track,
@@ -945,7 +955,12 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
     if (!ctx.store.claimProgressReward(level)) {
       return;
     }
-    ctx.toast(`Награда за ур. ${level} получена: ${reward?.label ?? 'награда'}`);
+    ctx.toast(
+      tr(
+        `Награда за ур. ${level} получена: ${reward?.label ?? 'награда'}`,
+        `Level ${level} reward claimed: ${reward?.label ?? 'reward'}`,
+      ),
+    );
   }
 
   function updateHeader(progress: GameProgress): void {
@@ -954,7 +969,7 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
       levelInfo.xpForNext > 0 ? clamp((levelInfo.xp / levelInfo.xpForNext) * 100, 0, 100) : 0;
     const xpText = `${formatNumber(levelInfo.xp)} / ${formatNumber(levelInfo.xpForNext)} XP`;
 
-    levelNumEl.textContent = `УР. ${levelInfo.level}`;
+    levelNumEl.textContent = tr(`УР. ${levelInfo.level}`, `LVL ${levelInfo.level}`);
     xpTextEl.textContent = xpText;
     xpFill.style.width = `${percent.toFixed(1)}%`;
     xpBar.setAttribute('aria-valuemax', String(levelInfo.xpForNext));
@@ -962,13 +977,22 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
     xpBar.setAttribute('aria-valuetext', xpText);
     xpBar.setAttribute(
       'aria-label',
-      `Опыт уровня ${levelInfo.level}: ${xpText} до следующего уровня`,
+      tr(
+        `Опыт уровня ${levelInfo.level}: ${xpText} до следующего уровня`,
+        `Level ${levelInfo.level} XP: ${xpText} to the next level`,
+      ),
     );
     levelBadge.setAttribute(
       'aria-label',
-      `Уровень игрока ${levelInfo.level}. Опыт ${xpText} до следующего уровня.`,
+      tr(
+        `Уровень игрока ${levelInfo.level}. Опыт ${xpText} до следующего уровня.`,
+        `Player level ${levelInfo.level}. XP ${xpText} to the next level.`,
+      ),
     );
-    levelBadge.title = `Уровень ${levelInfo.level}: ${xpText} до следующего уровня`;
+    levelBadge.title = tr(
+      `Уровень ${levelInfo.level}: ${xpText} до следующего уровня`,
+      `Level ${levelInfo.level}: ${xpText} to the next level`,
+    );
 
     const availableCount = getClaimableProgressLevels(progress).length;
     const claimed = new Set(progress.claimedProgressLevels);
@@ -980,13 +1004,25 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
     if (availableCount > 0) {
       counterEl.className = 'tt-metahub-prog__counter is-ready';
       counterIconWrap.append(icon('gift', COUNTER_ICON_SIZE));
-      counterTextEl.textContent = `ЗАБРАТЬ: ${availableCount}`;
-      counterEl.title = `Можно забрать наград: ${availableCount}`;
+      counterTextEl.textContent = tr(
+        `ЗАБРАТЬ: ${availableCount}`,
+        `CLAIM: ${availableCount}`,
+      );
+      counterEl.title = tr(
+        `Можно забрать наград: ${availableCount}`,
+        `Rewards available to claim: ${availableCount}`,
+      );
     } else {
       counterEl.className = 'tt-metahub-prog__counter is-done';
       counterIconWrap.append(icon('check', COUNTER_ICON_SIZE));
-      counterTextEl.textContent = `ПОЛУЧЕНО: ${claimedCount} / ${PLAYER_PROGRESS_REWARDS.length}`;
-      counterEl.title = 'Все доступные награды получены';
+      counterTextEl.textContent = tr(
+        `ПОЛУЧЕНО: ${claimedCount} / ${PLAYER_PROGRESS_REWARDS.length}`,
+        `CLAIMED: ${claimedCount} / ${PLAYER_PROGRESS_REWARDS.length}`,
+      );
+      counterEl.title = tr(
+        'Все доступные награды получены',
+        'All available rewards claimed',
+      );
     }
   }
 
@@ -998,10 +1034,15 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
   ): { element: HTMLElement; card: HTMLElement; button: Button3DHandle | null } {
     const level = reward.level;
     const isCurrent = level === currentLevel;
-    const stateTitle = STATE_TITLE[state];
-    const ariaLabel = `Уровень ${level}: ${reward.label} — ${stateTitle}${
-      isCurrent ? ' (текущий уровень)' : ''
-    }`;
+    const stateTitle = getStateTitle(state);
+    const ariaLabel = tr(
+      `Уровень ${level}: ${reward.label} — ${stateTitle}${
+        isCurrent ? ' (текущий уровень)' : ''
+      }`,
+      `Level ${level}: ${reward.label} — ${stateTitle}${
+        isCurrent ? ' (current level)' : ''
+      }`,
+    );
 
     const card = el('div', {
       className: `tt-metahub-prog__card is-${state}`,
@@ -1010,7 +1051,10 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
 
     const cardTop = el('div', { className: 'tt-metahub-prog__card-top' });
     cardTop.append(
-      el('span', { className: 'tt-metahub-prog__card-level', text: `Ур. ${level}` }),
+      el('span', {
+        className: 'tt-metahub-prog__card-level',
+        text: tr(`Ур. ${level}`, `Lvl ${level}`),
+      }),
     );
     if (state !== 'available') {
       const stamp = el(
@@ -1068,7 +1112,7 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
     let button: Button3DHandle | null = null;
     if (state === 'available') {
       button = createButton3D({
-        label: 'Забрать',
+        label: tr('Забрать', 'Claim'),
         scheme: 'green',
         size: 'md',
         icon: 'gift',
@@ -1077,7 +1121,10 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
       });
       button.element.setAttribute(
         'aria-label',
-        `Забрать награду за уровень ${level}: ${reward.label}`,
+        tr(
+          `Забрать награду за уровень ${level}: ${reward.label}`,
+          `Claim level ${level} reward: ${reward.label}`,
+        ),
       );
       action.append(button.element);
     } else if (state === 'claimed') {
@@ -1089,7 +1136,7 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
             attrs: { role: 'note' },
           },
           icon('check', STATUS_ICON_SIZE),
-          el('span', { text: 'ПОЛУЧЕНО' }),
+          el('span', { text: tr('ПОЛУЧЕНО', 'CLAIMED') }),
         ),
       );
     } else {
@@ -1101,7 +1148,7 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
             attrs: { role: 'note' },
           },
           icon('lock', STATUS_ICON_SIZE),
-          el('span', { text: 'ЗАКРЫТО' }),
+          el('span', { text: tr('ЗАКРЫТО', 'LOCKED') }),
         ),
       );
     }

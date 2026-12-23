@@ -37,6 +37,7 @@ import type {
   ChestOpenResult,
   LootCard,
 } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
 export type { LootAction, LootFlowMode, LootFlowOptions } from '../../../meta/app/contracts';
 
@@ -52,31 +53,21 @@ const CHEST_ICON_SIZE = 104;
 const SKULL_ICON_SIZE = 60;
 const LOOT_AVATAR_SIZE = 96;
 
-const AVATAR_KIND_LABEL = 'АВАТАР';
-const AVATAR_NEW_VALUE = 'НОВЫЙ';
-const AVATAR_FALLBACK_NAME = 'Аватар';
-
-const AVATAR_RARITY_LABELS: Readonly<Record<AvatarRarity, string>> = {
-  common: 'Обычный',
-  rare: 'Редкий',
-  epic: 'Эпический',
-  legendary: 'Легендарный',
-};
+function getAvatarRarityLabel(rarity: AvatarRarity): string {
+  switch (rarity) {
+    case 'common':
+      return tr('Обычный', 'Common');
+    case 'rare':
+      return tr('Редкий', 'Rare');
+    case 'epic':
+      return tr('Эпический', 'Epic');
+    case 'legendary':
+      return tr('Легендарный', 'Legendary');
+  }
+}
 
 // Цвета карт по порядку: розовая, синяя, розовая (намёк на редкость).
 const CARD_TONES: readonly ('pink' | 'blue')[] = ['pink', 'blue', 'pink'];
-
-const CHEST_TITLES: Readonly<Record<ChestKind, string>> = {
-  battle: 'БОЕВОЙ СУНДУК',
-  map: 'СУНДУК ЗА ПОБЕДЫ',
-  free: 'БЕСПЛАТНЫЙ СУНДУК',
-  heroic: 'ГЕРОИЧЕСКИЙ СУНДУК',
-  epic: 'ЭПИЧЕСКИЙ СУНДУК',
-};
-
-const CHEST_UNAVAILABLE_MESSAGE = 'Сундук сейчас недоступен.';
-const BATTLE_CHEST_FAILED_MESSAGE =
-  'Не удалось открыть сундук. Награды за бой уже начислены.';
 
 const LOOT_CSS = `
 .tt-modal-backdrop.tt-loot-backdrop {
@@ -624,8 +615,17 @@ const LOOT_CSS = `
   min-width: 150px;
 }
 
-.tt-loot-actions--final .tt-btn {
-  min-width: 168px;
+.tt-loot-actions--stack {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 12px;
+  width: min(100%, 280px);
+  margin: 2px auto 0;
+}
+
+.tt-loot-actions--stack .tt-btn {
+  width: 100%;
+  min-width: 0;
 }
 
 .tt-loot-actions .tt-loot-open-btn {
@@ -844,6 +844,11 @@ const LOOT_CSS = `
     gap: 8px;
   }
 
+  .tt-loot-actions--stack {
+    gap: 6px;
+    width: min(100%, 240px);
+  }
+
   .tt-loot-actions .tt-btn {
     min-height: 40px;
   }
@@ -935,35 +940,72 @@ function modalVariantClass(mode: LootFlowMode): string {
 }
 
 function getChestTitle(kind: ChestKind): string {
-  return CHEST_TITLES[kind] ?? 'СУНДУК';
+  switch (kind) {
+    case 'battle':
+      return tr('БОЕВОЙ СУНДУК', 'Battle chest');
+    case 'map':
+      return tr('СУНДУК ЗА ПОБЕДЫ', 'Victory chest');
+    case 'free':
+      return tr('БЕСПЛАТНЫЙ СУНДУК', 'Free chest');
+    case 'heroic':
+      return tr('ГЕРОИЧЕСКИЙ СУНДУК', 'Heroic chest');
+    case 'epic':
+      return tr('ЭПИЧЕСКИЙ СУНДУК', 'Epic chest');
+    default:
+      return tr('СУНДУК', 'Chest');
+  }
 }
 
 function describeLootCard(card: LootCard, index: number): LootCardView {
   const tone: CardTone = CARD_TONES[index % CARD_TONES.length] ?? 'pink';
-  const value = card.kind === 'avatar' ? AVATAR_NEW_VALUE : `x${formatNumber(card.amount)}`;
+  const value = card.kind === 'avatar' ? tr('НОВЫЙ', 'NEW') : `x${formatNumber(card.amount)}`;
   switch (card.kind) {
     case 'coins':
-      return { tone, kindLabel: '', title: 'МОНЕТЫ', value, iconName: 'coin' };
+      return {
+        tone,
+        kindLabel: '',
+        title: tr('МОНЕТЫ', 'Coins'),
+        value,
+        iconName: 'coin',
+      };
     case 'tank_cards': {
       const name = getTankConfig(card.tankId)?.name ?? card.tankId;
-      return { tone, kindLabel: 'КАРТОЧКИ ТАНКА', title: name, value, tankId: card.tankId };
+      return {
+        tone,
+        kindLabel: tr('КАРТОЧКИ ТАНКА', 'Tank cards'),
+        title: name,
+        value,
+        tankId: card.tankId,
+      };
     }
     case 'weapon_cards': {
       const name = getMetaWeapon(card.weaponId)?.name ?? card.weaponId;
-      return { tone, kindLabel: 'КАРТОЧКИ ОРУЖИЯ', title: name, value, iconName: 'weapon' };
-    }
-    case 'parts':
-      return { tone, kindLabel: '', title: 'ШЕСТЕРЁНКИ', value, iconName: 'parts' };
-    case 'avatar': {
-      const def = getAvatarDef(card.avatarId);
-      const name = def?.name ?? (card.avatarId || AVATAR_FALLBACK_NAME);
       return {
         tone,
-        kindLabel: AVATAR_KIND_LABEL,
+        kindLabel: tr('КАРТОЧКИ ОРУЖИЯ', 'Weapon cards'),
+        title: name,
+        value,
+        iconName: 'weapon',
+      };
+    }
+    case 'parts':
+      return {
+        tone,
+        kindLabel: '',
+        title: tr('ШЕСТЕРЁНКИ', 'Gears'),
+        value,
+        iconName: 'parts',
+      };
+    case 'avatar': {
+      const def = getAvatarDef(card.avatarId);
+      const name = def?.name ?? (card.avatarId || tr('Аватар', 'Avatar'));
+      return {
+        tone,
+        kindLabel: tr('АВАТАР', 'Avatar'),
         title: name,
         value,
         avatarId: card.avatarId,
-        rarityLabel: def ? AVATAR_RARITY_LABELS[def.rarity] : undefined,
+        rarityLabel: def ? getAvatarRarityLabel(def.rarity) : undefined,
         rarityColor: def ? AVATAR_RARITY_COLORS[def.rarity] : undefined,
       };
     }
@@ -991,29 +1033,41 @@ function createSummaryBlock(summary: BattleRewardSummary | undefined): HTMLEleme
   const coins = formatNumber(summary.coins);
   const xp = formatNumber(summary.xp);
   const chips: HTMLElement[] = [
-    createRewardChip('coin', `+${coins}`, `Монеты: +${coins}`),
-    createRewardChip('star', `+${xp} XP`, `Опыт: +${xp}`),
+    createRewardChip('coin', `+${coins}`, tr(`Монеты: +${coins}`, `Coins: +${coins}`)),
+    createRewardChip('star', `+${xp} XP`, tr(`Опыт: +${xp}`, `XP: +${xp}`)),
   ];
   if (summary.parts > 0) {
     const parts = formatNumber(summary.parts);
-    chips.push(createRewardChip('parts', `+${parts}`, `Шестерёнки: +${parts}`));
+    chips.push(
+      createRewardChip('parts', `+${parts}`, tr(`Шестерёнки: +${parts}`, `Gears: +${parts}`)),
+    );
   }
   if (summary.gems > 0) {
     const gems = formatNumber(summary.gems);
-    chips.push(createRewardChip('gem', `+${gems}`, `Кристаллы: +${gems}`));
+    chips.push(
+      createRewardChip('gem', `+${gems}`, tr(`Кристаллы: +${gems}`, `Gems: +${gems}`)),
+    );
   }
   const rewardsRow = el('div', { className: 'tt-loot-rewards' }, ...chips);
 
   const levelRow = el('div', { className: 'tt-loot-level-row' });
   if (summary.xpLeveledUp) {
     const badge = el('span', { className: 'tt-loot-level-up' });
-    badge.append(icon('star', 15), el('span', { text: `НОВЫЙ УРОВЕНЬ ${summary.newPlayerLevel}` }));
+    badge.append(
+      icon('star', 15),
+      el('span', {
+        text: tr(
+          `НОВЫЙ УРОВЕНЬ ${summary.newPlayerLevel}`,
+          `New level ${summary.newPlayerLevel}`,
+        ),
+      }),
+    );
     levelRow.append(badge);
   } else {
     levelRow.append(
       el('span', {
         className: 'tt-loot-level-text',
-        text: `УРОВЕНЬ ${summary.newPlayerLevel}`,
+        text: tr(`УРОВЕНЬ ${summary.newPlayerLevel}`, `Level ${summary.newPlayerLevel}`),
       }),
     );
   }
@@ -1035,8 +1089,8 @@ function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards
       .filter((part): part is string => Boolean(part))
       .join(' ');
     const accessibleLabel = interactive
-      ? `Открыть карту ${indexLabel}`
-      : `Карта ${indexLabel}: ${rewardText}`;
+      ? tr(`Открыть карту ${indexLabel}`, `Open card ${indexLabel}`)
+      : tr(`Карта ${indexLabel}: ${rewardText}`, `Card ${indexLabel}: ${rewardText}`);
 
     const cardEl = el('button', {
       className: `tt-loot-card tt-loot-card--${view.tone}`,
@@ -1244,10 +1298,17 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     }
     const result = openChestOnce('battle');
     if (!result) {
-      renderUnavailableState(BATTLE_CHEST_FAILED_MESSAGE, 'menu', 'СУНДУК');
+      renderUnavailableState(
+        tr(
+          'Не удалось открыть сундук. Награды за бой уже начислены.',
+          'Could not open the chest. Battle rewards have already been granted.',
+        ),
+        'menu',
+        tr('СУНДУК', 'Chest'),
+      );
       return;
     }
-    renderCardsHiddenStep(result.loot, 'СУНДУК ПОБЕДЫ');
+    renderCardsHiddenStep(result.loot, tr('СУНДУК ПОБЕДЫ', 'Victory chest'));
   }
 
   // --- Шаги Loot Flow --------------------------------------------------------
@@ -1256,9 +1317,13 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     phase = 'victory';
     resetContent();
     flowRoot.className = 'tt-loot-flow tt-loot-flow--victory';
-    setDialogLabel('Победа');
+    setDialogLabel(tr('Победа', 'Victory'));
 
-    const ribbon = el('div', { className: 'tt-loot-ribbon' }, el('span', { text: 'ПОБЕДА' }));
+    const ribbon = el(
+      'div',
+      { className: 'tt-loot-ribbon' },
+      el('span', { text: tr('ПОБЕДА', 'Victory') }),
+    );
     const chestIconWrap = el('div', { className: 'tt-loot-chest-icon' });
     chestIconWrap.append(icon('chest', CHEST_ICON_SIZE));
     const chestStage = el(
@@ -1270,7 +1335,7 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     );
     const summaryBlock = createSummaryBlock(options.summary);
     const openButton = addButton({
-      label: 'ОТКРЫТЬ',
+      label: tr('ОТКРЫТЬ', 'Open'),
       scheme: 'green',
       size: 'lg',
       icon: 'chest',
@@ -1283,7 +1348,10 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       flowRoot.append(summaryBlock);
     } else {
       flowRoot.append(
-        el('p', { className: 'tt-loot-hint', text: 'Награды за бой начислены.' }),
+        el('p', {
+          className: 'tt-loot-hint',
+          text: tr('Награды за бой начислены.', 'Battle rewards have been granted.'),
+        }),
       );
     }
     flowRoot.append(el('div', { className: 'tt-loot-actions' }, openButton.element));
@@ -1302,7 +1370,7 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       card.addEventListener('click', handleCardClick);
     }
     const openButton = addButton({
-      label: 'ОТКРЫТЬ',
+      label: tr('ОТКРЫТЬ', 'Open'),
       scheme: 'green',
       size: 'md',
       icon: 'gift',
@@ -1312,7 +1380,10 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
 
     flowRoot.append(
       el('h3', { className: 'tt-loot-heading', text: headingText }),
-      el('p', { className: 'tt-loot-hint', text: 'Нажми на карту или «ОТКРЫТЬ»' }),
+      el('p', {
+        className: 'tt-loot-hint',
+        text: tr('Нажми на карту или «ОТКРЫТЬ»', 'Tap a card or press "Open"'),
+      }),
       built.row,
       el('div', { className: 'tt-loot-actions' }, openButton.element),
     );
@@ -1323,11 +1394,15 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     phase = 'reveal';
     resetContent();
     flowRoot.className = 'tt-loot-flow tt-loot-flow--reveal';
-    setDialogLabel(options.mode === 'battle-win' ? 'Награды за победу' : getChestTitle(options.kind));
+    setDialogLabel(
+      options.mode === 'battle-win'
+        ? tr('Награды за победу', 'Victory rewards')
+        : getChestTitle(options.kind),
+    );
 
     const built = buildCards(loot, false);
     const closeButton = addButton({
-      label: 'ЗАКРЫТЬ',
+      label: tr('ЗАКРЫТЬ', 'Close'),
       scheme: 'gold',
       size: 'md',
       icon: 'check',
@@ -1337,7 +1412,7 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     });
 
     flowRoot.append(
-      el('h3', { className: 'tt-loot-heading', text: 'НАГРАДЫ' }),
+      el('h3', { className: 'tt-loot-heading', text: tr('НАГРАДЫ', 'Rewards') }),
       built.row,
       el('div', { className: 'tt-loot-actions' }, closeButton.element),
     );
@@ -1377,29 +1452,35 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     phase = 'final';
     resetContent();
     flowRoot.className = 'tt-loot-flow tt-loot-flow--final';
-    setDialogLabel('Победа');
+    setDialogLabel(tr('Победа', 'Victory'));
 
     const nextButton = addButton({
-      label: 'ДАЛЬШЕ',
+      label: tr('ДАЛЬШЕ', 'Next'),
       scheme: 'green',
       size: 'lg',
       icon: 'arrow-right',
       onClick: () => finish('next'),
     });
     const menuButton = addButton({
-      label: 'В МЕНЮ',
+      label: tr('В МЕНЮ', 'Back to menu'),
       scheme: 'neutral',
       size: 'lg',
-      icon: 'back',
+      icon: 'menu',
       onClick: () => finish('menu'),
     });
 
     flowRoot.append(
-      el('h3', { className: 'tt-loot-heading', text: 'ЧТО ДАЛЬШЕ?' }),
-      el('p', { className: 'tt-loot-hint', text: 'Награды уже добавлены в твой прогресс.' }),
+      el('h3', { className: 'tt-loot-heading', text: tr('ЧТО ДАЛЬШЕ?', "What's next?") }),
+      el('p', {
+        className: 'tt-loot-hint',
+        text: tr(
+          'Награды уже добавлены в твой прогресс.',
+          'Rewards have already been added to your progress.',
+        ),
+      }),
       el(
         'div',
-        { className: 'tt-loot-actions tt-loot-actions--final' },
+        { className: 'tt-loot-actions tt-loot-actions--stack' },
         nextButton.element,
         menuButton.element,
       ),
@@ -1411,12 +1492,12 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     phase = 'lose';
     resetContent();
     flowRoot.className = 'tt-loot-flow tt-loot-flow--lose';
-    setDialogLabel('Поражение');
+    setDialogLabel(tr('Поражение', 'Defeat'));
 
     const ribbon = el(
       'div',
       { className: 'tt-loot-ribbon tt-loot-ribbon--lose' },
-      el('span', { text: 'ПОРАЖЕНИЕ' }),
+      el('span', { text: tr('ПОРАЖЕНИЕ', 'Defeat') }),
     );
     const emblem = el('div', {
       className: 'tt-loot-emblem',
@@ -1425,30 +1506,41 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     emblem.append(icon('skull', SKULL_ICON_SIZE));
     const summaryBlock = createSummaryBlock(options.summary);
     const retryButton = addButton({
-      label: 'ПОВТОРИТЬ',
+      label: tr('ПОВТОРИТЬ', 'Retry'),
       scheme: 'green',
       size: 'lg',
-      icon: 'play',
+      icon: 'refresh',
       onClick: () => finish('retry'),
     });
     const menuButton = addButton({
-      label: 'В МЕНЮ',
+      label: tr('В МЕНЮ', 'Back to menu'),
       scheme: 'neutral',
       size: 'lg',
-      icon: 'back',
+      icon: 'menu',
       onClick: () => finish('menu'),
     });
 
     flowRoot.append(
       ribbon,
       emblem,
-      el('p', { className: 'tt-loot-hint', text: 'Не унывай — впереди новая попытка!' }),
+      el('p', {
+        className: 'tt-loot-hint',
+        text: tr(
+          'Не унывай — впереди новая попытка!',
+          "Don't give up — another attempt lies ahead!",
+        ),
+      }),
     );
     if (summaryBlock) {
       flowRoot.append(summaryBlock);
     }
     flowRoot.append(
-      el('div', { className: 'tt-loot-actions' }, retryButton.element, menuButton.element),
+      el(
+        'div',
+        { className: 'tt-loot-actions tt-loot-actions--stack' },
+        retryButton.element,
+        menuButton.element,
+      ),
     );
     focusDialog();
   }
@@ -1459,12 +1551,17 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     flowRoot.className = 'tt-loot-flow tt-loot-flow--unavailable';
     setDialogLabel(title);
 
-    const buttonLabel = action === 'close' ? 'ЗАКРЫТЬ' : action === 'menu' ? 'В МЕНЮ' : 'ДАЛЬШЕ';
+    const buttonLabel =
+      action === 'close'
+        ? tr('ЗАКРЫТЬ', 'Close')
+        : action === 'menu'
+          ? tr('В МЕНЮ', 'Back to menu')
+          : tr('ДАЛЬШЕ', 'Next');
     const button = addButton({
       label: buttonLabel,
       scheme: 'neutral',
       size: 'md',
-      icon: action === 'menu' ? 'back' : 'close',
+      icon: action === 'menu' ? 'menu' : 'close',
       onClick: () => finish(action),
     });
 
@@ -1482,7 +1579,11 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
   } else if (options.mode === 'chest') {
     const result = openChestOnce(options.kind);
     if (!result) {
-      renderUnavailableState(CHEST_UNAVAILABLE_MESSAGE, 'close', getChestTitle(options.kind));
+      renderUnavailableState(
+        tr('Сундук сейчас недоступен.', 'This chest is unavailable right now.'),
+        'close',
+        getChestTitle(options.kind),
+      );
     } else {
       renderCardsHiddenStep(result.loot, getChestTitle(options.kind));
     }

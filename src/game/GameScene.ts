@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { onLocaleChange, setLocale, tr } from '../i18n.ts';
 import {
   AI,
   AI_BEHAVIOR,
@@ -103,6 +104,8 @@ import {
   isRingOut,
 } from './core/damage';
 import { formatBattleNumber } from './core/damageText';
+import { resolveTankDamageVisual } from './core/tankDamageVisual';
+import type { TankDamageVisual } from './core/tankDamageVisual';
 import { resolveWindVisual } from './core/windVisual';
 import type { WindVisual } from './core/windVisual';
 import {
@@ -214,6 +217,7 @@ import { getBattleRuntime } from '../meta/app/battleBridge';
 import type { MetaBattleSession } from '../meta/app/battleBridge';
 import { CAMPAIGN_TOTAL_LEVELS } from '../meta/config/progression';
 import type {
+  BattleEndPayload,
   BattleModifiers,
   BattleProgressEvent,
   BattleResultStats,
@@ -239,7 +243,6 @@ interface OverlayLayer {
 
 interface SettingRowView {
   key: SettingKey;
-  title: string;
   background: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   stateText: Phaser.GameObjects.Text;
@@ -251,23 +254,41 @@ interface LastPlayerShot {
   power: number;
 }
 
-// Короткие подписи утилит для HUD и всплывающего текста подбора.
+// Короткие подписи утилит для HUD и всплывающего текста подбора (читают локаль при обращении).
 const UTILITY_HUD_NAMES: Readonly<Record<UtilityId, string>> = {
-  damage_x2: '×2 УРОН',
-  laser_sight: 'ЛАЗЕР',
-  low_gravity: 'НИЗКАЯ ГРАВ.',
+  get damage_x2() {
+    return tr('×2 УРОН', '×2 DMG');
+  },
+  get laser_sight() {
+    return tr('ЛАЗЕР', 'LASER');
+  },
+  get low_gravity() {
+    return tr('НИЗКАЯ ГРАВ.', 'LOW GRAV.');
+  },
 };
 
 const UTILITY_PICKUP_NAMES: Readonly<Record<UtilityId, string>> = {
-  damage_x2: '×2 УРОН',
-  laser_sight: 'ЛАЗЕРНЫЙ ПРИЦЕЛ',
-  low_gravity: 'НИЗКАЯ ГРАВИТАЦИЯ',
+  get damage_x2() {
+    return tr('×2 УРОН', '×2 DMG');
+  },
+  get laser_sight() {
+    return tr('ЛАЗЕРНЫЙ ПРИЦЕЛ', 'LASER SIGHT');
+  },
+  get low_gravity() {
+    return tr('НИЗКАЯ ГРАВИТАЦИЯ', 'LOW GRAVITY');
+  },
 };
 
 const SETTING_TITLES: Readonly<Record<SettingKey, string>> = {
-  music: 'Музыка',
-  sound: 'Звук',
-  shake: 'Тряска экрана',
+  get music() {
+    return tr('Музыка', 'Music');
+  },
+  get sound() {
+    return tr('Звук', 'Sound');
+  },
+  get shake() {
+    return tr('Тряска экрана', 'Screen shake');
+  },
 };
 
 // Короткие алиасы палитры UI из дизайн-системы (используются в HUD сцены).
@@ -293,6 +314,92 @@ function easeOutCubic(t: number): number {
 function smoothStep01(value: number): number {
   const t = Math.min(1, Math.max(0, value));
   return t * t * (3 - 2 * t);
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  if (value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+function lerpValue(from: number, to: number, t: number): number {
+  return from + (to - from) * t;
+}
+
+function easeOutQuadT(t: number): number {
+  const inv = 1 - clamp01(t);
+  return 1 - inv * inv;
+}
+
+// Детерминированный «случайный» 0..1 по seed и индексу: частицы не дрожат между кадрами.
+function hash01(seed: number, index: number): number {
+  const value = Math.sin(seed * 12.9898 + index * 78.233) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function rangeFromHash(seed: number, index: number, min: number, max: number): number {
+  return min + hash01(seed, index) * (max - min);
+}
+
+// Затухание альфы частицы: держим alpha0 до fadeStart, затем плавно гасим до 0.
+function particleFade(alpha0: number, fadeStart: number, t: number): number {
+  if (t <= fadeStart) return alpha0;
+  const u = clamp01((t - fadeStart) / (1 - fadeStart));
+  return alpha0 * (1 - u * u * (3 - 2 * u));
+}
+
+// Торможение частицы drag'ом: пройденный путь speed * (1 - e^(-drag*t)) / drag.
+function dragTravel(speed: number, drag: number, elapsedSec: number): number {
+  if (drag <= 0) return speed * elapsedSec;
+  return (speed * (1 - Math.exp(-drag * elapsedSec))) / drag;
+}
+
+// Повёрнутый прямоугольник из двух треугольников (конфетти и обломки без аллокаций).
+function fillRotatedRect(
+  g: Phaser.GameObjects.Graphics,
+  centerX: number,
+  centerY: number,
+  width: number,
+  height: number,
+  angle: number,
+): void {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const hw = width / 2;
+  const hh = height / 2;
+  const ax = centerX - cos * hw + sin * hh;
+  const ay = centerY - sin * hw - cos * hh;
+  const bx = centerX + cos * hw + sin * hh;
+  const by = centerY + sin * hw - cos * hh;
+  const dx = centerX + cos * hw - sin * hh;
+  const dy = centerY + sin * hw + cos * hh;
+  const ex = centerX - cos * hw - sin * hh;
+  const ey = centerY - sin * hw + cos * hh;
+  g.fillTriangle(ax, ay, bx, by, dx, dy);
+  g.fillTriangle(ax, ay, dx, dy, ex, ey);
+}
+
+function createTankDestructionState(): TankDestructionState {
+  return {
+    started: false,
+    active: false,
+    elapsedMs: 0,
+    durationMs: DESTRUCTION_FX.durationMs,
+    seed: 0,
+    centerX: 0,
+    centerY: 0,
+    startRootX: 0,
+    startRootY: 0,
+    startScaleX: 1,
+    startScaleY: 1,
+    baseRotation: 0,
+    spinRad: 0,
+    driftX: 0,
+    shadowStartAlpha: 0,
+    shadowStartScaleX: 1,
+    shadowStartScaleY: 1,
+  };
 }
 
 // Вершины звезды с чередованием внешнего и внутреннего радиусов (искры и эмблемы).
@@ -484,10 +591,7 @@ const HAZARD_FX = {
   freezeParticles: 5,
   freezeShardOffsetY: -16,
   freezeTextOffsetY: 46,
-  freezeText: 'ЗАМОРОЗКА!',
   freezeTextColor: '#a8e6ff',
-  freezeStatusPlayer: 'ВАШ ХОД · ЗАМОРОЗКА (−50% ТОПЛИВА)',
-  freezeStatusEnemy: 'ПРОТИВНИК ЗАМОРОЖЕН…',
   laserCoreColor: 0xfff4dc,
   laserGlowColor: 0xff4d6d,
   laserLineWidth: 3,
@@ -506,6 +610,280 @@ const GOLDEN_SKIN_FX = {
   glowOffsetY: -TANK.hitOffsetY,
   glowAlpha: 0.24,
   glowOuterAlpha: 0.12,
+} as const;
+
+// Визуал прогрессирующих повреждений танка (S8): копоть, дым, пламя и искры.
+// Интенсивности 0..1 и число частиц приходят из pure-модуля core/tankDamageVisual.
+const TANK_DAMAGE_FX = {
+  sootColor: 0x1c1917,
+  sootAlpha: 0.46,
+  sootBodyOffsetY: 22,
+  sootBodyWidth: 58,
+  sootBodyHeight: 27,
+  sootSideOffsetX: 17,
+  sootSideOffsetY: 32,
+  sootSideWidth: 26,
+  sootSideHeight: 15,
+  sootTopOffsetY: 38,
+  sootTopWidth: 22,
+  sootTopHeight: 11,
+  smokeCycleMs: 840,
+  smokeStartOffsetY: 40,
+  smokeRisePx: 42,
+  smokeSpreadX: 17,
+  smokeRadiusBase: 5,
+  smokeRadiusGrow: 9,
+  smokeBaseAlpha: 0.52,
+  smokeIntensityMinScale: 0.4,
+  smokeIntensityScale: 0.7,
+  smokeDriftBaseScale: 0.55,
+  smokeDriftIntensityScale: 0.6,
+  smokeRiseBaseScale: 0.65,
+  smokeRiseIntensityScale: 0.5,
+  smokeRadiusBaseScale: 0.65,
+  smokeRadiusIntensityScale: 0.55,
+  smokeColors: [0x374151, 0x4b5563, 0x57534e] as readonly number[],
+  enemyTimeOffsetMs: 330,
+  flameCycleMs: 230,
+  flameBaseOffsetY: 33,
+  flameSpreadX: 22,
+  flameBaseWidth: 13,
+  flameBaseHeight: 26,
+  flameExtraHeight: 16,
+  flameFlickerAmp: 0.26,
+  flameSwayFactor: 0.42,
+  flameOuterColor: 0xff5a2a,
+  flameMidColor: 0xff9f1c,
+  flameCoreColor: 0xffe066,
+  flameOuterAlpha: 0.92,
+  flameInnerAlpha: 0.94,
+  flameMidWidthScale: 0.68,
+  flameMidHeightScale: 0.68,
+  flameCoreWidthScale: 0.38,
+  flameCoreHeightScale: 0.4,
+  flameBaseEllipseRatio: 0.62,
+  flameGlowColor: 0xff9f1c,
+  flameGlowAlpha: 0.24,
+  flameGlowWidth: 34,
+  flameGlowHeight: 30,
+  flameGlowBaseScale: 0.6,
+  flameGlowFireScale: 0.5,
+  sparkCycleMs: 480,
+  sparkStartOffsetY: 38,
+  sparkRisePx: 44,
+  sparkDropPx: 10,
+  sparkSpreadX: 20,
+  sparkLength: 8,
+  sparkWidth: 2,
+  sparkColor: 0xffe066,
+  sparkHotColor: 0xfff7cc,
+  sparkIndexPhaseStep: 2.1,
+  sparkIndexDriftStep: 1.7,
+  sparkTailSlant: 0.55,
+  sparkLengthMinScale: 0.5,
+  sparkLengthIntensityScale: 0.8,
+  criticalShakeSpeedRadPerSec: 42,
+  criticalShakeVerticalFrequency: 1.37,
+  criticalShakeVerticalFactor: 0.45,
+} as const;
+
+// Мультяшная анимация гибели танка (S8): вспышка, ударные кольца, разноцветные
+// огненные шары, звёзды, конфетти, обломки, искры, дым и подброс/закрутка танка.
+const DESTRUCTION_FX = {
+  durationMs: 900,
+  // Результат/emitBattleEnd показываем после анимации, чтобы игрок успел её увидеть.
+  revealDelayMs: 900,
+  seedRange: 1000,
+  seedOffsetPlayer: 1,
+  seedOffsetEnemy: 517,
+  centerAboveAcidPx: 10,
+  flash: {
+    durationMs: 140,
+    startRadius: 34,
+    endRadius: 128,
+    haloScale: 1.55,
+    alpha: 0.95,
+    haloAlpha: 0.6,
+    color: 0xffffff,
+    haloColor: 0xffe066,
+  },
+  ring1: {
+    delayMs: 0,
+    durationMs: 430,
+    startRadius: 18,
+    endRadius: 158,
+    startWidth: 10,
+    endWidth: 1.5,
+    alpha: 0.95,
+    color: 0xffe066,
+  },
+  ring2: {
+    delayMs: 70,
+    durationMs: 380,
+    startRadius: 12,
+    endRadius: 118,
+    startWidth: 6,
+    endWidth: 1.2,
+    alpha: 0.9,
+    color: 0x4cc9f0,
+  },
+  fireballs: {
+    count: 8,
+    colors: [
+      0xffe066,
+      0xff9f1c,
+      0xff5a5a,
+      0xff6fb5,
+      0x9b5de5,
+      0x4cc9f0,
+      0x80ed99,
+      0xfff7d6,
+    ] as readonly number[],
+    coreColor: 0xfff7d6,
+    coreRatio: 0.48,
+    coreAlpha: 0.85,
+    speedMin: 150,
+    speedMax: 330,
+    angleJitterRad: 0.28,
+    radiusMin: 13,
+    radiusMax: 23,
+    lifeMinMs: 380,
+    lifeMaxMs: 640,
+    gravity: 220,
+    drag: 0.7,
+    growEnd: 0.38,
+    fadeStart: 0.55,
+    glowAlpha: 0.35,
+    glowRadiusScale: 0.75,
+  },
+  stars: {
+    count: 6,
+    points: 5,
+    innerRatio: 0.42,
+    colors: [
+      0xffe066,
+      0xffffff,
+      0x4cc9f0,
+      0xff6fb5,
+      0x80ed99,
+      0xff9f1c,
+    ] as readonly number[],
+    speedMin: 110,
+    speedMax: 250,
+    angleJitterRad: 0.35,
+    radiusMin: 8,
+    radiusMax: 14,
+    lifeMinMs: 450,
+    lifeMaxMs: 760,
+    gravity: 110,
+    drag: 0.9,
+    spinMinRadPerSec: -6,
+    spinMaxRadPerSec: 6,
+    fadeStart: 0.5,
+  },
+  confetti: {
+    count: 16,
+    colors: [
+      0xffe066,
+      0xff6fb5,
+      0x4cc9f0,
+      0x80ed99,
+      0xff9f1c,
+      0x9b5de5,
+      0xffffff,
+    ] as readonly number[],
+    speedMin: 140,
+    speedMax: 370,
+    upBias: 70,
+    angleJitterRad: 0.24,
+    widthMin: 4,
+    widthMax: 7,
+    heightMin: 7,
+    heightMax: 12,
+    lifeMinMs: 560,
+    lifeMaxMs: 880,
+    gravity: 430,
+    drag: 0.55,
+    spinMinRadPerSec: -9,
+    spinMaxRadPerSec: 9,
+    fadeStart: 0.62,
+  },
+  debris: {
+    count: 11,
+    colors: [
+      0x52525b,
+      0x3f3f46,
+      0x27272a,
+      0x1f9d8b,
+      0xd95d39,
+      0xffd166,
+    ] as readonly number[],
+    speedMin: 130,
+    speedMax: 350,
+    upBias: 60,
+    angleJitterRad: 0.22,
+    widthMin: 5,
+    widthMax: 10,
+    heightMin: 4,
+    heightMax: 9,
+    lifeMinMs: 620,
+    lifeMaxMs: 900,
+    gravity: 640,
+    drag: 0.35,
+    spinMinRadPerSec: -11,
+    spinMaxRadPerSec: 11,
+    fadeStart: 0.7,
+    boltEvery: 4,
+    boltRadiusScale: 0.55,
+  },
+  sparks: {
+    count: 18,
+    colors: [0xffffff, 0xffe066, 0xff9f1c, 0x4cc9f0] as readonly number[],
+    speedMin: 240,
+    speedMax: 620,
+    angleJitterRad: 0.1,
+    lengthMin: 5,
+    lengthMax: 13,
+    width: 2.4,
+    lifeMinMs: 260,
+    lifeMaxMs: 620,
+    gravity: 320,
+    drag: 1.5,
+    alpha: 0.95,
+    fadeStart: 0.3,
+  },
+  smoke: {
+    count: 9,
+    colors: [0x374151, 0x4b5563, 0x57534e, 0x64748b] as readonly number[],
+    speedMin: 28,
+    speedMax: 110,
+    drag: 1.3,
+    delayMaxMs: 80,
+    radiusMin: 8,
+    radiusMax: 16,
+    grow: 1.9,
+    riseMin: 30,
+    riseMax: 88,
+    lifeMinMs: 540,
+    lifeMaxMs: 900,
+    alphaMin: 0.26,
+    alphaMax: 0.46,
+    fadeInRate: 4,
+  },
+  tank: {
+    jumpPx: 64,
+    jumpArcFraction: 0.88,
+    driftPx: 20,
+    spinMinRad: 4.2,
+    spinMaxRad: 5.8,
+    popScaleX: 1.14,
+    popScaleY: 0.85,
+    popFraction: 0.12,
+    lateShrink: 0.26,
+    fadeStart: 0.66,
+    shadowFadeFraction: 0.72,
+    shadowShrink: 0.45,
+  },
 } as const;
 
 // Всплывающие тексты мета-модификаторов (ремонт, щит Sudden Death).
@@ -707,6 +1085,33 @@ interface HitFlashState {
   snapshots: TintSnapshot[];
 }
 
+/** Растущая мультяшная анимация гибели танка (S8), идёт по реальному времени. */
+interface TankDestructionState {
+  /** Гибель уже запускалась (защита от повторного запуска и от обычного визуала танка). */
+  started: boolean;
+  active: boolean;
+  elapsedMs: number;
+  durationMs: number;
+  seed: number;
+  centerX: number;
+  centerY: number;
+  startRootX: number;
+  startRootY: number;
+  startScaleX: number;
+  startScaleY: number;
+  baseRotation: number;
+  spinRad: number;
+  driftX: number;
+  shadowStartAlpha: number;
+  shadowStartScaleX: number;
+  shadowStartScaleY: number;
+}
+
+/** Отложенный показ результата/emitBattleEnd после анимации гибели танка (S8). */
+interface PendingBattleEnd {
+  metaPayload: BattleEndPayload | null;
+}
+
 /** Горящая зона на земле (напалм/огненный шторм), живёт несколько ходов. */
 interface FireZoneView {
   x: number;
@@ -816,6 +1221,12 @@ interface BotTurnState {
 
 type ResultAction = 'next' | 'retry' | 'reset';
 
+interface ResultViewState {
+  action: ResultAction;
+  nextLevel: LevelConfig | null;
+  nextPhase: number;
+}
+
 /**
  * Основная сцена TopTanks: один бой «игрок против ИИ» на разрушаемом рельефе.
  */
@@ -829,6 +1240,16 @@ export class GameScene extends Phaser.Scene {
   private biomeProps!: BiomePropsRenderer;
   private ambientCritters!: AmbientCritterManager;
   private vfx!: VfxManager;
+  // S8: мировой слой эффектов повреждений/гибели танков (реальное время, без утечек).
+  private tankDamageGraphics: Phaser.GameObjects.Graphics | null = null;
+  private tankGlowGraphics: Phaser.GameObjects.Graphics | null = null;
+  private tankFxTimeMs = 0;
+  private tankDestruction: Record<TurnSide, TankDestructionState> = {
+    player: createTankDestructionState(),
+    enemy: createTankDestructionState(),
+  };
+  private pendingBattleEnd: PendingBattleEnd | null = null;
+  private battleEndRevealRemainingMs = 0;
   private trajectoryGraphics!: Phaser.GameObjects.Graphics;
   private strikeGraphics!: Phaser.GameObjects.Graphics;
 
@@ -924,9 +1345,12 @@ export class GameScene extends Phaser.Scene {
   private botFiredThisTurn = false;
   private botTurn: BotTurnState | null = null;
   private botBadge: Phaser.GameObjects.Container | null = null;
+  private botBadgeLabel: Phaser.GameObjects.Text | null = null;
+  private botBadgeWeapon: WeaponConfig | null = null;
   private botPowerBar: Phaser.GameObjects.Container | null = null;
   private botPowerFill: Phaser.GameObjects.Rectangle | null = null;
   private botPowerText: Phaser.GameObjects.Text | null = null;
+  private botPowerValue = 0;
 
   private hud!: HudLayout;
   private playerHpLag: number = TANK.maxHp;
@@ -1002,6 +1426,7 @@ export class GameScene extends Phaser.Scene {
   private angleText!: Phaser.GameObjects.Text;
   private powerText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
+  private statusResolver: (() => string) | null = null;
   private fireButton3D!: Button3D;
   private windGraphics!: Phaser.GameObjects.Graphics;
   private windText!: Phaser.GameObjects.Text;
@@ -1031,12 +1456,24 @@ export class GameScene extends Phaser.Scene {
   private boosterHudIcons: Phaser.GameObjects.Image[] = [];
 
   private menuOverlay!: OverlayLayer;
+  private menuSubtitleText!: Phaser.GameObjects.Text;
   private menuInfoText!: Phaser.GameObjects.Text;
+  private menuPlayButton!: Button3D;
   private menuRestartButton!: Button3D;
   private menuSettingsButton!: Button3D;
+  private menuHintText!: Phaser.GameObjects.Text;
   private pauseOverlay!: OverlayLayer;
+  private pauseTitleText!: Phaser.GameObjects.Text;
   private pauseInfoText!: Phaser.GameObjects.Text;
+  private pauseResumeButton!: Button3D;
+  private pauseRestartButton!: Button3D;
+  private pauseSettingsButton!: Button3D;
+  private pauseExitButton!: Button3D;
+  private pauseHintText!: Phaser.GameObjects.Text;
   private settingsOverlay!: OverlayLayer;
+  private settingsTitleText!: Phaser.GameObjects.Text;
+  private settingsBackButton!: Button3D;
+  private settingsHintText!: Phaser.GameObjects.Text;
   private settingsRows: SettingRowView[] = [];
 
   // Статистика боя игрока для экрана результата (сбрасывается в resetState/startBattle).
@@ -1068,8 +1505,13 @@ export class GameScene extends Phaser.Scene {
   private resultTurnsText!: Phaser.GameObjects.Text;
   private resultAccuracyText!: Phaser.GameObjects.Text;
   private resultDamageText!: Phaser.GameObjects.Text;
+  private resultTurnsLabel!: Phaser.GameObjects.Text;
+  private resultAccuracyLabel!: Phaser.GameObjects.Text;
+  private resultDamageLabel!: Phaser.GameObjects.Text;
   private resultButton!: Button3D;
   private resultAction: ResultAction = 'retry';
+  private resultView: ResultViewState | null = null;
+  private localeUnsub: (() => void) | null = null;
 
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
@@ -1136,6 +1578,12 @@ export class GameScene extends Phaser.Scene {
     this.updateTurretAngles();
 
     this.vfx = new VfxManager(this, { isShakeEnabled: () => this.settings.shake });
+    // S8: эффекты повреждений и гибели танков (обычный + аддитивный слой поверх VFX).
+    this.tankDamageGraphics = this.add.graphics().setDepth(DEPTH.VFX);
+    this.tankGlowGraphics = this.add
+      .graphics()
+      .setDepth(DEPTH.OVERLAY_FX)
+      .setBlendMode(Phaser.BlendModes.ADD);
     // Фоновые зверюшки биома (Спринт 4): декор без коллизий, глубина позади танков.
     this.ambientCritters = new AmbientCritterManager(this, this.biome, this.terrain, this.vfx);
 
@@ -1160,6 +1608,8 @@ export class GameScene extends Phaser.Scene {
       this.startSettingsLoad();
     }
     this.hideAllOverlays();
+    this.localeUnsub?.();
+    this.localeUnsub = onLocaleChange(() => this.refreshLocalizedTexts());
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
     if (this.meta) {
@@ -1195,6 +1645,10 @@ export class GameScene extends Phaser.Scene {
 
     // Анимация пальца/пульсации туториала (Спринт 4) идёт по реальному времени кадра.
     this.updateTutorialAnimation(delta);
+
+    // S8: огонь/дым/гибель танков идут по реальному delta (не зависят от hitstop/slow-mo).
+    this.updateTankFx(delta);
+    this.updatePendingBattleEndReveal(delta);
 
     // Импульс зума и Hit Flash идут по реальному времени и не прерываются hitstop.
     this.updateCameraZoomImpulse(delta);
@@ -1428,10 +1882,15 @@ export class GameScene extends Phaser.Scene {
     this.botFiredThisTurn = false;
     this.botTurn = null;
     this.botBadge = null;
+    this.botBadgeLabel = null;
+    this.botBadgeWeapon = null;
     this.botPowerBar = null;
     this.botPowerFill = null;
     this.botPowerText = null;
+    this.botPowerValue = 0;
+    this.statusResolver = null;
     this.resultAction = 'retry';
+    this.resultView = null;
     this.battleEnded = false;
     this.resetBattleStats();
     this.lastPlayerShot = null;
@@ -1457,6 +1916,7 @@ export class GameScene extends Phaser.Scene {
     // Сбрасываем hitstop/slow-mo/цепочки/зум/вспышки до снятия паузы Clock и Tweens.
     this.resetHitFlashState();
     this.resetCombatJuiceState();
+    this.resetTankFxState();
     this.cameraController?.reset(WORLD_WIDTH / 2);
     // Clock и TweenManager переживают shutdown сцены: всегда снимаем паузу при создании.
     this.resumeTimeAndTweens();
@@ -1797,7 +2257,12 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (this.meta && this.metaPlayerShield > 0) {
-      names.push(`ЩИТ ${formatBattleNumber(Math.round(this.metaPlayerShield))}`);
+      names.push(
+        tr(
+          `ЩИТ ${formatBattleNumber(Math.round(this.metaPlayerShield))}`,
+          `SHIELD ${formatBattleNumber(Math.round(this.metaPlayerShield))}`,
+        ),
+      );
     }
     this.utilityText.setText(names.length > 0 ? names.join(' · ') : '');
   }
@@ -2235,7 +2700,7 @@ export class GameScene extends Phaser.Scene {
       .setPosition(L.hpRightX + L.hpBarWidth, L.hpLabelY)
       .setFontSize(L.hpLabelSize);
     this.statusText.setPosition(L.centerX, L.statusY);
-    this.updateStatus(this.statusText.text);
+    this.refreshStatus();
     this.windText.setPosition(L.windCenterX, L.windTextY).setFontSize(L.windTextSize);
     this.utilityText.setPosition(L.hpLeftX, L.utilityY).setFontSize(L.utilitySize);
     this.angleText.setPosition(L.anglePillX, L.aimValueY).setFontSize(L.aimValueSize);
@@ -2332,7 +2797,7 @@ export class GameScene extends Phaser.Scene {
       width: L.pauseWidth,
       height: L.pauseHeight,
       radius: L.pauseRadius,
-      label: 'ПАУЗА',
+      label: tr('ПАУЗА', 'PAUSE'),
       fontSize: L.pauseFontSize,
       scheme: 'secondary',
       onClick: () => {
@@ -2347,7 +2812,7 @@ export class GameScene extends Phaser.Scene {
       width: L.fireWidth,
       height: L.fireHeight,
       radius: L.fireRadius,
-      label: 'ОГОНЬ!',
+      label: tr('ОГОНЬ!', 'FIRE!'),
       fontSize: L.fireFontSize,
       scheme: 'fireAction',
       enabled: this.fireButtonEnabled,
@@ -2361,7 +2826,7 @@ export class GameScene extends Phaser.Scene {
       width: L.viewButtonWidth,
       height: L.viewButtonHeight,
       radius: L.viewButtonRadius,
-      label: 'ОБЗОР',
+      label: tr('ОБЗОР', 'OVERVIEW'),
       fontSize: L.viewButtonFontSize,
       scheme: 'secondary',
       onClick: () => {
@@ -2581,14 +3046,14 @@ export class GameScene extends Phaser.Scene {
     this.hpLabelLeftText = this.add.text(
       L.hpLeftX,
       L.hpLabelY,
-      'ВЫ',
+      tr('ВЫ', 'YOU'),
       textStyle(L.hpLabelSize, UI.textMuted),
     );
     this.hpLabelRightText = this.add
       .text(
         L.hpRightX + L.hpBarWidth,
         L.hpLabelY,
-        'ПРОТИВНИК',
+        tr('ПРОТИВНИК', 'ENEMY'),
         textStyle(L.hpLabelSize, UI.textMuted),
       )
       .setOrigin(1, 0);
@@ -2621,15 +3086,25 @@ export class GameScene extends Phaser.Scene {
       .text(L.powerPillX, L.aimValueY, '', textStyle(L.aimValueSize, UI.textLight))
       .setOrigin(0.5, 0.5);
     this.angleLabelText = this.add
-      .text(L.anglePillX, L.aimLabelY, 'УГОЛ', textStyle(L.aimLabelSize, UI.textMuted))
+      .text(
+        L.anglePillX,
+        L.aimLabelY,
+        tr('УГОЛ', 'ANGLE'),
+        textStyle(L.aimLabelSize, UI.textMuted),
+      )
       .setOrigin(0.5, 0.5);
     this.powerLabelText = this.add
-      .text(L.powerPillX, L.aimLabelY, 'СИЛА', textStyle(L.aimLabelSize, UI.textMuted))
+      .text(
+        L.powerPillX,
+        L.aimLabelY,
+        tr('СИЛА', 'POWER'),
+        textStyle(L.aimLabelSize, UI.textMuted),
+      )
       .setOrigin(0.5, 0.5);
     this.fuelLabelText = this.add.text(
       L.fuelStartX,
       L.fuelLabelY,
-      'ТОПЛИВО',
+      tr('ТОПЛИВО', 'FUEL'),
       textStyle(L.fuelLabelSize, UI.textMuted),
     );
 
@@ -3517,7 +3992,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         -L.selectorWidth / 2 + L.selectorPadding,
         -L.selectorHeight / 2 + L.selectorPadding + L.selectorHeaderHeight / 2,
-        'ВЫБЕРИТЕ ОРУЖИЕ',
+        tr('ВЫБЕРИТЕ ОРУЖИЕ', 'CHOOSE WEAPON'),
         textStyle(L.selectorTitleSize, UI.textLight, { fontStyle: '800' }),
       )
       .setOrigin(0, 0.5);
@@ -3958,22 +4433,22 @@ export class GameScene extends Phaser.Scene {
     this.resultDamageText = this.add
       .text(statSpacing, RESULT_UI.statValueY, '0', { ...valueStyle })
       .setOrigin(0.5);
-    const turnsLabel = this.add
-      .text(-statSpacing, RESULT_UI.statLabelY, 'ХОДЫ', { ...labelStyle })
+    this.resultTurnsLabel = this.add
+      .text(-statSpacing, RESULT_UI.statLabelY, tr('ХОДЫ', 'TURNS'), { ...labelStyle })
       .setOrigin(0.5);
-    const accuracyLabel = this.add
-      .text(0, RESULT_UI.statLabelY, 'ТОЧНОСТЬ', { ...labelStyle })
+    this.resultAccuracyLabel = this.add
+      .text(0, RESULT_UI.statLabelY, tr('ТОЧНОСТЬ', 'ACCURACY'), { ...labelStyle })
       .setOrigin(0.5);
-    const damageLabel = this.add
-      .text(statSpacing, RESULT_UI.statLabelY, 'УРОН', { ...labelStyle })
+    this.resultDamageLabel = this.add
+      .text(statSpacing, RESULT_UI.statLabelY, tr('УРОН', 'DAMAGE'), { ...labelStyle })
       .setOrigin(0.5);
     this.resultCard.add([
       this.resultTurnsText,
       this.resultAccuracyText,
       this.resultDamageText,
-      turnsLabel,
-      accuracyLabel,
-      damageLabel,
+      this.resultTurnsLabel,
+      this.resultAccuracyLabel,
+      this.resultDamageLabel,
     ]);
 
     this.resultButton = create3DButton(this, {
@@ -3982,7 +4457,7 @@ export class GameScene extends Phaser.Scene {
       width: RESULT_UI.buttonWidth,
       height: RESULT_UI.buttonHeight,
       radius: RESULT_UI.buttonRadius,
-      label: 'ЗАНОВО (R)',
+      label: tr('ЗАНОВО (R)', 'RESTART (R)'),
       fontSize: RESULT_UI.buttonFontSize,
       scheme: 'fire',
       enabled: false,
@@ -4216,6 +4691,39 @@ export class GameScene extends Phaser.Scene {
     this.resultTurnsText.setText(`${this.turn.turnNumber}`);
     this.resultAccuracyText.setText(accuracy);
     this.resultDamageText.setText(formatBattleNumber(damageDealt));
+  }
+
+  /** Тексты экрана результата по сохранённому исходу (обновляются при смене языка). */
+  private refreshResultTexts(): void {
+    const view = this.resultView;
+    if (!view || !this.resultTitle || !this.resultSubtitle || !this.resultButton) return;
+    if (view.action === 'next' && view.nextLevel) {
+      this.resultTitle.setText(tr('УРОВЕНЬ ПРОЙДЕН!', 'LEVEL COMPLETE!'));
+      let subtitle = tr(
+        `Следующий уровень: «${view.nextLevel.name}»`,
+        `Next level: "${view.nextLevel.name}"`,
+      );
+      if (view.nextPhase === 2) {
+        subtitle += tr(' · ФАЗА 2', ' · PHASE 2');
+      }
+      this.resultSubtitle.setText(subtitle);
+      this.resultButton.setLabel(tr('ДАЛЬШЕ (R)', 'NEXT (R)'));
+      return;
+    }
+    if (view.action === 'reset') {
+      this.resultTitle.setText(tr('КАМПАНИЯ ПРОЙДЕНА!', 'CAMPAIGN COMPLETE!'));
+      this.resultSubtitle.setText(
+        tr(
+          'Все 4 уровня пройдены! Фаза 2: враг точнее и больнее.',
+          'All 4 levels completed! Phase 2: the enemy is more accurate and hits harder.',
+        ),
+      );
+      this.resultButton.setLabel(tr('ЗАНОВО (R)', 'RESTART (R)'));
+      return;
+    }
+    this.resultTitle.setText(tr('ПОРАЖЕНИЕ', 'DEFEAT'));
+    this.resultSubtitle.setText(tr('Ваш танк уничтожен.', 'Your tank has been destroyed.'));
+    this.resultButton.setLabel(tr('ПОВТОРИТЬ (R)', 'RETRY (R)'));
   }
 
   /** Оверлеи меню, паузы и настроек: создаются один раз в create(), скрыты по умолчанию. */
@@ -4454,11 +4962,11 @@ export class GameScene extends Phaser.Scene {
       UI.textLight,
     );
     this.styleOverlayTitle(title);
-    this.addOverlayText(
+    this.menuSubtitleText = this.addOverlayText(
       layer,
       cx,
       MENU_UI.subtitleY,
-      'Танковая артиллерия',
+      tr('Танковая артиллерия', 'Tank artillery'),
       MENU_UI.subtitleFontSize,
       UI.textMuted,
       false,
@@ -4472,13 +4980,13 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.infoFontSize,
       UI.textLight,
     );
-    this.addOverlayButton(
+    this.menuPlayButton = this.addOverlayButton(
       layer,
       cx,
       MENU_UI.playY,
       OVERLAY_LAYOUT.menuPrimaryWidth,
       OVERLAY_LAYOUT.menuPrimaryHeight,
-      'ИГРАТЬ',
+      tr('ИГРАТЬ', 'PLAY'),
       true,
       () => this.startFromMenu(),
       MENU_UI.buttonFontSize,
@@ -4490,7 +4998,7 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.restartY,
       OVERLAY_LAYOUT.menuSecondaryWidth,
       OVERLAY_LAYOUT.menuSecondaryHeight,
-      'НАЧАТЬ ЗАНОВО',
+      tr('НАЧАТЬ ЗАНОВО', 'START OVER'),
       false,
       () => this.restartCampaignFromMenu(),
       MENU_UI.secondaryButtonFontSize,
@@ -4502,17 +5010,17 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.settingsY,
       OVERLAY_LAYOUT.menuSecondaryWidth,
       OVERLAY_LAYOUT.menuSecondaryHeight,
-      'НАСТРОЙКИ',
+      tr('НАСТРОЙКИ', 'SETTINGS'),
       false,
       () => this.openSettingsFromMenu(),
       MENU_UI.secondaryButtonFontSize,
       OVERLAY_LAYOUT.menuSecondaryRadius,
     );
-    this.addOverlayText(
+    this.menuHintText = this.addOverlayText(
       layer,
       cx,
       MENU_UI.hintY,
-      'Enter / Пробел — играть',
+      tr('Enter / Пробел — играть', 'Enter / Space — play'),
       MENU_UI.hintFontSize,
       UI.textMuted,
       false,
@@ -4532,15 +5040,15 @@ export class GameScene extends Phaser.Scene {
       PAUSE_UI.panelY,
       PAUSE_UI.titleY,
     );
-    const title = this.addOverlayText(
+    this.pauseTitleText = this.addOverlayText(
       layer,
       cx,
       PAUSE_UI.titleY,
-      'ПАУЗА',
+      tr('ПАУЗА', 'PAUSE'),
       PAUSE_UI.titleFontSize,
       UI.textLight,
     );
-    this.styleOverlayTitle(title);
+    this.styleOverlayTitle(this.pauseTitleText);
     this.pauseInfoText = this.addOverlayText(
       layer,
       cx,
@@ -4551,59 +5059,59 @@ export class GameScene extends Phaser.Scene {
       true,
       OVERLAY_UI.hintAlpha,
     );
-    this.addOverlayButton(
+    this.pauseResumeButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.resumeY,
       OVERLAY_LAYOUT.pauseButtonWidth,
       OVERLAY_LAYOUT.pauseButtonHeight,
-      'ПРОДОЛЖИТЬ',
+      tr('ПРОДОЛЖИТЬ', 'RESUME'),
       true,
       () => this.resumeFromPause(),
       PAUSE_UI.buttonFontSize,
       OVERLAY_LAYOUT.pauseButtonRadius,
     );
-    this.addOverlayButton(
+    this.pauseRestartButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.restartY,
       OVERLAY_LAYOUT.pauseButtonWidth,
       OVERLAY_LAYOUT.pauseButtonHeight,
-      'ЗАНОВО',
+      tr('ЗАНОВО', 'RESTART'),
       false,
       () => this.restartFromPause(),
       PAUSE_UI.buttonFontSize,
       OVERLAY_LAYOUT.pauseButtonRadius,
     );
-    this.addOverlayButton(
+    this.pauseSettingsButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.settingsY,
       OVERLAY_LAYOUT.pauseButtonWidth,
       OVERLAY_LAYOUT.pauseButtonHeight,
-      'НАСТРОЙКИ',
+      tr('НАСТРОЙКИ', 'SETTINGS'),
       false,
       () => this.openSettingsFromPause(),
       PAUSE_UI.buttonFontSize,
       OVERLAY_LAYOUT.pauseButtonRadius,
     );
-    this.addOverlayButton(
+    this.pauseExitButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.exitY,
       OVERLAY_LAYOUT.pauseButtonWidth,
       OVERLAY_LAYOUT.pauseButtonHeight,
-      'ВЫХОД',
+      tr('ВЫХОД', 'EXIT'),
       false,
       () => this.exitToMenuFromPause(),
       PAUSE_UI.buttonFontSize,
       OVERLAY_LAYOUT.pauseButtonRadius,
     );
-    this.addOverlayText(
+    this.pauseHintText = this.addOverlayText(
       layer,
       cx,
       PAUSE_UI.hintY,
-      'Esc — продолжить',
+      tr('Esc — продолжить', 'Esc — resume'),
       PAUSE_UI.hintFontSize,
       UI.textMuted,
       false,
@@ -4623,15 +5131,15 @@ export class GameScene extends Phaser.Scene {
       SETTINGS_UI.panelY,
       SETTINGS_UI.titleY,
     );
-    const title = this.addOverlayText(
+    this.settingsTitleText = this.addOverlayText(
       layer,
       cx,
       SETTINGS_UI.titleY,
-      'НАСТРОЙКИ',
+      tr('НАСТРОЙКИ', 'SETTINGS'),
       SETTINGS_UI.titleFontSize,
       UI.textLight,
     );
-    this.styleOverlayTitle(title);
+    this.styleOverlayTitle(this.settingsTitleText);
 
     this.settingsRows = [];
     const pillX =
@@ -4654,7 +5162,7 @@ export class GameScene extends Phaser.Scene {
         .text(
           cx + pillX,
           contentY,
-          'ВКЛ',
+          tr('ВКЛ', 'ON'),
           textStyle(OVERLAY_LAYOUT.settingsPillFontSize, UI.textLight),
         )
         .setOrigin(0.5, 0.5);
@@ -4668,7 +5176,6 @@ export class GameScene extends Phaser.Scene {
       });
       const row: SettingRowView = {
         key,
-        title: SETTING_TITLES[key],
         background,
         label,
         stateText,
@@ -4679,23 +5186,23 @@ export class GameScene extends Phaser.Scene {
       this.settingsRows.push(row);
     });
 
-    this.addOverlayButton(
+    this.settingsBackButton = this.addOverlayButton(
       layer,
       cx,
       SETTINGS_UI.backY,
       SETTINGS_UI.backWidth,
       SETTINGS_UI.backHeight,
-      'НАЗАД',
+      tr('НАЗАД', 'BACK'),
       false,
       () => this.closeSettings(),
       SETTINGS_UI.backFontSize,
       OVERLAY_LAYOUT.menuSecondaryRadius,
     );
-    this.addOverlayText(
+    this.settingsHintText = this.addOverlayText(
       layer,
       cx,
       SETTINGS_UI.hintY,
-      'Esc — назад',
+      tr('Esc — назад', 'Esc — back'),
       SETTINGS_UI.hintFontSize,
       UI.textMuted,
       false,
@@ -4759,11 +5266,17 @@ export class GameScene extends Phaser.Scene {
   /** Подпись уровня/фазы для меню и паузы (и HUD уровня). */
   private getLevelPhaseLabel(): string {
     if (this.meta) {
-      return `УРОВЕНЬ ${this.meta.request.campaignLevel}/${CAMPAIGN_TOTAL_LEVELS} · ${this.level.name.toUpperCase()}`;
+      return tr(
+        `УРОВЕНЬ ${this.meta.request.campaignLevel}/${CAMPAIGN_TOTAL_LEVELS} · ${this.level.name.toUpperCase()}`,
+        `LEVEL ${this.meta.request.campaignLevel}/${CAMPAIGN_TOTAL_LEVELS} · ${this.level.name.toUpperCase()}`,
+      );
     }
     const levelNumber = this.campaign.levelIndex + 1;
     const phase = getAiPhase(this.campaign.wins);
-    return `УРОВЕНЬ ${levelNumber}/${LEVELS.length} · ${this.level.name.toUpperCase()} · ФАЗА ${phase}`;
+    return tr(
+      `УРОВЕНЬ ${levelNumber}/${LEVELS.length} · ${this.level.name.toUpperCase()} · ФАЗА ${phase}`,
+      `LEVEL ${levelNumber}/${LEVELS.length} · ${this.level.name.toUpperCase()} · PHASE ${phase}`,
+    );
   }
 
   private updateLevelInfoTexts(): void {
@@ -4783,12 +5296,62 @@ export class GameScene extends Phaser.Scene {
   private updateSettingsHud(): void {
     for (const row of this.settingsRows) {
       const enabled = this.settings[row.key];
-      row.label.setText(row.title);
+      row.label.setText(SETTING_TITLES[row.key]);
       row.label.setColor(UI.textLight);
-      row.stateText.setText(enabled ? 'ВКЛ' : 'ВЫКЛ');
+      row.stateText.setText(enabled ? tr('ВКЛ', 'ON') : tr('ВЫКЛ', 'OFF'));
       row.stateText.setColor(UI.textLight);
       row.redraw(enabled);
     }
+  }
+
+  /** Live-обновление всех подписей боя/оверлеев при смене языка без перезапуска сцены. */
+  private refreshLocalizedTexts(): void {
+    if (!this.hudReady || !this.hudRoot || !this.hud) return;
+    this.hpLabelLeftText.setText(tr('ВЫ', 'YOU'));
+    this.hpLabelRightText.setText(tr('ПРОТИВНИК', 'ENEMY'));
+    this.angleLabelText.setText(tr('УГОЛ', 'ANGLE'));
+    this.powerLabelText.setText(tr('СИЛА', 'POWER'));
+    this.fuelLabelText.setText(tr('ТОПЛИВО', 'FUEL'));
+    this.pauseButton3D?.setLabel(tr('ПАУЗА', 'PAUSE'));
+    this.fireButton3D?.setLabel(tr('ОГОНЬ!', 'FIRE!'));
+    this.viewButton3D?.setLabel(tr('ОБЗОР', 'OVERVIEW'));
+    this.weaponSelectorTitle?.setText(tr('ВЫБЕРИТЕ ОРУЖИЕ', 'CHOOSE WEAPON'));
+
+    this.refreshStatus();
+    this.updateWindHud();
+    this.updateUtilityHud();
+    this.updateWeaponHud();
+    if (this.botBadgeLabel && this.botBadgeWeapon) {
+      this.botBadgeLabel.setText(this.botBadgeWeapon.name);
+    }
+    if (this.botPowerText) {
+      this.botPowerText.setText(`${tr('СИЛА', 'POWER')} ${Math.round(this.botPowerValue)}`);
+    }
+    this.refreshTutorialOverlay();
+
+    this.menuSubtitleText?.setText(tr('Танковая артиллерия', 'Tank artillery'));
+    this.menuPlayButton?.setLabel(tr('ИГРАТЬ', 'PLAY'));
+    this.menuRestartButton?.setLabel(tr('НАЧАТЬ ЗАНОВО', 'START OVER'));
+    this.menuSettingsButton?.setLabel(tr('НАСТРОЙКИ', 'SETTINGS'));
+    this.menuHintText?.setText(tr('Enter / Пробел — играть', 'Enter / Space — play'));
+
+    this.pauseTitleText?.setText(tr('ПАУЗА', 'PAUSE'));
+    this.pauseResumeButton?.setLabel(tr('ПРОДОЛЖИТЬ', 'RESUME'));
+    this.pauseRestartButton?.setLabel(tr('ЗАНОВО', 'RESTART'));
+    this.pauseSettingsButton?.setLabel(tr('НАСТРОЙКИ', 'SETTINGS'));
+    this.pauseExitButton?.setLabel(tr('ВЫХОД', 'EXIT'));
+    this.pauseHintText?.setText(tr('Esc — продолжить', 'Esc — resume'));
+
+    this.settingsTitleText?.setText(tr('НАСТРОЙКИ', 'SETTINGS'));
+    this.settingsBackButton?.setLabel(tr('НАЗАД', 'BACK'));
+    this.settingsHintText?.setText(tr('Esc — назад', 'Esc — back'));
+    this.updateSettingsHud();
+    this.updateLevelInfoTexts();
+
+    this.resultTurnsLabel?.setText(tr('ХОДЫ', 'TURNS'));
+    this.resultAccuracyLabel?.setText(tr('ТОЧНОСТЬ', 'ACCURACY'));
+    this.resultDamageLabel?.setText(tr('УРОН', 'DAMAGE'));
+    this.refreshResultTexts();
   }
 
   /** Звук UI-клика: заодно будит AudioContext по пользовательскому жесту. */
@@ -4833,13 +5396,15 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Мета-режим: громкости уже применены battleBridge, сцена синхронизирует тряску. */
+  /** Мета-режим: громкости уже применены battleBridge, сцена синхронизирует тряску и язык. */
   private syncMetaSettings(settings: MetaGameSettings): void {
     this.settings = {
       music: settings.musicVolume > 0,
       sound: settings.sfxVolume > 0,
       shake: settings.shake,
     };
+    // Смена языка в HTML-настройках: onLocaleChange обновит подписи боя без рестарта.
+    setLocale(settings.language);
     if (!this.settings.shake && this.cameras?.main) {
       this.cameras.main.shakeEffect.reset();
     }
@@ -5166,6 +5731,8 @@ export class GameScene extends Phaser.Scene {
 
   private onShutdown(): void {
     this.settingsLoadToken += 1;
+    this.localeUnsub?.();
+    this.localeUnsub = null;
     this.metaSettingsUnsub?.();
     this.metaSettingsUnsub = null;
     this.scale.off(Phaser.Scale.Events.RESIZE, this.handleScaleResize, this);
@@ -5250,6 +5817,7 @@ export class GameScene extends Phaser.Scene {
     this.background.destroy();
     this.terrainRenderer.destroy();
     this.acidRenderer.destroy();
+    this.destroyTankFx();
     this.vfx.destroy();
     getBattleRuntime()?.notifySceneShutdown();
     this.meta = null;
@@ -6080,7 +6648,11 @@ export class GameScene extends Phaser.Scene {
 
     this.clearGhostAim();
     this.setFireEnabled(false);
-    this.updateStatus(owner === 'player' ? 'Снаряд в полёте…' : 'Ход противника…');
+    this.setStatus(() =>
+      owner === 'player'
+        ? tr('Снаряд в полёте…', 'Shell in flight…')
+        : tr('Ход противника…', 'Enemy turn…'),
+    );
 
     analytics.track(owner === 'player' ? 'shot_player' : 'shot_enemy', {
       angle: Math.round(angle),
@@ -6229,17 +6801,13 @@ export class GameScene extends Phaser.Scene {
     this.strikeTargets = bombXs;
     this.drawStrikeMarkers();
 
-    const status =
-      weapon.behavior === 'meteor'
-        ? 'МЕТЕОР ПАДАЕТ…'
-        : weapon.behavior === 'blizzard'
-          ? 'ЛЕДЯНОЙ ШТОРМ!'
-          : weapon.behavior === 'firestorm'
-            ? 'ОГНЕННЫЙ ВАЛ!'
-            : weapon.behavior === 'barrage'
-              ? 'ШКВАЛЬНЫЙ ОГОНЬ!'
-              : 'АВИАУДАР!';
-    this.updateStatus(status);
+    this.setStatus(() => {
+      if (weapon.behavior === 'meteor') return tr('МЕТЕОР ПАДАЕТ…', 'METEOR INCOMING…');
+      if (weapon.behavior === 'blizzard') return tr('ЛЕДЯНОЙ ШТОРМ!', 'BLIZZARD!');
+      if (weapon.behavior === 'firestorm') return tr('ОГНЕННЫЙ ВАЛ!', 'FIRESTORM!');
+      if (weapon.behavior === 'barrage') return tr('ШКВАЛЬНЫЙ ОГОНЬ!', 'BARRAGE!');
+      return tr('АВИАУДАР!', 'AIRSTRIKE!');
+    });
   }
 
   /** Спрайт вертикальной бомбы: метеор — крупная ракета вниз, остальные — бомбы-гранаты. */
@@ -6281,7 +6849,7 @@ export class GameScene extends Phaser.Scene {
         this.spawnProjectile(owner, weapon, muzzle.x, muzzle.y, launch.vx, launch.vy, 'rocket'),
       );
     }
-    this.updateStatus('ЗАЛП РАКЕТ!');
+    this.setStatus(() => tr('ЗАЛП РАКЕТ!', 'ROCKET SALVO!'));
   }
 
   /** Есть ли ещё активные снаряды/бомбы текущей атаки (один выстрел = один ход). */
@@ -6296,12 +6864,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Завершает атаку, только когда ВСЕ снаряды/бомбы отработали. */
-  private tryFinishAttack(prefix: string): void {
+  private tryFinishAttack(prefix: () => string): void {
     if (this.turn.state !== TURN_STATE.PROJECTILE_SIM) return;
     if (this.hasActiveAttack()) return;
     this.clearStrikeMarkers();
     this.turn.beginRetreat();
-    this.updateStatus(this.getRetreatStatus(prefix));
+    this.setStatus(() => this.getRetreatStatus(prefix()));
     this.scheduleRetreatEnd();
   }
 
@@ -6340,7 +6908,7 @@ export class GameScene extends Phaser.Scene {
         }
         if (bomb.y > GAME.height + 160) {
           this.removeBomb(bomb);
-          this.tryFinishAttack('Промах!');
+          this.tryFinishAttack(() => tr('Промах!', 'Miss!'));
           break;
         }
         // В пещере бомба пролетает сквозь толщу потолка и бьётся о его нижнюю кромку,
@@ -6380,7 +6948,7 @@ export class GameScene extends Phaser.Scene {
     this.resolveWeaponImpact(owner, weapon, x, y, directHit);
     analytics.track('projectile_hit', { weapon_id: weapon.id, owner, direct: directHit });
     this.updateHud();
-    this.tryFinishAttack('ВЗРЫВ!');
+    this.tryFinishAttack(() => tr('ВЗРЫВ!', 'BOOM!'));
   }
 
   private hitBarrelWithBomb(bomb: BombDrop, barrel: BarrelView): void {
@@ -6389,7 +6957,7 @@ export class GameScene extends Phaser.Scene {
     this.detonateBarrelAndChain(barrel, owner);
     analytics.track('projectile_hit', { weapon_id: weapon.id, owner, direct: false });
     this.updateHud();
-    this.tryFinishAttack('ВЗРЫВ!');
+    this.tryFinishAttack(() => tr('ВЗРЫВ!', 'BOOM!'));
   }
 
   private hitCrateWithBomb(bomb: BombDrop, crate: CrateView): void {
@@ -6398,7 +6966,7 @@ export class GameScene extends Phaser.Scene {
     this.destroyCrate(crate, owner);
     analytics.track('projectile_hit', { weapon_id: weapon.id, owner, direct: false });
     this.updateHud();
-    this.tryFinishAttack('ВЗРЫВ!');
+    this.tryFinishAttack(() => tr('ВЗРЫВ!', 'BOOM!'));
   }
 
   private updateProjectiles(dt: number): void {
@@ -6580,12 +7148,12 @@ export class GameScene extends Phaser.Scene {
     this.resolveWeaponImpact(owner, weapon, x, y, directHit);
     analytics.track('projectile_hit', { weapon_id: weapon.id, owner, direct: directHit });
     this.updateHud();
-    this.tryFinishAttack('ВЗРЫВ!');
+    this.tryFinishAttack(() => tr('ВЗРЫВ!', 'BOOM!'));
   }
 
   private resolveMiss(projectile: Projectile): void {
     this.removeProjectile(projectile);
-    this.tryFinishAttack('Промах!');
+    this.tryFinishAttack(() => tr('Промах!', 'Miss!'));
   }
 
   /** Прямое попадание снаряда в бочку: снаряд останавливается, бочка взрывается цепочкой. */
@@ -6595,7 +7163,7 @@ export class GameScene extends Phaser.Scene {
     this.detonateBarrelAndChain(barrel, owner);
     analytics.track('projectile_hit', { weapon_id: weapon.id, owner, direct: false });
     this.updateHud();
-    this.tryFinishAttack('ВЗРЫВ!');
+    this.tryFinishAttack(() => tr('ВЗРЫВ!', 'BOOM!'));
   }
 
   /** Прямое попадание снаряда в ящик: снаряд останавливается, ящик взрывается цепочкой. */
@@ -6605,7 +7173,7 @@ export class GameScene extends Phaser.Scene {
     this.destroyCrate(crate, owner);
     analytics.track('projectile_hit', { weapon_id: weapon.id, owner, direct: false });
     this.updateHud();
-    this.tryFinishAttack('ВЗРЫВ!');
+    this.tryFinishAttack(() => tr('ВЗРЫВ!', 'BOOM!'));
   }
 
   /**
@@ -6701,7 +7269,11 @@ export class GameScene extends Phaser.Scene {
     this.syncTankGround();
     this.updateHud();
     this.turn.beginRetreat();
-    this.updateStatus(this.getRetreatStatus(hitCount > 0 ? 'ВЗРЫВ!' : 'Промах!'));
+    this.setStatus(() =>
+      this.getRetreatStatus(
+        hitCount > 0 ? tr('ВЗРЫВ!', 'BOOM!') : tr('Промах!', 'Miss!'),
+      ),
+    );
     this.scheduleRetreatEnd();
   }
 
@@ -6785,10 +7357,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setTankHp(side: TurnSide, hp: number): void {
+    const previous = this.getTankHp(side);
     if (side === 'player') {
       this.playerHp = hp;
     } else {
       this.enemyHp = hp;
+    }
+    if (previous > 0 && hp <= 0) {
+      // Любой путь потери последнего HP (взрыв, падение, ring-out) запускает гибель танка.
+      this.startTankDestruction(side);
+    } else if (hp > 0 && this.tankDestruction[side].started) {
+      this.cancelTankDestruction(side);
     }
   }
 
@@ -7196,9 +7775,9 @@ export class GameScene extends Phaser.Scene {
   private getRetreatStatus(prefix: string): string {
     if (this.playerHp <= 0 || this.enemyHp <= 0) return prefix;
     if (this.turn.activeSide === 'player') {
-      return `${prefix} ОТСТУПЛЕНИЕ — можно двигаться`;
+      return `${prefix} ${tr('ОТСТУПЛЕНИЕ — можно двигаться', 'RETREAT — you can move')}`;
     }
-    return `${prefix} Ход противника…`;
+    return `${prefix} ${tr('Ход противника…', 'Enemy turn…')}`;
   }
 
   /** Завершает RETREAT: при гибели танка — короткая пауза, иначе полное время отступления. */
@@ -7664,7 +8243,7 @@ export class GameScene extends Phaser.Scene {
     }
     // Страховка: в PROJECTILE_SIM не осталось активных снарядов — завершаем атаку.
     if (this.turn.state === TURN_STATE.PROJECTILE_SIM && !this.hasActiveAttack()) {
-      this.tryFinishAttack('ГОТОВО!');
+      this.tryFinishAttack(() => tr('ГОТОВО!', 'DONE!'));
     }
     if (this.turn.state === TURN_STATE.BATTLE_END || this.battleEnded) return;
     this.checkMineTriggers(timeMs);
@@ -7691,7 +8270,7 @@ export class GameScene extends Phaser.Scene {
     this.vfx.pickupText(
       center.x,
       center.y - HAZARD_FX.freezeTextOffsetY,
-      HAZARD_FX.freezeText,
+      tr('ЗАМОРОЗКА!', 'FROZEN!'),
       HAZARD_FX.freezeTextColor,
     );
     analytics.track('freeze_applied', {
@@ -7933,7 +8512,7 @@ export class GameScene extends Phaser.Scene {
       triggerRadius,
     });
     this.updateHud();
-    this.tryFinishAttack('МИНА УСТАНОВЛЕНА!');
+    this.tryFinishAttack(() => tr('МИНА УСТАНОВЛЕНА!', 'MINE PLACED!'));
   }
 
   private updateMineVisuals(timeMs: number): void {
@@ -8113,10 +8692,11 @@ export class GameScene extends Phaser.Scene {
     this.setTankHp('player', result.hp);
     const center = this.getTankCenter('player');
     this.vfx.repairBurst(center.x, center.y);
+    const healedText = formatBattleNumber(result.healed);
     this.spawnPickupText(
       center.x,
       center.y - META_FX.repairOffsetY,
-      `+${formatBattleNumber(result.healed)} РЕМОНТ`,
+      tr(`+${healedText} РЕМОНТ`, `+${healedText} REPAIR`),
       META_FX.repairColor,
     );
     this.updateHud();
@@ -8171,10 +8751,11 @@ export class GameScene extends Phaser.Scene {
     if (shieldHp <= 0) return;
     this.metaPlayerShield = shieldHp;
     const center = this.getTankCenter('player');
+    const shieldText = formatBattleNumber(shieldHp);
     this.spawnPickupText(
       center.x,
       center.y - META_FX.shieldOffsetY,
-      `+${formatBattleNumber(shieldHp)} ЩИТ`,
+      tr(`+${shieldText} ЩИТ`, `+${shieldText} SHIELD`),
       META_FX.shieldColor,
     );
     this.updateUtilityHud();
@@ -8196,8 +8777,11 @@ export class GameScene extends Phaser.Scene {
       powerFrom: 0,
       powerTo: this.enemyPower,
     };
-    this.updateStatus(
-      this.frozenTurns.enemy > 0 ? HAZARD_FX.freezeStatusEnemy : 'ПРОТИВНИК ДУМАЕТ…',
+    const enemyFrozen = this.frozenTurns.enemy > 0;
+    this.setStatus(() =>
+      enemyFrozen
+        ? tr('ПРОТИВНИК ЗАМОРОЖЕН…', 'ENEMY FROZEN…')
+        : tr('ПРОТИВНИК ДУМАЕТ…', 'ENEMY IS THINKING…'),
     );
   }
 
@@ -8212,12 +8796,15 @@ export class GameScene extends Phaser.Scene {
       this.botBadge.destroy(true);
       this.botBadge = null;
     }
+    this.botBadgeLabel = null;
+    this.botBadgeWeapon = null;
     if (this.botPowerBar) {
       this.botPowerBar.destroy(true);
       this.botPowerBar = null;
     }
     this.botPowerFill = null;
     this.botPowerText = null;
+    this.botPowerValue = 0;
   }
 
   /** Один кадр цепочки ИИ; планирование выстрела выполняется один раз за ход. */
@@ -8254,7 +8841,7 @@ export class GameScene extends Phaser.Scene {
           if (bot.moveTargetX !== null) {
             bot.stage = 'move';
             bot.elapsedMs = 0;
-            this.updateStatus('ПРОТИВНИК ПЕРЕДВИГАЕТСЯ…');
+            this.setStatus(() => tr('ПРОТИВНИК ПЕРЕДВИГАЕТСЯ…', 'ENEMY IS MOVING…'));
           } else {
             this.beginBotAim(bot);
           }
@@ -8307,7 +8894,7 @@ export class GameScene extends Phaser.Scene {
     bot.elapsedMs = 0;
 
     this.showBotWeaponBadge(weapon);
-    this.updateStatus(`ПРОТИВНИК: ${weapon.name.toUpperCase()}`);
+    this.setStatus(() => `${tr('ПРОТИВНИК', 'ENEMY')}: ${weapon.name.toUpperCase()}`);
   }
 
   /** Плавное перемещение врага к огневой точке по рельефу (не дальше плана и топлива). */
@@ -8403,7 +8990,7 @@ export class GameScene extends Phaser.Scene {
     bot.powerTo = shot.power;
     bot.elapsedMs = 0;
     bot.stage = 'aim';
-    this.updateStatus('ПРОТИВНИК ЦЕЛИТСЯ…');
+    this.setStatus(() => tr('ПРОТИВНИК ЦЕЛИТСЯ…', 'ENEMY IS AIMING…'));
 
     if (missStreak > 0 && shot.errorScale < 1) {
       analytics.track('bot_aim_corrected', {
@@ -8437,7 +9024,7 @@ export class GameScene extends Phaser.Scene {
     this.createBotPowerBar();
     this.updateBotPowerBar(0);
     this.updateBotOverlayPosition();
-    this.updateStatus('ПРОТИВНИК НАБИРАЕТ СИЛУ…');
+    this.setStatus(() => tr('ПРОТИВНИК НАБИРАЕТ СИЛУ…', 'ENEMY IS CHARGING…'));
   }
 
   private updateBotPower(bot: BotTurnState): void {
@@ -8492,6 +9079,8 @@ export class GameScene extends Phaser.Scene {
       .setResolution(this.desiredWorldTextResolution());
     container.add([background, accent, label]);
     this.botBadge = container;
+    this.botBadgeLabel = label;
+    this.botBadgeWeapon = weapon;
   }
 
   /** Шкала силы над врагом: подпись «СИЛА N» и заполняющаяся полоса. */
@@ -8526,22 +9115,29 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0, 0.5);
     fill.scaleX = 0;
     const label = this.add
-      .text(0, BOT_FX.powerTextOffsetY, 'СИЛА 0', textStyle(BOT_FX.powerTextSize, UI.textLight))
+      .text(
+        0,
+        BOT_FX.powerTextOffsetY,
+        `${tr('СИЛА', 'POWER')} 0`,
+        textStyle(BOT_FX.powerTextSize, UI.textLight),
+      )
       .setOrigin(0.5)
       .setResolution(this.desiredWorldTextResolution());
     container.add([background, barBack, fill, label]);
     this.botPowerBar = container;
     this.botPowerFill = fill;
     this.botPowerText = label;
+    this.botPowerValue = 0;
   }
 
   private updateBotPowerBar(power: number): void {
+    this.botPowerValue = power;
     const ratio = AI.maxPower > 0 ? Phaser.Math.Clamp(power / AI.maxPower, 0, 1) : 0;
     if (this.botPowerFill) {
       this.botPowerFill.scaleX = ratio;
     }
     if (this.botPowerText) {
-      this.botPowerText.setText(`СИЛА ${Math.round(power)}`);
+      this.botPowerText.setText(`${tr('СИЛА', 'POWER')} ${Math.round(power)}`);
     }
   }
 
@@ -8613,7 +9209,11 @@ export class GameScene extends Phaser.Scene {
       this.updateFuelHud();
       this.ensurePlayerWeaponAvailable();
       this.updateWeaponHud();
-      this.updateStatus(playerFrozen ? HAZARD_FX.freezeStatusPlayer : 'ВАШ ХОД');
+      this.setStatus(() =>
+        playerFrozen
+          ? tr('ВАШ ХОД · ЗАМОРОЗКА (−50% ТОПЛИВА)', 'YOUR TURN · FROZEN (−50% FUEL)')
+          : tr('ВАШ ХОД', 'YOUR TURN'),
+      );
       this.setFireEnabled(true);
       this.updateAimText();
       // Таймер хода игрока: 30 с, тикает только в PLAYER_CONTROL и не во время паузы.
@@ -8709,7 +9309,7 @@ export class GameScene extends Phaser.Scene {
     this.updateTurnTimerHud();
     this.setFireEnabled(false);
     this.resetMoveHeld();
-    this.updateStatus('Бой окончен');
+    this.setStatus(() => tr('Бой окончен', 'Battle over'));
 
     const isLastLevel = this.campaign.levelIndex >= LEVELS.length - 1;
     if (playerWon) {
@@ -8731,43 +9331,73 @@ export class GameScene extends Phaser.Scene {
       tutorial,
     });
 
+    let metaPayload: BattleEndPayload | null = null;
     if (this.meta) {
-      // Мета-режим: старый Phaser-результат не показываем; HTML LootFlow открывает MetaApp.
+      // Мета-режим: старый Phaser-результат не показываем; HTML LootFlow открывает MetaApp
+      // после короткой задержки, чтобы игрок увидел мультяшный взрыв до перехода.
       const stats = this.buildMetaResultStats(playerWon);
-      getBattleRuntime()?.emitBattleEnd({ outcome: stats.outcome, stats });
+      metaPayload = { outcome: stats.outcome, stats };
+    } else {
+      if (playerWon && !isLastLevel) {
+        const nextLevel = LEVELS[this.campaign.levelIndex + 1] ?? this.level;
+        this.resultAction = 'next';
+        this.resultView = {
+          action: 'next',
+          nextLevel,
+          nextPhase: getAiPhase(this.campaign.wins),
+        };
+      } else if (playerWon) {
+        this.resultAction = 'reset';
+        this.resultView = { action: 'reset', nextLevel: null, nextPhase: 1 };
+      } else {
+        this.resultAction = 'retry';
+        this.resultView = { action: 'retry', nextLevel: null, nextPhase: 1 };
+      }
+      this.refreshResultTexts();
+
+      this.resultTitle.setColor(UI.textLight);
+      this.updateResultStats();
+      this.drawResultVisuals(playerWon);
+    }
+
+    // Даём мультяшной анимации гибели танка доиграть до экрана результата/LootFlow.
+    const revealDelayMs = this.getBattleEndRevealDelayMs();
+    if (revealDelayMs > 0) {
+      this.pendingBattleEnd = { metaPayload };
+      this.battleEndRevealRemainingMs = revealDelayMs;
       return;
     }
+    this.revealBattleResult(metaPayload);
+  }
 
-    if (playerWon && !isLastLevel) {
-      const nextLevel = LEVELS[this.campaign.levelIndex + 1] ?? this.level;
-      const nextPhase = getAiPhase(this.campaign.wins);
-      this.resultAction = 'next';
-      this.resultTitle.setText('УРОВЕНЬ ПРОЙДЕН!');
-      let subtitle = `Следующий уровень: «${nextLevel.name}»`;
-      if (nextPhase === 2) {
-        subtitle += ' · ФАЗА 2';
-      }
-      this.resultSubtitle.setText(subtitle);
-      this.resultButton.setLabel('ДАЛЬШЕ (R)');
-    } else if (playerWon) {
-      this.resultAction = 'reset';
-      this.resultTitle.setText('КАМПАНИЯ ПРОЙДЕНА!');
-      this.resultSubtitle.setText('Все 4 уровня пройдены! Фаза 2: враг точнее и больнее.');
-      this.resultButton.setLabel('ЗАНОВО (R)');
-    } else {
-      this.resultAction = 'retry';
-      this.resultTitle.setText('ПОРАЖЕНИЕ');
-      this.resultSubtitle.setText('Ваш танк уничтожен.');
-      this.resultButton.setLabel('ПОВТОРИТЬ (R)');
+  /** Сколько реального времени осталось до показа результата (0 — можно показывать сразу). */
+  private getBattleEndRevealDelayMs(): number {
+    let remainingMs = 0;
+    for (const side of ['player', 'enemy'] as const) {
+      const state = this.tankDestruction[side];
+      if (!state.started) continue;
+      remainingMs = Math.max(
+        remainingMs,
+        DESTRUCTION_FX.revealDelayMs - state.elapsedMs,
+      );
     }
+    return Math.max(0, remainingMs);
+  }
 
-    this.resultTitle.setColor(UI.textLight);
-    this.updateResultStats();
-    this.drawResultVisuals(playerWon);
-
+  /** Показывает результат/отправляет emitBattleEnd после завершения анимации гибели. */
+  private revealBattleResult(metaPayload: BattleEndPayload | null): void {
+    this.pendingBattleEnd = null;
+    this.battleEndRevealRemainingMs = 0;
+    this.clearTankFxForBattleEnd();
+    if (this.meta) {
+      if (metaPayload) {
+        getBattleRuntime()?.emitBattleEnd(metaPayload);
+      }
+      return;
+    }
+    if (!this.resultLayer || this.resultLayer.visible) return;
     this.resultLayer.setVisible(true);
     this.resultButton.setEnabled(true);
-
     // Pop-in карточки: 0.92 → 1 и alpha 0 → 1 с лёгким перелётом.
     this.tweens.killTweensOf(this.resultCard);
     this.resultCard.setScale(RESULT_UI.popInScale).setAlpha(0);
@@ -8778,6 +9408,17 @@ export class GameScene extends Phaser.Scene {
       duration: RESULT_UI.popInMs,
       ease: 'Back.easeOut',
     });
+  }
+
+  /** Реальный таймер отложенного показа результата (переживает hitstop/slow-mo). */
+  private updatePendingBattleEndReveal(deltaMs: number): void {
+    if (!this.pendingBattleEnd || !Number.isFinite(deltaMs) || deltaMs <= 0) return;
+    this.battleEndRevealRemainingMs -= deltaMs;
+    if (this.battleEndRevealRemainingMs > 0) return;
+    const pending = this.pendingBattleEnd;
+    this.battleEndRevealRemainingMs = 0;
+    this.pendingBattleEnd = null;
+    this.revealBattleResult(pending.metaPayload);
   }
 
   /** Собирает BattleResultStats мета-боя из накопленной статистики сцены. */
@@ -8811,7 +9452,14 @@ export class GameScene extends Phaser.Scene {
 
   /** R или кнопка на экране результата: дальше / повторить / заново (сброс кампании). */
   private continueFromResult(): void {
-    if (this.meta || this.turn.state !== TURN_STATE.BATTLE_END) return;
+    if (
+      this.meta ||
+      this.turn.state !== TURN_STATE.BATTLE_END ||
+      !this.resultLayer.visible ||
+      this.pendingBattleEnd !== null
+    ) {
+      return;
+    }
     this.resultButton.setEnabled(false);
     analytics.track('battle_restart');
     this.campaign.showMenu = false;
@@ -8862,7 +9510,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateTankVisual(side: TurnSide, tank: TankView, dt: number): void {
-    // Уничтоженный ring-out танк скрыт вместе с тенью — визуал не трогаем.
+    // Гибель танка анимируется отдельным слоем; уничтоженный/скрытый танк не трогаем.
+    if (this.tankDestruction[side].started) return;
     if (!tank.root.visible) return;
 
     const surfaceY = this.terrain.surfaceYAt(tank.x);
@@ -8930,6 +9579,701 @@ export class GameScene extends Phaser.Scene {
       recoilDir * Phaser.Math.DegToRad(TANK_FX.recoilBodyTiltDeg) * kick;
     tank.turret.x = recoilDir * TANK_FX.recoilBodyOffsetPx * kick;
     tank.turret.y = -TANK.turretPivotY + bob;
+
+    // Критическое повреждение: лёгкая дрожь корпуса (по реальному времени эффектов).
+    if (!tank.airborne && !this.battleEnded) {
+      const damage = resolveTankDamageVisual(this.getTankHp(side), this.getTankMaxHp(side));
+      if (damage.shakePx > 0) {
+        const tSec = this.tankFxTimeMs / 1000;
+        const phase = tSec * TANK_DAMAGE_FX.criticalShakeSpeedRadPerSec;
+        tank.root.x += Math.sin(phase) * damage.shakePx;
+        tank.root.y +=
+          Math.cos(phase * TANK_DAMAGE_FX.criticalShakeVerticalFrequency) *
+          damage.shakePx *
+          TANK_DAMAGE_FX.criticalShakeVerticalFactor;
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // S8: визуальные повреждения и мультяшная гибель танков (реальное время)
+  // --------------------------------------------------------------------------
+
+  /** Продвигает и перерисовывает повреждения/гибель танков по реальному delta кадра. */
+  private updateTankFx(deltaMs: number): void {
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) return;
+    this.tankFxTimeMs += deltaMs;
+    const g = this.tankDamageGraphics;
+    const glow = this.tankGlowGraphics;
+    if (g) g.clear();
+    if (glow) glow.clear();
+    if (!g || !glow) return;
+    this.drawTankDamageStates(g, glow);
+    this.updateTankDestructions(deltaMs, g, glow);
+  }
+
+  /** Постоянные эффекты повреждений на живых танках по доле HP (без огня на уничтоженных). */
+  private drawTankDamageStates(
+    g: Phaser.GameObjects.Graphics,
+    glow: Phaser.GameObjects.Graphics,
+  ): void {
+    if (this.battleEnded && this.pendingBattleEnd === null) return;
+    for (const side of ['player', 'enemy'] as const) {
+      if (this.tankDestruction[side].started) continue;
+      const tank = side === 'player' ? this.playerTank : this.enemyTank;
+      if (!tank || !tank.root.visible) continue;
+      const hp = this.getTankHp(side);
+      if (!(hp > 0)) continue;
+      const visual = resolveTankDamageVisual(hp, this.getTankMaxHp(side));
+      if (visual.destroyed || visual.tier === 'clean') continue;
+      const timeMs =
+        this.tankFxTimeMs + (side === 'player' ? 0 : TANK_DAMAGE_FX.enemyTimeOffsetMs);
+      this.drawTankSoot(g, tank, visual);
+      this.drawTankSmoke(g, tank, visual, timeMs);
+      this.drawTankFlames(g, glow, tank, visual, timeMs);
+      this.drawTankSparks(glow, tank, visual, timeMs);
+    }
+  }
+
+  /** Копоть и подпалины поверх корпуса/башни (растут с повреждением). */
+  private drawTankSoot(
+    g: Phaser.GameObjects.Graphics,
+    tank: TankView,
+    visual: TankDamageVisual,
+  ): void {
+    const alpha = TANK_DAMAGE_FX.sootAlpha * visual.scorch;
+    if (alpha <= 0) return;
+    const x = tank.root.x;
+    const y = tank.root.y;
+    g.fillStyle(TANK_DAMAGE_FX.sootColor, alpha);
+    g.fillEllipse(
+      x,
+      y - TANK_DAMAGE_FX.sootBodyOffsetY,
+      TANK_DAMAGE_FX.sootBodyWidth,
+      TANK_DAMAGE_FX.sootBodyHeight,
+    );
+    g.fillEllipse(
+      x - TANK_DAMAGE_FX.sootSideOffsetX,
+      y - TANK_DAMAGE_FX.sootSideOffsetY,
+      TANK_DAMAGE_FX.sootSideWidth,
+      TANK_DAMAGE_FX.sootSideHeight,
+    );
+    g.fillEllipse(
+      x + TANK_DAMAGE_FX.sootSideOffsetX,
+      y - TANK_DAMAGE_FX.sootSideOffsetY,
+      TANK_DAMAGE_FX.sootSideWidth,
+      TANK_DAMAGE_FX.sootSideHeight,
+    );
+    g.fillEllipse(
+      x,
+      y - TANK_DAMAGE_FX.sootTopOffsetY,
+      TANK_DAMAGE_FX.sootTopWidth,
+      TANK_DAMAGE_FX.sootTopHeight,
+    );
+  }
+
+  /** Клубы дыма, поднимающиеся от повреждённого танка (циклы по реальному времени). */
+  private drawTankSmoke(
+    g: Phaser.GameObjects.Graphics,
+    tank: TankView,
+    visual: TankDamageVisual,
+    timeMs: number,
+  ): void {
+    const count = visual.smokeCount;
+    if (count <= 0 || visual.smoke <= 0) return;
+    const baseX = tank.root.x;
+    const baseY = tank.root.y - TANK_DAMAGE_FX.smokeStartOffsetY;
+    for (let i = 0; i < count; i += 1) {
+      const phase = ((timeMs / TANK_DAMAGE_FX.smokeCycleMs + i / count) % 1 + 1) % 1;
+      const drift = Math.sin(phase * Math.PI * 2 + i * 2.37) * TANK_DAMAGE_FX.smokeSpreadX;
+      const x =
+        baseX +
+        drift *
+          (TANK_DAMAGE_FX.smokeDriftBaseScale +
+            visual.smoke * TANK_DAMAGE_FX.smokeDriftIntensityScale);
+      const y =
+        baseY -
+        phase *
+          TANK_DAMAGE_FX.smokeRisePx *
+          (TANK_DAMAGE_FX.smokeRiseBaseScale +
+            visual.smoke * TANK_DAMAGE_FX.smokeRiseIntensityScale);
+      const radius =
+        (TANK_DAMAGE_FX.smokeRadiusBase + phase * TANK_DAMAGE_FX.smokeRadiusGrow) *
+        (TANK_DAMAGE_FX.smokeRadiusBaseScale +
+          visual.smoke * TANK_DAMAGE_FX.smokeRadiusIntensityScale);
+      const alpha =
+        (1 - phase) *
+        TANK_DAMAGE_FX.smokeBaseAlpha *
+        (TANK_DAMAGE_FX.smokeIntensityMinScale +
+          visual.smoke * TANK_DAMAGE_FX.smokeIntensityScale);
+      const color =
+        TANK_DAMAGE_FX.smokeColors[i % TANK_DAMAGE_FX.smokeColors.length] ??
+        TANK_DAMAGE_FX.smokeColors[0];
+      g.fillStyle(color, alpha);
+      g.fillCircle(x, y, radius);
+    }
+  }
+
+  /** Языки пламени: внешний красно-оранжевый, средний оранжевый, ядро жёлтое + свечение. */
+  private drawTankFlames(
+    g: Phaser.GameObjects.Graphics,
+    glow: Phaser.GameObjects.Graphics,
+    tank: TankView,
+    visual: TankDamageVisual,
+    timeMs: number,
+  ): void {
+    const count = visual.flameCount;
+    if (count <= 0 || visual.fire <= 0) return;
+    const baseY = tank.root.y - TANK_DAMAGE_FX.flameBaseOffsetY;
+    for (let i = 0; i < count; i += 1) {
+      const phase = (timeMs / TANK_DAMAGE_FX.flameCycleMs) * Math.PI * 2 + i * 2.17;
+      const offsetX =
+        count > 1 ? (i / (count - 1) - 0.5) * 2 * TANK_DAMAGE_FX.flameSpreadX : 0;
+      const x = tank.root.x + offsetX;
+      const flicker = 1 + Math.sin(phase) * TANK_DAMAGE_FX.flameFlickerAmp;
+      const width = TANK_DAMAGE_FX.flameBaseWidth * (0.62 + visual.fire * 0.6);
+      const height =
+        (TANK_DAMAGE_FX.flameBaseHeight + visual.fire * TANK_DAMAGE_FX.flameExtraHeight) *
+        flicker;
+      const sway = Math.sin(phase * 0.7 + i) * width * TANK_DAMAGE_FX.flameSwayFactor;
+
+      g.fillStyle(TANK_DAMAGE_FX.flameOuterColor, TANK_DAMAGE_FX.flameOuterAlpha);
+      this.fillFlameShape(g, x, baseY, width, height, sway);
+      g.fillStyle(TANK_DAMAGE_FX.flameMidColor, TANK_DAMAGE_FX.flameInnerAlpha);
+      this.fillFlameShape(
+        g,
+        x,
+        baseY,
+        width * TANK_DAMAGE_FX.flameMidWidthScale,
+        height * TANK_DAMAGE_FX.flameMidHeightScale,
+        sway * TANK_DAMAGE_FX.flameMidWidthScale,
+      );
+      g.fillStyle(TANK_DAMAGE_FX.flameCoreColor, TANK_DAMAGE_FX.flameInnerAlpha);
+      this.fillFlameShape(
+        g,
+        x,
+        baseY,
+        width * TANK_DAMAGE_FX.flameCoreWidthScale,
+        height * TANK_DAMAGE_FX.flameCoreHeightScale,
+        sway * TANK_DAMAGE_FX.flameCoreWidthScale,
+      );
+
+      const glowScale =
+        TANK_DAMAGE_FX.flameGlowBaseScale + visual.fire * TANK_DAMAGE_FX.flameGlowFireScale;
+      glow.fillStyle(
+        TANK_DAMAGE_FX.flameGlowColor,
+        TANK_DAMAGE_FX.flameGlowAlpha * visual.fire,
+      );
+      glow.fillEllipse(
+        x,
+        baseY - height * 0.35,
+        TANK_DAMAGE_FX.flameGlowWidth * glowScale,
+        TANK_DAMAGE_FX.flameGlowHeight * glowScale,
+      );
+    }
+  }
+
+  /** Простая каплевидная форма языка пламени: треугольник + скруглённое основание. */
+  private fillFlameShape(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    baseY: number,
+    width: number,
+    height: number,
+    sway: number,
+  ): void {
+    g.fillTriangle(
+      x - width / 2,
+      baseY,
+      x + width / 2,
+      baseY,
+      x + sway,
+      baseY - height,
+    );
+    g.fillEllipse(x, baseY, width, width * TANK_DAMAGE_FX.flameBaseEllipseRatio);
+  }
+
+  /** Летящие вверх искры от повреждённого танка (аддитивный слой). */
+  private drawTankSparks(
+    glow: Phaser.GameObjects.Graphics,
+    tank: TankView,
+    visual: TankDamageVisual,
+    timeMs: number,
+  ): void {
+    const count = visual.sparkCount;
+    if (count <= 0 || visual.sparks <= 0) return;
+    const baseX = tank.root.x;
+    const baseY = tank.root.y - TANK_DAMAGE_FX.sparkStartOffsetY;
+    for (let i = 0; i < count; i += 1) {
+      const phase = ((timeMs / TANK_DAMAGE_FX.sparkCycleMs + i / count) % 1 + 1) % 1;
+      const indexPhase = i * TANK_DAMAGE_FX.sparkIndexPhaseStep;
+      const driftPhase = i * TANK_DAMAGE_FX.sparkIndexDriftStep;
+      const x =
+        baseX +
+        Math.sin(indexPhase) * TANK_DAMAGE_FX.sparkSpreadX +
+        Math.sin(driftPhase) * TANK_DAMAGE_FX.sparkSpreadX * phase;
+      const y =
+        baseY -
+        phase * TANK_DAMAGE_FX.sparkRisePx +
+        phase * phase * TANK_DAMAGE_FX.sparkDropPx;
+      const alpha = (1 - phase) * visual.sparks;
+      if (alpha <= 0.01) continue;
+      const length =
+        TANK_DAMAGE_FX.sparkLength *
+        (TANK_DAMAGE_FX.sparkLengthMinScale +
+          visual.sparks * TANK_DAMAGE_FX.sparkLengthIntensityScale);
+      const tailX = Math.sin(driftPhase) * TANK_DAMAGE_FX.sparkTailSlant * length;
+      glow.lineStyle(
+        TANK_DAMAGE_FX.sparkWidth,
+        i % 2 === 0 ? TANK_DAMAGE_FX.sparkColor : TANK_DAMAGE_FX.sparkHotColor,
+        alpha,
+      );
+      glow.lineBetween(x, y, x + tailX, y - length);
+    }
+  }
+
+  /** Запускает мультяшную анимацию гибели танка при переходе HP с >0 к <=0. */
+  private startTankDestruction(side: TurnSide): void {
+    const state = this.tankDestruction[side];
+    if (state.started) return;
+    if (!this.playerTank || !this.enemyTank) return;
+    const tank = this.getTank(side);
+    // Снимаем возможный squash-твин приземления, чтобы он не спорил с анимацией гибели.
+    this.cancelTankLandingSquash(tank);
+    this.tweens.killTweensOf(tank.root);
+
+    state.started = true;
+    state.active = true;
+    state.elapsedMs = 0;
+    state.durationMs = DESTRUCTION_FX.durationMs;
+    state.seed =
+      Math.random() * DESTRUCTION_FX.seedRange +
+      (side === 'player'
+        ? DESTRUCTION_FX.seedOffsetPlayer
+        : DESTRUCTION_FX.seedOffsetEnemy);
+    state.centerX = Phaser.Math.Clamp(tank.root.x, 0, WORLD_WIDTH);
+    const rawCenterY = tank.root.y - TANK.hitOffsetY;
+    state.centerY = Math.min(
+      rawCenterY,
+      this.terrain.acidTopY - DESTRUCTION_FX.centerAboveAcidPx,
+    );
+    state.startRootX = tank.root.x;
+    state.startRootY = tank.root.y;
+    state.startScaleX = tank.root.scaleX;
+    state.startScaleY = tank.root.scaleY;
+    state.baseRotation = tank.root.rotation;
+    const spinSign = side === 'player' ? 1 : -1;
+    state.spinRad =
+      spinSign *
+      rangeFromHash(
+        state.seed,
+        1,
+        DESTRUCTION_FX.tank.spinMinRad,
+        DESTRUCTION_FX.tank.spinMaxRad,
+      );
+    state.driftX = rangeFromHash(
+      state.seed,
+      2,
+      -DESTRUCTION_FX.tank.driftPx,
+      DESTRUCTION_FX.tank.driftPx,
+    );
+    state.shadowStartAlpha = tank.shadow.alpha;
+    state.shadowStartScaleX = tank.shadow.scaleX;
+    state.shadowStartScaleY = tank.shadow.scaleY;
+
+    tank.root.setAlpha(1);
+    tank.root.setVisible(true);
+    tank.shadow.setVisible(true);
+  }
+
+  /** Страховка: если танк снова получил HP > 0, возвращаем его к обычному визуалу. */
+  private cancelTankDestruction(side: TurnSide): void {
+    const state = this.tankDestruction[side];
+    if (!state.started) return;
+    const tank = this.playerTank && this.enemyTank ? this.getTank(side) : null;
+    if (tank) {
+      tank.root.setVisible(true);
+      tank.root.setAlpha(1);
+      tank.root.setScale(1, 1);
+      tank.shadow.setVisible(true);
+      tank.shadow.setAlpha(state.shadowStartAlpha);
+      tank.shadow.setScale(state.shadowStartScaleX, state.shadowStartScaleY);
+    }
+    this.tankDestruction[side] = createTankDestructionState();
+  }
+
+  /** Продвигает активные анимации гибели, рисует частицы и скрывает танк в конце. */
+  private updateTankDestructions(
+    deltaMs: number,
+    g: Phaser.GameObjects.Graphics,
+    glow: Phaser.GameObjects.Graphics,
+  ): void {
+    for (const side of ['player', 'enemy'] as const) {
+      const state = this.tankDestruction[side];
+      if (!state.active) continue;
+      state.elapsedMs += deltaMs;
+      if (state.elapsedMs >= state.durationMs) {
+        state.elapsedMs = state.durationMs;
+        state.active = false;
+        this.finishTankDestruction(side);
+        continue;
+      }
+      const tank = this.getTank(side);
+      if (tank) this.animateDestroyedTank(tank, state);
+      this.drawTankDestruction(state, g, glow);
+    }
+  }
+
+  /** Подброс, закрутка, сжатие/растворение танка и плавное исчезновение тени. */
+  private animateDestroyedTank(tank: TankView, state: TankDestructionState): void {
+    const t = clamp01(state.elapsedMs / state.durationMs);
+    const cfg = DESTRUCTION_FX.tank;
+    const arcT = Math.min(1, t / cfg.jumpArcFraction);
+    const jump = Math.sin(arcT * Math.PI) * cfg.jumpPx;
+    const ease = easeOutCubic(t);
+
+    tank.root.x = state.startRootX + state.driftX * ease;
+    tank.root.y = state.startRootY - jump;
+    tank.root.rotation = state.baseRotation + state.spinRad * ease;
+
+    const pop = t < cfg.popFraction ? easeOutCubic(t / cfg.popFraction) : 1;
+    const shrink = 1 - cfg.lateShrink * ease;
+    const scaleX = state.startScaleX * (1 + (cfg.popScaleX - 1) * pop) * shrink;
+    const scaleY = state.startScaleY * (1 + (cfg.popScaleY - 1) * pop) * shrink;
+    tank.root.setScale(scaleX, scaleY);
+    tank.root.setAlpha(particleFade(1, cfg.fadeStart, t));
+
+    const shadowT = clamp01(t / cfg.shadowFadeFraction);
+    const shadowShrink = 1 - cfg.shadowShrink * shadowT;
+    tank.shadow.x = state.startRootX + state.driftX * easeOutCubic(shadowT);
+    tank.shadow.setScale(
+      state.shadowStartScaleX * shadowShrink,
+      state.shadowStartScaleY * shadowShrink,
+    );
+    tank.shadow.setAlpha(state.shadowStartAlpha * (1 - shadowT));
+  }
+
+  /** Прячет танк и тень после завершения анимации гибели. */
+  private finishTankDestruction(side: TurnSide): void {
+    const tank = this.getTank(side);
+    tank.root.setVisible(false);
+    tank.root.setAlpha(0);
+    tank.shadow.setVisible(false);
+  }
+
+  /** Рисует все слои мультяшного взрыва гибели танка (частицы — аналитически, без аллокаций). */
+  private drawTankDestruction(
+    state: TankDestructionState,
+    g: Phaser.GameObjects.Graphics,
+    glow: Phaser.GameObjects.Graphics,
+  ): void {
+    this.drawDestructionSmoke(g, state);
+    this.drawDestructionDebris(g, state);
+    this.drawDestructionConfetti(g, state);
+    this.drawDestructionFireballs(g, glow, state);
+    this.drawDestructionStars(g, state);
+    this.drawDestructionFlashAndRings(glow, state);
+    this.drawDestructionSparks(glow, state);
+  }
+
+  /** Дым взрыва: клубы расходятся, растут и всплывают вверх. */
+  private drawDestructionSmoke(
+    g: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const cfg = DESTRUCTION_FX.smoke;
+    const elapsedMs = state.elapsedMs;
+    for (let i = 0; i < cfg.count; i += 1) {
+      const base = i * 9;
+      const delayMs = rangeFromHash(state.seed, base + 1, 0, cfg.delayMaxMs);
+      const ageMs = elapsedMs - delayMs;
+      if (ageMs <= 0) continue;
+      const lifeMs = rangeFromHash(state.seed, base + 2, cfg.lifeMinMs, cfg.lifeMaxMs);
+      if (ageMs >= lifeMs) continue;
+      const lifeT = ageMs / lifeMs;
+      const ageSec = ageMs / 1000;
+      const angle =
+        (Math.PI * 2 * i) / cfg.count + rangeFromHash(state.seed, base + 3, 0, 0.7);
+      const speed = rangeFromHash(state.seed, base + 4, cfg.speedMin, cfg.speedMax);
+      const travel = dragTravel(speed, cfg.drag, ageSec);
+      const rise = rangeFromHash(state.seed, base + 5, cfg.riseMin, cfg.riseMax) * lifeT;
+      const x = state.centerX + Math.cos(angle) * travel;
+      const y = state.centerY + Math.sin(angle) * travel * 0.5 - rise;
+      const baseRadius = rangeFromHash(state.seed, base + 6, cfg.radiusMin, cfg.radiusMax);
+      const radius = baseRadius * (1 + cfg.grow * easeOutQuadT(lifeT));
+      const fadeIn = Math.min(1, lifeT * cfg.fadeInRate);
+      const alpha =
+        fadeIn *
+        (1 - lifeT) *
+        rangeFromHash(state.seed, base + 7, cfg.alphaMin, cfg.alphaMax);
+      const color = cfg.colors[i % cfg.colors.length] ?? cfg.colors[0];
+      g.fillStyle(color, alpha);
+      g.fillCircle(x, y, radius);
+    }
+  }
+
+  /** Разлетающиеся обломки/детали танка: летят по баллистике, крутятся, гаснут. */
+  private drawDestructionDebris(
+    g: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const cfg = DESTRUCTION_FX.debris;
+    const elapsedMs = state.elapsedMs;
+    const elapsedSec = elapsedMs / 1000;
+    for (let i = 0; i < cfg.count; i += 1) {
+      const base = i * 8;
+      const lifeMs = rangeFromHash(state.seed, base + 1, cfg.lifeMinMs, cfg.lifeMaxMs);
+      if (elapsedMs >= lifeMs) continue;
+      const lifeT = elapsedMs / lifeMs;
+      const angle =
+        (Math.PI * 2 * i) / cfg.count +
+        rangeFromHash(state.seed, base + 2, -cfg.angleJitterRad, cfg.angleJitterRad);
+      const speed = rangeFromHash(state.seed, base + 3, cfg.speedMin, cfg.speedMax);
+      const travel = dragTravel(speed, cfg.drag, elapsedSec);
+      const x = state.centerX + Math.cos(angle) * travel;
+      const y =
+        state.centerY +
+        Math.sin(angle) * travel -
+        cfg.upBias * elapsedSec +
+        0.5 * cfg.gravity * elapsedSec * elapsedSec;
+      const width = rangeFromHash(state.seed, base + 4, cfg.widthMin, cfg.widthMax);
+      const height = rangeFromHash(state.seed, base + 5, cfg.heightMin, cfg.heightMax);
+      const rotation =
+        rangeFromHash(state.seed, base + 6, 0, Math.PI * 2) +
+        rangeFromHash(state.seed, base + 7, cfg.spinMinRadPerSec, cfg.spinMaxRadPerSec) *
+          elapsedSec;
+      const alpha = particleFade(1, cfg.fadeStart, lifeT);
+      const color = cfg.colors[i % cfg.colors.length] ?? cfg.colors[0];
+      g.fillStyle(color, alpha);
+      if (i % cfg.boltEvery === 0) {
+        g.fillCircle(x, y, Math.max(width, height) * cfg.boltRadiusScale);
+      } else {
+        fillRotatedRect(g, x, y, width, height, rotation);
+      }
+    }
+  }
+
+  /** Разноцветное конфетти: фонтанчиком разлетается и опадает с вращением. */
+  private drawDestructionConfetti(
+    g: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const cfg = DESTRUCTION_FX.confetti;
+    const elapsedMs = state.elapsedMs;
+    const elapsedSec = elapsedMs / 1000;
+    for (let i = 0; i < cfg.count; i += 1) {
+      const base = i * 9;
+      const lifeMs = rangeFromHash(state.seed, base + 1, cfg.lifeMinMs, cfg.lifeMaxMs);
+      if (elapsedMs >= lifeMs) continue;
+      const lifeT = elapsedMs / lifeMs;
+      const angle =
+        (Math.PI * 2 * i) / cfg.count +
+        rangeFromHash(state.seed, base + 2, -cfg.angleJitterRad, cfg.angleJitterRad);
+      const speed = rangeFromHash(state.seed, base + 3, cfg.speedMin, cfg.speedMax);
+      const travel = dragTravel(speed, cfg.drag, elapsedSec);
+      const x = state.centerX + Math.cos(angle) * travel;
+      const y =
+        state.centerY +
+        Math.sin(angle) * travel -
+        cfg.upBias * elapsedSec +
+        0.5 * cfg.gravity * elapsedSec * elapsedSec;
+      const width = rangeFromHash(state.seed, base + 4, cfg.widthMin, cfg.widthMax);
+      const height = rangeFromHash(state.seed, base + 5, cfg.heightMin, cfg.heightMax);
+      const rotation =
+        rangeFromHash(state.seed, base + 6, 0, Math.PI * 2) +
+        rangeFromHash(state.seed, base + 7, cfg.spinMinRadPerSec, cfg.spinMaxRadPerSec) *
+          elapsedSec;
+      const alpha = particleFade(1, cfg.fadeStart, lifeT);
+      const color = cfg.colors[i % cfg.colors.length] ?? cfg.colors[0];
+      g.fillStyle(color, alpha);
+      fillRotatedRect(g, x, y, width, height, rotation);
+    }
+  }
+
+  /** Разноцветные огненные шары с ярким ядром и аддитивным ореолом. */
+  private drawDestructionFireballs(
+    g: Phaser.GameObjects.Graphics,
+    glow: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const cfg = DESTRUCTION_FX.fireballs;
+    const elapsedMs = state.elapsedMs;
+    const elapsedSec = elapsedMs / 1000;
+    for (let i = 0; i < cfg.count; i += 1) {
+      const base = i * 7;
+      const lifeMs = rangeFromHash(state.seed, base + 1, cfg.lifeMinMs, cfg.lifeMaxMs);
+      if (elapsedMs >= lifeMs) continue;
+      const lifeT = elapsedMs / lifeMs;
+      const angle =
+        (Math.PI * 2 * i) / cfg.count +
+        rangeFromHash(state.seed, base + 2, -cfg.angleJitterRad, cfg.angleJitterRad);
+      const speed = rangeFromHash(state.seed, base + 3, cfg.speedMin, cfg.speedMax);
+      const travel = dragTravel(speed, cfg.drag, elapsedSec);
+      const x = state.centerX + Math.cos(angle) * travel;
+      const y =
+        state.centerY +
+        Math.sin(angle) * travel +
+        0.5 * cfg.gravity * elapsedSec * elapsedSec;
+      const baseRadius = rangeFromHash(state.seed, base + 4, cfg.radiusMin, cfg.radiusMax);
+      const radiusT =
+        lifeT < cfg.growEnd
+          ? easeOutQuadT(lifeT / cfg.growEnd)
+          : 1 - easeOutQuadT((lifeT - cfg.growEnd) / (1 - cfg.growEnd));
+      const radius = baseRadius * radiusT;
+      if (radius <= 0.2) continue;
+      const alpha = particleFade(1, cfg.fadeStart, lifeT);
+      const color = cfg.colors[i % cfg.colors.length] ?? cfg.colors[0];
+      g.fillStyle(color, alpha);
+      g.fillCircle(x, y, radius);
+      g.fillStyle(cfg.coreColor, alpha * cfg.coreAlpha);
+      g.fillCircle(x, y, radius * cfg.coreRatio);
+      glow.fillStyle(color, alpha * cfg.glowAlpha);
+      glow.fillCircle(x, y, radius * cfg.glowRadiusScale);
+    }
+  }
+
+  /** Яркие разноцветные звёзды, вылетающие из взрыва с вращением. */
+  private drawDestructionStars(
+    g: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const cfg = DESTRUCTION_FX.stars;
+    const elapsedMs = state.elapsedMs;
+    const elapsedSec = elapsedMs / 1000;
+    for (let i = 0; i < cfg.count; i += 1) {
+      const base = i * 7;
+      const lifeMs = rangeFromHash(state.seed, base + 1, cfg.lifeMinMs, cfg.lifeMaxMs);
+      if (elapsedMs >= lifeMs) continue;
+      const lifeT = elapsedMs / lifeMs;
+      const angle =
+        (Math.PI * 2 * i) / cfg.count +
+        rangeFromHash(state.seed, base + 2, -cfg.angleJitterRad, cfg.angleJitterRad);
+      const speed = rangeFromHash(state.seed, base + 3, cfg.speedMin, cfg.speedMax);
+      const travel = dragTravel(speed, cfg.drag, elapsedSec);
+      const x = state.centerX + Math.cos(angle) * travel;
+      const y =
+        state.centerY +
+        Math.sin(angle) * travel +
+        0.5 * cfg.gravity * elapsedSec * elapsedSec;
+      const radius =
+        rangeFromHash(state.seed, base + 4, cfg.radiusMin, cfg.radiusMax) *
+        (0.45 + 0.55 * Math.sin(Math.PI * lifeT));
+      const rotation =
+        rangeFromHash(state.seed, base + 5, 0, Math.PI * 2) +
+        rangeFromHash(state.seed, base + 6, cfg.spinMinRadPerSec, cfg.spinMaxRadPerSec) *
+          elapsedSec;
+      const alpha = particleFade(1, cfg.fadeStart, lifeT);
+      const color = cfg.colors[i % cfg.colors.length] ?? cfg.colors[0];
+      g.fillStyle(color, alpha);
+      g.fillPoints(
+        buildStarPoints(x, y, radius, radius * cfg.innerRatio, cfg.points, rotation),
+        true,
+      );
+    }
+  }
+
+  /** Вспышка в центре и два расходящихся ударных кольца (аддитивный слой). */
+  private drawDestructionFlashAndRings(
+    glow: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const elapsedMs = state.elapsedMs;
+    const cx = state.centerX;
+    const cy = state.centerY;
+    const flash = DESTRUCTION_FX.flash;
+    if (elapsedMs < flash.durationMs) {
+      const p = elapsedMs / flash.durationMs;
+      const radius = lerpValue(flash.startRadius, flash.endRadius, easeOutCubic(p));
+      glow.fillStyle(flash.haloColor, flash.haloAlpha * (1 - p));
+      glow.fillCircle(cx, cy, radius * flash.haloScale);
+      glow.fillStyle(flash.color, flash.alpha * (1 - p));
+      glow.fillCircle(cx, cy, radius);
+    }
+    for (const ring of [DESTRUCTION_FX.ring1, DESTRUCTION_FX.ring2]) {
+      const localMs = elapsedMs - ring.delayMs;
+      if (localMs <= 0 || localMs >= ring.durationMs) continue;
+      const p = localMs / ring.durationMs;
+      const radius = lerpValue(ring.startRadius, ring.endRadius, easeOutCubic(p));
+      const width = lerpValue(ring.startWidth, ring.endWidth, p);
+      glow.lineStyle(width, ring.color, ring.alpha * (1 - p));
+      glow.strokeCircle(cx, cy, radius);
+    }
+  }
+
+  /** Вытянутые яркие искры, разлетающиеся во все стороны (аддитивный слой). */
+  private drawDestructionSparks(
+    glow: Phaser.GameObjects.Graphics,
+    state: TankDestructionState,
+  ): void {
+    const cfg = DESTRUCTION_FX.sparks;
+    const elapsedMs = state.elapsedMs;
+    const elapsedSec = elapsedMs / 1000;
+    for (let i = 0; i < cfg.count; i += 1) {
+      const base = i * 6;
+      const lifeMs = rangeFromHash(state.seed, base + 1, cfg.lifeMinMs, cfg.lifeMaxMs);
+      if (elapsedMs >= lifeMs) continue;
+      const lifeT = elapsedMs / lifeMs;
+      const angle =
+        (Math.PI * 2 * i) / cfg.count +
+        rangeFromHash(state.seed, base + 2, -cfg.angleJitterRad, cfg.angleJitterRad);
+      const speed = rangeFromHash(state.seed, base + 3, cfg.speedMin, cfg.speedMax);
+      const travel = dragTravel(speed, cfg.drag, elapsedSec);
+      const x = state.centerX + Math.cos(angle) * travel;
+      const y =
+        state.centerY +
+        Math.sin(angle) * travel +
+        0.5 * cfg.gravity * elapsedSec * elapsedSec;
+      const tail =
+        rangeFromHash(state.seed, base + 4, cfg.lengthMin, cfg.lengthMax) * (1 - lifeT * 0.6);
+      const alpha = particleFade(cfg.alpha, cfg.fadeStart, lifeT);
+      const color = cfg.colors[i % cfg.colors.length] ?? cfg.colors[0];
+      glow.lineStyle(cfg.width, color, alpha);
+      glow.lineBetween(
+        x,
+        y,
+        x - Math.cos(angle) * tail,
+        y - Math.sin(angle) * tail,
+      );
+    }
+  }
+
+  private clearTankFxGraphics(): void {
+    this.tankDamageGraphics?.clear();
+    this.tankGlowGraphics?.clear();
+  }
+
+  /** После конца боя убираем всю графику эффектов и прячем погибшие танки. */
+  private clearTankFxForBattleEnd(): void {
+    this.clearTankFxGraphics();
+    for (const side of ['player', 'enemy'] as const) {
+      const state = this.tankDestruction[side];
+      if (!state.started) continue;
+      state.active = false;
+      state.elapsedMs = state.durationMs;
+      const tank = this.getTank(side);
+      tank.root.setVisible(false);
+      tank.root.setAlpha(0);
+      tank.shadow.setVisible(false);
+    }
+  }
+
+  /** Полный сброс эффектов танков (resetState / shutdown / restart). */
+  private resetTankFxState(): void {
+    this.tankFxTimeMs = 0;
+    this.tankDestruction.player = createTankDestructionState();
+    this.tankDestruction.enemy = createTankDestructionState();
+    this.pendingBattleEnd = null;
+    this.battleEndRevealRemainingMs = 0;
+    this.clearTankFxGraphics();
+  }
+
+  /** Уничтожает Graphics-слои эффектов танков при shutdown сцены. */
+  private destroyTankFx(): void {
+    this.resetTankFxState();
+    this.tankDamageGraphics?.destroy();
+    this.tankDamageGraphics = null;
+    this.tankGlowGraphics?.destroy();
+    this.tankGlowGraphics = null;
   }
 
   /** Целевой угол наклона корпуса по двум точкам поверхности под гусеницами. */
@@ -9082,6 +10426,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateAirborneTank(side: TurnSide, tank: TankView, dt: number): void {
+    if (this.tankDestruction[side].started) return;
     if (!tank.airborne) return;
 
     tank.vy += KNOCKBACK.gravity * dt;
@@ -9114,7 +10459,9 @@ export class GameScene extends Phaser.Scene {
     const fallDistance = surfaceY - tank.fallPeakY;
     tank.fallPeakY = surfaceY;
     this.handleFallLanding(side, tank, fallDistance);
-    this.playTankLandingFx(tank, surfaceY);
+    if (!this.tankDestruction[side].started) {
+      this.playTankLandingFx(tank, surfaceY);
+    }
 
     // Микро-подскок только при сильном ударе; следующий отскок уже слабее порога.
     if (impactVy >= TANK_FX.landingBounceMinVy && this.getTankHp(side) > 0) {
@@ -9196,8 +10543,10 @@ export class GameScene extends Phaser.Scene {
         this.updateUtilityHud();
       }
     }
-    tank.root.setVisible(false);
-    tank.shadow.setVisible(false);
+    if (!this.tankDestruction[side].active) {
+      tank.root.setVisible(false);
+      tank.shadow.setVisible(false);
+    }
     this.spawnAcidSplash(
       Phaser.Math.Clamp(tank.root.x, 0, WORLD_WIDTH),
       this.terrain.acidTopY,
@@ -9447,6 +10796,22 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(main, 1);
     g.fillRect(cx - armT / 2, offsetY - arm / 2, armT, arm);
     g.fillRect(cx - arm / 2, offsetY - armT / 2, arm, armT);
+  }
+
+  /** Ставит статус HUD через провайдер текста, чтобы пересобирать его при смене языка. */
+  private setStatus(resolver: () => string): void {
+    this.statusResolver = resolver;
+    this.updateStatus(resolver());
+  }
+
+  /** Перерисовывает статус из последнего провайдера (resize/смена языка). */
+  private refreshStatus(): void {
+    if (!this.statusText) return;
+    if (this.statusResolver) {
+      this.updateStatus(this.statusResolver());
+    } else {
+      this.updateStatus(this.statusText.text);
+    }
   }
 
   private updateStatus(text: string): void {

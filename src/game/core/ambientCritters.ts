@@ -9,6 +9,7 @@
 import { TERRAIN, TANK, WORLD_WIDTH } from '../constants.ts';
 import { BIOME_IDS } from '../biomesConfig.ts';
 import type { BiomeConfig } from '../biomesConfig.ts';
+import { tr } from '../../i18n.ts';
 
 const TAU = Math.PI * 2;
 
@@ -267,7 +268,9 @@ export const AMBIENT_CRITTER_RULES = {
   reactionRadiusFactor: 1.5,
   /** Шанс показать визуальную пасхалку «+5 монет» на один взрыв. */
   coinChancePerBlast: 0.45,
-  coinText: '+5 монет',
+  get coinText(): string {
+    return tr('+5 монет', '+5 coins');
+  },
   coinColor: '#ffd166',
   // Критично: никакого влияния на геймплей/коллизии/урон/статистику.
   collidesWithProjectiles: false,

@@ -11,6 +11,7 @@ import {
 } from '../../index';
 import type { Button3DHandle, Button3DOptions, IconName } from '../../index';
 import type { ScreenContext, ScreenHandle } from '../../../../meta/app/contracts';
+import { tr } from '../../../../i18n.ts';
 import {
   MAX_SKILL_LEVEL,
   SKILL_DEFS,
@@ -25,12 +26,6 @@ import type { GameProgress } from '../../../../meta/types.ts';
 
 const STYLE_ID = 'tt-metahub-skills-tab-styles';
 const TAB_HEADING_ID = 'tt-metahub-skills-title';
-const TAB_TITLE = 'НАВЫКИ';
-const SKILL_MAX_BADGE = 'МАКС';
-const SKILL_MAX_NOTE = 'Максимальный уровень';
-const SKILL_DEFAULT_HINT = 'Улучшение сейчас недоступно';
-const TOAST_SKILL_UPGRADED_PREFIX = 'Навык улучшен: ';
-const TOAST_SKILL_UPGRADE_FAILED = 'Не хватает монет или шестерёнок для улучшения навыка';
 const SKILL_ICON_SIZE = 38;
 const COST_ICON_SIZE = 18;
 
@@ -40,44 +35,56 @@ interface SkillVisual {
   effectLabel: string;
 }
 
-const DEFAULT_SKILL_VISUAL: SkillVisual = {
-  iconName: 'skill',
-  accent: '#c4b5fd',
-  effectLabel: 'Бонус',
-};
+function getDefaultSkillVisual(): SkillVisual {
+  return {
+    iconName: 'skill',
+    accent: '#c4b5fd',
+    effectLabel: tr('Бонус', 'Bonus'),
+  };
+}
 
-const SKILL_VISUALS: Readonly<Record<string, SkillVisual>> = {
-  engineer: {
-    iconName: 'skill-engineer',
-    accent: '#fbbf24',
-    effectLabel: 'Урон взрывов',
-  },
-  mechanic: {
-    iconName: 'skill-mechanic',
-    accent: '#60a5fa',
-    effectLabel: 'Броня танков',
-  },
-  scout: {
-    iconName: 'skill-scout',
-    accent: '#38bdf8',
-    effectLabel: 'Длина прицела',
-  },
-  marauder: {
-    iconName: 'skill-marauder',
-    accent: '#f97316',
-    effectLabel: 'Монеты за бой',
-  },
-  pyro: {
-    iconName: 'skill-pyro',
-    accent: '#f87171',
-    effectLabel: 'Взрыв бочек',
-  },
-  lucky: {
-    iconName: 'skill-lucky',
-    accent: '#4ade80',
-    effectLabel: 'Крит-шанс',
-  },
-};
+function getSkillVisual(skillId: string): SkillVisual {
+  switch (skillId) {
+    case 'engineer':
+      return {
+        iconName: 'skill-engineer',
+        accent: '#fbbf24',
+        effectLabel: tr('Урон взрывов', 'Explosion damage'),
+      };
+    case 'mechanic':
+      return {
+        iconName: 'skill-mechanic',
+        accent: '#60a5fa',
+        effectLabel: tr('Броня танков', 'Tank armor'),
+      };
+    case 'scout':
+      return {
+        iconName: 'skill-scout',
+        accent: '#38bdf8',
+        effectLabel: tr('Длина прицела', 'Aim length'),
+      };
+    case 'marauder':
+      return {
+        iconName: 'skill-marauder',
+        accent: '#f97316',
+        effectLabel: tr('Монеты за бой', 'Coins per battle'),
+      };
+    case 'pyro':
+      return {
+        iconName: 'skill-pyro',
+        accent: '#f87171',
+        effectLabel: tr('Взрыв бочек', 'Barrel explosion'),
+      };
+    case 'lucky':
+      return {
+        iconName: 'skill-lucky',
+        accent: '#4ade80',
+        effectLabel: tr('Крит-шанс', 'Crit chance'),
+      };
+    default:
+      return getDefaultSkillVisual();
+  }
+}
 
 const SKILLS_CSS = `
 .tt-metahub-skills {
@@ -582,25 +589,25 @@ function ensureSkillsStyles(): void {
 function coinsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
+  let ruWord = 'монет';
   if (mod10 === 1 && mod100 !== 11) {
-    return 'монета';
+    ruWord = 'монета';
+  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    ruWord = 'монеты';
   }
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return 'монеты';
-  }
-  return 'монет';
+  return tr(ruWord, count === 1 ? 'coin' : 'coins');
 }
 
 function partsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
+  let ruWord = 'шестерёнок';
   if (mod10 === 1 && mod100 !== 11) {
-    return 'шестерёнка';
+    ruWord = 'шестерёнка';
+  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    ruWord = 'шестерёнки';
   }
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return 'шестерёнки';
-  }
-  return 'шестерёнок';
+  return tr(ruWord, count === 1 ? 'gear' : 'gears');
 }
 
 function toNonNegativeInt(value: number): number {
@@ -608,7 +615,9 @@ function toNonNegativeInt(value: number): number {
 }
 
 function formatCostLabel(cost: SkillUpgradeCost): string {
-  return `${formatNumber(cost.coins)} ${coinsWord(cost.coins)} и ${formatNumber(cost.parts)} ${partsWord(cost.parts)}`;
+  const coins = `${formatNumber(cost.coins)} ${coinsWord(cost.coins)}`;
+  const parts = `${formatNumber(cost.parts)} ${partsWord(cost.parts)}`;
+  return tr(`${coins} и ${parts}`, `${coins} and ${parts}`);
 }
 
 function formatPercent(level: number, valuePerLevel: number): number {
@@ -631,7 +640,7 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
     { className: 'tt-metahub-skills__head' },
     el('h2', {
       className: 'tt-metahub-skills__title',
-      text: TAB_TITLE,
+      text: tr('НАВЫКИ', 'SKILLS'),
       attrs: { id: TAB_HEADING_ID },
     }),
     progressBadgeEl,
@@ -666,10 +675,15 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
       return;
     }
     if (ctx.store.upgradeSkill(def.id)) {
-      ctx.toast(`${TOAST_SKILL_UPGRADED_PREFIX}${def.title}`);
+      ctx.toast(tr(`Навык улучшен: ${def.title}`, `Skill upgraded: ${def.title}`));
       return;
     }
-    ctx.toast(TOAST_SKILL_UPGRADE_FAILED);
+    ctx.toast(
+      tr(
+        'Не хватает монет или шестерёнок для улучшения навыка',
+        'Not enough coins or gears to upgrade the skill',
+      ),
+    );
   }
 
   // --- Карточка навыка -------------------------------------------------------
@@ -687,7 +701,7 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
         attrs: {
           title: enough
             ? `${title}: ${formatNumber(amount)}`
-            : `${title}: ${formatNumber(amount)} (не хватает)`,
+            : `${title}: ${formatNumber(amount)} ${tr('(не хватает)', '(not enough)')}`,
         },
       },
       icon(iconName, COST_ICON_SIZE),
@@ -696,7 +710,7 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
   }
 
   function createSkillCard(def: SkillDef, level: number, progress: GameProgress): HTMLElement {
-    const visual = SKILL_VISUALS[def.id] ?? DEFAULT_SKILL_VISUAL;
+    const visual = getSkillVisual(def.id);
     const isMax = level >= MAX_SKILL_LEVEL;
     const cost = isMax ? null : getSkillUpgradeCost(def.id, level);
     const bonusPercent = formatPercent(level, def.valuePerLevel);
@@ -711,7 +725,10 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
       className: 'tt-metahub-skill-card__pips',
       attrs: {
         role: 'img',
-        'aria-label': `Уровень навыка «${def.title}»: ${level} из ${MAX_SKILL_LEVEL}`,
+        'aria-label': tr(
+          `Уровень навыка «${def.title}»: ${level} из ${MAX_SKILL_LEVEL}`,
+          `Skill level "${def.title}": ${level} of ${MAX_SKILL_LEVEL}`,
+        ),
       },
     });
     for (let index = 0; index < MAX_SKILL_LEVEL; index += 1) {
@@ -756,7 +773,7 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
 
     if (isMax) {
       const button = addActionButton({
-        label: SKILL_MAX_BADGE,
+        label: tr('МАКС', 'MAX'),
         scheme: 'gold',
         size: 'sm',
         icon: 'check',
@@ -764,10 +781,13 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
         disabled: true,
         onClick: () => undefined,
       });
-      button.element.title = SKILL_MAX_NOTE;
+      button.element.title = tr('Максимальный уровень', 'Maximum level');
       button.element.setAttribute(
         'aria-label',
-        `Навык «${def.title}» прокачан до максимума (${MAX_SKILL_LEVEL} из ${MAX_SKILL_LEVEL})`,
+        tr(
+          `Навык «${def.title}» прокачан до максимума (${MAX_SKILL_LEVEL} из ${MAX_SKILL_LEVEL})`,
+          `Skill "${def.title}" is upgraded to the maximum (${MAX_SKILL_LEVEL} of ${MAX_SKILL_LEVEL})`,
+        ),
       );
       footer.append(button.element);
     } else if (cost) {
@@ -776,12 +796,12 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
       const costsEl = el(
         'div',
         { className: 'tt-metahub-skill-costs' },
-        createCostChip('coin', cost.coins, coinsEnough, 'Монеты'),
-        createCostChip('parts', cost.parts, partsEnough, 'Шестерёнки'),
+        createCostChip('coin', cost.coins, coinsEnough, tr('Монеты', 'Coins')),
+        createCostChip('parts', cost.parts, partsEnough, tr('Шестерёнки', 'Gears')),
       );
       const canUpgrade = canUpgradeSkill(progress, def.id);
       const button = addActionButton({
-        label: 'Улучшить',
+        label: tr('Улучшить', 'Upgrade'),
         scheme: 'green',
         size: 'sm',
         className: 'tt-metahub-skill-card__btn',
@@ -789,7 +809,10 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
         onClick: () => handleUpgradeSkill(def),
       });
       if (canUpgrade) {
-        const hint = `Улучшить навык «${def.title}» за ${formatCostLabel(cost)}`;
+        const hint = tr(
+          `Улучшить навык «${def.title}» за ${formatCostLabel(cost)}`,
+          `Upgrade skill "${def.title}" for ${formatCostLabel(cost)}`,
+        );
         button.element.title = hint;
         button.element.setAttribute('aria-label', hint);
       } else {
@@ -802,11 +825,17 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
         if (shortParts > 0) {
           lack.push(`${formatNumber(shortParts)} ${partsWord(shortParts)}`);
         }
-        const hint = lack.length > 0 ? `Не хватает: ${lack.join(', ')}` : SKILL_DEFAULT_HINT;
+        const hint =
+          lack.length > 0
+            ? tr(`Не хватает: ${lack.join(', ')}`, `Missing: ${lack.join(', ')}`)
+            : tr('Улучшение сейчас недоступно', 'Upgrade is currently unavailable');
         button.element.title = hint;
         button.element.setAttribute(
           'aria-label',
-          `Улучшить навык «${def.title}» пока нельзя: ${hint}`,
+          tr(
+            `Улучшить навык «${def.title}» пока нельзя: ${hint}`,
+            `Cannot upgrade skill "${def.title}" yet: ${hint}`,
+          ),
         );
       }
       footer.append(costsEl, button.element);
@@ -818,7 +847,10 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
         className: `tt-metahub-skill-card${isMax ? ' is-max' : ''}`,
         attrs: {
           role: 'listitem',
-          'aria-label': `Навык «${def.title}», уровень ${level} из ${MAX_SKILL_LEVEL}`,
+          'aria-label': tr(
+            `Навык «${def.title}», уровень ${level} из ${MAX_SKILL_LEVEL}`,
+            `Skill "${def.title}", level ${level} of ${MAX_SKILL_LEVEL}`,
+          ),
           title: def.description,
         },
         dataset: { skillId: def.id, skillLevel: String(level) },
@@ -843,11 +875,19 @@ export function mountSkillsTab(container: HTMLElement, ctx: ScreenContext): Scre
     clear(progressBadgeEl);
     progressBadgeEl.append(
       icon('star', 18),
-      el('span', { text: `Прокачано: ${totalLevel} / ${maxTotal}` }),
+      el('span', {
+        text: tr(
+          `Прокачано: ${totalLevel} / ${maxTotal}`,
+          `Upgraded: ${totalLevel} / ${maxTotal}`,
+        ),
+      }),
     );
     progressBadgeEl.setAttribute(
       'aria-label',
-      `Прокачано навыков: ${totalLevel} из ${maxTotal}`,
+      tr(
+        `Прокачано навыков: ${totalLevel} из ${maxTotal}`,
+        `Skills upgraded: ${totalLevel} of ${maxTotal}`,
+      ),
     );
   }
 

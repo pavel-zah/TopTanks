@@ -1,6 +1,7 @@
 // Конфиг 10 многоуровневых достижений (3 ступени: Бронза / Серебро / Золото).
 // Чистые данные без Phaser/DOM; пороги и награды — строго по extra.md §4.
 
+import { createLocalizedList, tr } from '../../i18n.ts';
 import type { LifetimeStats } from '../types.ts';
 import type { AchievementTierId } from '../types.ts';
 
@@ -13,18 +14,31 @@ export type AchievementTierCategory = 'combat' | 'style' | 'chaos' | 'progress' 
 
 /** Подписи категорий для UI (русские названия из таблицы extra.md §4). */
 export const ACHIEVEMENT_TIER_CATEGORY_LABELS: Readonly<Record<AchievementTierCategory, string>> = {
-  combat: 'Бой',
-  style: 'Стиль',
-  chaos: 'Хаос',
-  progress: 'Прогресс',
-  survival: 'Выживание',
+  get combat() {
+    return tr('Бой', 'Combat');
+  },
+  get style() {
+    return tr('Стиль', 'Style');
+  },
+  get chaos() {
+    return tr('Хаос', 'Chaos');
+  },
+  get progress() {
+    return tr('Прогресс', 'Progress');
+  },
+  get survival() {
+    return tr('Выживание', 'Survival');
+  },
 };
 
 /** Сколько ступеней у каждого достижения. */
 export const ACHIEVEMENT_STAGE_COUNT = 3;
 
 /** Названия ступеней по индексу 0..2 (Бронза / Серебро / Золото). */
-export const ACHIEVEMENT_TIER_NAMES = ['Бронза', 'Серебро', 'Золото'] as const;
+export const ACHIEVEMENT_TIER_NAMES = createLocalizedList(
+  ['Бронза', 'Серебро', 'Золото'],
+  ['Bronze', 'Silver', 'Gold'],
+);
 export type AchievementTierName = (typeof ACHIEVEMENT_TIER_NAMES)[number];
 
 /** Римские номера ступеней по индексу 0..2 (I / II / III). */
@@ -59,101 +73,161 @@ export interface AchievementTierDef {
 export const ACHIEVEMENT_TIER_DEFS: readonly AchievementTierDef[] = [
   {
     id: 'first_blood',
-    title: 'Первая кровь',
-    metricLabel: 'Победы',
+    get title() {
+      return tr('Первая кровь', 'First Blood');
+    },
+    get metricLabel() {
+      return tr('Победы', 'Wins');
+    },
     metric: 'wins',
     category: 'combat',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.combat,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.combat;
+    },
     thresholds: [5, 25, 100],
     rewards: [5, 15, 40],
   },
   {
     id: 'invincible',
-    title: 'Непобедимый',
-    metricLabel: 'Серия побед',
+    get title() {
+      return tr('Непобедимый', 'Invincible');
+    },
+    get metricLabel() {
+      return tr('Серия побед', 'Win Streak');
+    },
     metric: 'maxWinStreak',
     category: 'combat',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.combat,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.combat;
+    },
     thresholds: [3, 6, 10],
     rewards: [5, 15, 35],
   },
   {
     id: 'acid_bath',
-    title: 'Кислотная ванна',
-    metricLabel: 'Сброс в кислоту',
+    get title() {
+      return tr('Кислотная ванна', 'Acid Bath');
+    },
+    get metricLabel() {
+      return tr('Сброс в кислоту', 'Acid Drops');
+    },
     metric: 'acidKills',
     category: 'style',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.style,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.style;
+    },
     thresholds: [1, 5, 20],
     rewards: [5, 15, 30],
   },
   {
     id: 'sniper',
-    title: 'Снайпер',
-    metricLabel: 'Прямые попадания',
+    get title() {
+      return tr('Снайпер', 'Sniper');
+    },
+    get metricLabel() {
+      return tr('Прямые попадания', 'Direct Hits');
+    },
     metric: 'directHits',
     category: 'style',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.style,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.style;
+    },
     thresholds: [15, 75, 250],
     rewards: [5, 10, 25],
   },
   {
     id: 'demolitionist',
-    title: 'Подрывник',
-    metricLabel: 'Взрывы бочек',
+    get title() {
+      return tr('Подрывник', 'Demolitionist');
+    },
+    get metricLabel() {
+      return tr('Взрывы бочек', 'Barrel Blasts');
+    },
     metric: 'barrelsDestroyed',
     category: 'chaos',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.chaos,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.chaos;
+    },
     thresholds: [5, 25, 100],
     rewards: [5, 12, 30],
   },
   {
     id: 'crate_hunter',
-    title: 'Охотник за дропом',
-    metricLabel: 'Ящики',
+    get title() {
+      return tr('Охотник за дропом', 'Crate Hunter');
+    },
+    get metricLabel() {
+      return tr('Ящики', 'Crates');
+    },
     metric: 'cratesCollected',
     category: 'chaos',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.chaos,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.chaos;
+    },
     thresholds: [5, 20, 60],
     rewards: [5, 10, 25],
   },
   {
     id: 'collector',
-    title: 'Коллекционер',
-    metricLabel: 'Куплено танков',
+    get title() {
+      return tr('Коллекционер', 'Collector');
+    },
+    get metricLabel() {
+      return tr('Куплено танков', 'Tanks Bought');
+    },
     metric: 'tanksBought',
     category: 'progress',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.progress,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.progress;
+    },
     thresholds: [2, 3, 5],
     rewards: [10, 20, 50],
   },
   {
     id: 'weapon_baron',
-    title: 'Оружейный барон',
-    metricLabel: 'Апгрейды пушек',
+    get title() {
+      return tr('Оружейный барон', 'Weapon Baron');
+    },
+    get metricLabel() {
+      return tr('Апгрейды пушек', 'Weapon Upgrades');
+    },
     metric: 'weaponUpgrades',
     category: 'progress',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.progress,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.progress;
+    },
     thresholds: [5, 15, 30],
     rewards: [5, 15, 35],
   },
   {
     id: 'magnate',
-    title: 'Магнат',
-    metricLabel: 'Накоплено монет всего',
+    get title() {
+      return tr('Магнат', 'Magnate');
+    },
+    get metricLabel() {
+      return tr('Накоплено монет всего', 'Total Coins Earned');
+    },
     metric: 'totalCoinsEarned',
     category: 'progress',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.progress,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.progress;
+    },
     thresholds: [2000, 10000, 50000],
     rewards: [5, 15, 30],
   },
   {
     id: 'last_stand',
-    title: 'На волоске',
-    metricLabel: 'Победа с <15% HP',
+    get title() {
+      return tr('На волоске', 'Last Stand');
+    },
+    get metricLabel() {
+      return tr('Победа с <15% HP', 'Win with <15% HP');
+    },
     metric: 'clutchWins',
     category: 'survival',
-    categoryLabel: ACHIEVEMENT_TIER_CATEGORY_LABELS.survival,
+    get categoryLabel() {
+      return ACHIEVEMENT_TIER_CATEGORY_LABELS.survival;
+    },
     thresholds: [1, 5, 15],
     rewards: [8, 15, 35],
   },

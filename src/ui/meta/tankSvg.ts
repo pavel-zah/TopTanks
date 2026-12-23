@@ -3,6 +3,8 @@
 // Для 2.5D-рига Ангара (src/ui/TankDisplayRig.ts) каждый танк разбит на слои:
 // shadow / tracks / hull / turretBack / barrel / turretFront; tankSvg собирает их обратно.
 
+import { tr } from '../../i18n.ts';
+import { getTankConfig } from '../../meta/config/tanks.ts';
 import { TANK_IDS, type TankId } from '../../meta/types';
 
 export interface TankSvgOptions {
@@ -90,14 +92,6 @@ const ASPECT = VIEWBOX_HEIGHT / VIEWBOX_WIDTH;
 const DEFAULT_WIDTH = 160;
 // Метка места для дульной вспышки внутри слоя ствола.
 const MUZZLE_SLOT = '<!--tt-muzzle-->';
-
-const TANK_NAMES: Readonly<Record<TankId, string>> = {
-  avanguard: 'Авангард',
-  cryo: 'Крио',
-  inferno: 'Инферно',
-  titan: 'Титан',
-  groza: 'Гроза',
-};
 
 const TANK_PALETTES: Readonly<Record<TankId, TankPalette>> = {
   avanguard: {
@@ -213,9 +207,10 @@ export function resolveTankId(tankId: string): TankId {
   return (TANK_IDS as readonly string[]).includes(tankId) ? (tankId as TankId) : 'avanguard';
 }
 
-/** Русское название танка для aria-label/подсказок. */
+/** Локализованное название танка для aria-label/подсказок. */
 export function getTankDisplayName(tankId: string): string {
-  return TANK_NAMES[resolveTankId(tankId)];
+  const resolvedId = resolveTankId(tankId);
+  return getTankConfig(resolvedId)?.name ?? tr('Авангард', 'Vanguard');
 }
 
 function range(start: number, end: number, step: number): number[] {
@@ -1001,7 +996,10 @@ export function tankSvg(tankId: string, opts: TankSvgOptions = {}): SVGElement {
   svg.setAttribute('width', formatSize(width));
   svg.setAttribute('height', formatSize(height));
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `${TANK_NAMES[set.tankId]}${golden ? ' (золотой скин)' : ''}`);
+  svg.setAttribute(
+    'aria-label',
+    `${getTankDisplayName(set.tankId)}${golden ? tr(' (золотой скин)', ' (golden skin)') : ''}`,
+  );
   const classes = [
     'tt-tank-svg',
     `tt-tank-svg--${set.tankId}`,

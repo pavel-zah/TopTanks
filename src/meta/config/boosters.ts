@@ -1,6 +1,7 @@
 // Конфиги 5 расходных бустеров перед боем (extra.md §3.1).
 // Цены в монетах и эффекты в готовых значениях для BattleModifiers.
 
+import { tr } from '../../i18n.ts';
 import type { BoosterId } from '../types.ts';
 
 /** Максимум бустеров одного вида в инвентаре (совпадает с normalizer сохранения). */
@@ -53,36 +54,65 @@ export const BOOSTER_PRICES: Readonly<Record<BoosterId, number>> = {
 export const BOOSTER_DEFS: readonly BoosterDef[] = [
   {
     id: 'armor_plate',
-    title: 'Бронепластина',
-    description: '+20% к максимальному HP на 1 бой.',
+    get title() {
+      return tr('Бронепластина', 'Armor Plate');
+    },
+    get description() {
+      return tr('+20% к максимальному HP на 1 бой.', '+20% to maximum HP for 1 battle.');
+    },
     price: BOOSTER_PRICES.armor_plate,
     hpMultiplier: ARMOR_PLATE_HP_MULTIPLIER,
   },
   {
     id: 'double_tank',
-    title: 'Двойной бак',
-    description: '+40% к запасу топлива на 1 бой.',
+    get title() {
+      return tr('Двойной бак', 'Double Tank');
+    },
+    get description() {
+      return tr('+40% к запасу топлива на 1 бой.', '+40% to fuel capacity for 1 battle.');
+    },
     price: BOOSTER_PRICES.double_tank,
     fuelMultiplier: DOUBLE_TANK_FUEL_MULTIPLIER,
   },
   {
     id: 'laser_ballistics',
-    title: 'Лазерный баллистик',
-    description: 'Удлинённая линия траектории прицела (×1.5) на 1 бой.',
+    get title() {
+      return tr('Лазерный баллистик', 'Laser Ballistics');
+    },
+    get description() {
+      return tr(
+        'Удлинённая линия траектории прицела (×1.5) на 1 бой.',
+        'Extended aiming trajectory line (×1.5) for 1 battle.',
+      );
+    },
     price: BOOSTER_PRICES.laser_ballistics,
     aimLengthMultiplier: LASER_BALLISTICS_AIM_LENGTH_MULTIPLIER,
   },
   {
     id: 'super_charge',
-    title: 'Супер-заряд',
-    description: 'Первый выстрел в бою наносит ×1.5 урона.',
+    get title() {
+      return tr('Супер-заряд', 'Super Charge');
+    },
+    get description() {
+      return tr(
+        'Первый выстрел в бою наносит ×1.5 урона.',
+        'The first shot of the battle deals ×1.5 damage.',
+      );
+    },
     price: BOOSTER_PRICES.super_charge,
     firstShotDamageMultiplier: SUPER_CHARGE_FIRST_SHOT_MULTIPLIER,
   },
   {
     id: 'repair_kit',
-    title: 'Ремкомплект',
-    description: 'Автоматически восстанавливает 25% HP при падении ниже 30% (1 раз за бой).',
+    get title() {
+      return tr('Ремкомплект', 'Repair Kit');
+    },
+    get description() {
+      return tr(
+        'Автоматически восстанавливает 25% HP при падении ниже 30% (1 раз за бой).',
+        'Automatically restores 25% HP when falling below 30% (once per battle).',
+      );
+    },
     price: BOOSTER_PRICES.repair_kit,
     autoRepairPercent: REPAIR_KIT_AUTO_REPAIR_PERCENT,
   },

@@ -12,6 +12,7 @@ import {
   CHESTS,
   CHEST_LOOT_CARDS,
   DAMAGE_SCALE,
+  EARLY_LEVEL_HP_MULTIPLIERS,
   FLAT_HEAL_SCALE,
   FREE_CHEST_BATTLES,
   FREE_CHEST_COOLDOWN_MS,
@@ -197,10 +198,36 @@ test('progression: награды шкалы прогресса и XP-крива
   assert.equal(getProgressReward(999), undefined);
 });
 
-test('progression: скейлинг врагов плавный и ограничен 1..30', () => {
-  assert.deepEqual(getEnemyScaling(1), { hpMultiplier: 1, damageMultiplier: 1 });
+test('progression: скейлинг врагов — ранние 1–4, облегчённые 5–11, 12–30 прежняя формула, кламп 1..30', () => {
+  // Ранние 1–4: ур. 1 — ваншот базовой базуки (756 HP), ур. 2–4 — 2 попадания.
+  // Облегчённые 5–11: базовая базука убивает за 3 (5–7) или 4 (8–11) попадания.
+  assert.deepEqual(EARLY_LEVEL_HP_MULTIPLIERS, [
+    0.28, 0.52, 0.56, 0.6, 0.7, 0.78, 0.86, 0.94, 1.02, 1.1, 1.18,
+  ]);
+  assert.deepEqual(getEnemyScaling(1), { hpMultiplier: 0.28, damageMultiplier: 1 });
+  assert.deepEqual(getEnemyScaling(2), { hpMultiplier: 0.52, damageMultiplier: 1.05 });
+  assert.deepEqual(getEnemyScaling(3), { hpMultiplier: 0.56, damageMultiplier: 1.1 });
+  assert.deepEqual(getEnemyScaling(4), { hpMultiplier: 0.6, damageMultiplier: 1.15 });
+  assert.deepEqual(getEnemyScaling(5), { hpMultiplier: 0.7, damageMultiplier: 1.2 });
+  assert.deepEqual(getEnemyScaling(6), { hpMultiplier: 0.78, damageMultiplier: 1.25 });
+  assert.deepEqual(getEnemyScaling(7), { hpMultiplier: 0.86, damageMultiplier: 1.3 });
+  assert.deepEqual(getEnemyScaling(8), { hpMultiplier: 0.94, damageMultiplier: 1.35 });
+  assert.deepEqual(getEnemyScaling(9), { hpMultiplier: 1.02, damageMultiplier: 1.4 });
+  assert.deepEqual(getEnemyScaling(10), { hpMultiplier: 1.1, damageMultiplier: 1.45 });
+  assert.deepEqual(getEnemyScaling(11), { hpMultiplier: 1.18, damageMultiplier: 1.5 });
+
+  // С 12 ур. действует прежняя плавная формула (+8% HP и +5% урона за уровень).
+  assert.deepEqual(getEnemyScaling(12), { hpMultiplier: 1.88, damageMultiplier: 1.55 });
+  for (let level = 12; level <= 30; level += 1) {
+    const steps = level - 1;
+    assert.deepEqual(getEnemyScaling(level), {
+      hpMultiplier: Math.round((1 + 0.08 * steps) * 10000) / 10000,
+      damageMultiplier: Math.round((1 + 0.05 * steps) * 10000) / 10000,
+    });
+  }
   const mid = getEnemyScaling(15);
   const max = getEnemyScaling(30);
+  assert.deepEqual(mid, { hpMultiplier: 2.12, damageMultiplier: 1.7 });
   assert.ok(mid.hpMultiplier > 1 && mid.damageMultiplier > 1);
   assert.ok(max.hpMultiplier > mid.hpMultiplier);
   assert.ok(max.damageMultiplier > mid.damageMultiplier);
@@ -233,7 +260,7 @@ test('большие цифры и баланс: HP базового танка 
     }
   }
 
-  // Обычный выстрел: базука 810 (3–4 попадания по боту 2700), 5 ур. — 1170.
+  // Обычный выстрел: базука 810 (4 попадания по базовому боту 2700 HP; на 1 ур. — ваншот), 5 ур. — 1170.
   const bazooka = META_WEAPONS.bazooka;
   assert.equal(bazooka.baseDamage, 810);
   assert.equal(bazooka.damagePerLevel, 72);

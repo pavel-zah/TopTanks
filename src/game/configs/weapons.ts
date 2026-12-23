@@ -27,7 +27,9 @@ export const KNOCKBACK_FORMULA = {
 export const WEAPONS: readonly WeaponConfig[] = [
   {
     id: 'bazooka',
-    name: 'Базука',
+    get name() {
+      return META_WEAPONS.bazooka.name;
+    },
     category: 'ballistic',
     affectedByWind: true,
     bounces: false,
@@ -44,7 +46,9 @@ export const WEAPONS: readonly WeaponConfig[] = [
   },
   {
     id: 'shotgun',
-    name: 'Дробовик',
+    get name() {
+      return META_WEAPONS.shotgun.name;
+    },
     category: 'hitscan',
     affectedByWind: false,
     bounces: false,
@@ -61,7 +65,9 @@ export const WEAPONS: readonly WeaponConfig[] = [
   },
   {
     id: 'grenade',
-    name: 'Граната',
+    get name() {
+      return META_WEAPONS.grenade.name;
+    },
     category: 'ricochet_timer',
     affectedByWind: false,
     bounces: true,
@@ -236,7 +242,9 @@ function buildExtraWeaponConfig(id: string): WeaponConfig {
   const blastRadius = Math.max(1, Math.round(meta.baseRadius));
   return {
     id,
-    name: meta.name,
+    get name() {
+      return meta.name;
+    },
     category: spec.category,
     affectedByWind: spec.affectedByWind,
     bounces: spec.bounces ?? false,

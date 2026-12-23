@@ -2,6 +2,8 @@
 // aim → fire → completed, правила ввода и параметры оверлея.
 // Без Phaser/DOM — проверяется через `node --test` (tutorial.test.mjs).
 
+import { tr } from '../../i18n.ts';
+
 /** Шаги туториала: наведение правым стиком → выстрел кнопкой → завершено. */
 export const TUTORIAL_STEP = {
   AIM: 'aim',
@@ -25,10 +27,14 @@ export type TutorialEvent =
 
 export type TutorialHintStep = 'aim' | 'fire';
 
-/** Подсказки-тексты под шаг туториала. */
+/** Подсказки-тексты под шаг туториала (читают текущую локаль при обращении). */
 export const TUTORIAL_HINTS: Readonly<Record<TutorialHintStep, string>> = {
-  aim: 'Наведись стиком на врага',
-  fire: 'Нажми «ОГОНЬ!»',
+  get aim() {
+    return tr('Наведись стиком на врага', 'Aim at the enemy with the stick');
+  },
+  get fire() {
+    return tr('Нажми «ОГОНЬ!»', 'Press «FIRE!»');
+  },
 };
 
 /** Визуальные параметры оверлея туториала (scrim, вырез, подсветка, палец, подсказка). */

@@ -8,13 +8,12 @@ import { getPlayerLevelProgress } from '../../../meta/logic/progression.ts';
 import { getLeagueSummary } from '../../../meta/logic/selectors.ts';
 import { DEFAULT_AVATAR_ID, DEFAULT_PLAYER_NAME } from '../../../meta/types.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 import { openAvatarPicker } from './AvatarPicker';
 
 const STYLE_ID = 'tt-s6c-profile-card-styles';
 const AVATAR_SIZE = 44;
 const DEFAULT_XP_NEEDED = 1;
-const AVATAR_BUTTON_LABEL = 'Сменить аватар';
-const XP_BAR_LABEL = 'Опыт';
 
 // Маленький щит лиги: цвет задаётся через currentColor из конфига дивизиона.
 const LEAGUE_SHIELD_SVG = `
@@ -272,7 +271,7 @@ function clamp(value: number, min: number, max: number): number {
 
 function resolvePlayerName(progress: GameProgress): string {
   const raw = typeof progress.playerName === 'string' ? progress.playerName.trim() : '';
-  return raw || DEFAULT_PLAYER_NAME;
+  return raw || tr(DEFAULT_PLAYER_NAME, 'Commander');
 }
 
 function resolveAvatarId(progress: GameProgress): string {
@@ -300,9 +299,14 @@ export function mountProfileCard(slot: HTMLElement, ctx: ScreenContext): ScreenH
     className: 'tt-profile__avatar',
     attrs: { 'aria-hidden': 'true' },
   });
+  const avatarButtonLabel = tr('Сменить аватар', 'Change avatar');
   const avatarButton = el('button', {
     className: 'tt-profile__avatar-btn',
-    attrs: { type: 'button', 'aria-label': AVATAR_BUTTON_LABEL, title: AVATAR_BUTTON_LABEL },
+    attrs: {
+      type: 'button',
+      'aria-label': avatarButtonLabel,
+      title: avatarButtonLabel,
+    },
     onClick: handleOpenPicker,
   }, avatarEl);
 
@@ -318,7 +322,7 @@ export function mountProfileCard(slot: HTMLElement, ctx: ScreenContext): ScreenH
       'aria-valuemin': '0',
       'aria-valuemax': String(DEFAULT_XP_NEEDED),
       'aria-valuenow': '0',
-      'aria-label': XP_BAR_LABEL,
+      'aria-label': tr('Опыт', 'XP'),
     },
   }, xpFillEl);
 
@@ -369,7 +373,7 @@ export function mountProfileCard(slot: HTMLElement, ctx: ScreenContext): ScreenH
     const level = Number.isFinite(levelInfo.level) ? Math.max(1, Math.floor(levelInfo.level)) : 1;
     if (level !== lastLevel) {
       lastLevel = level;
-      levelEl.textContent = `Ур. ${level}`;
+      levelEl.textContent = tr(`Ур. ${level}`, `Lv. ${level}`);
       root.dataset.level = String(level);
     }
 
@@ -385,8 +389,14 @@ export function mountProfileCard(slot: HTMLElement, ctx: ScreenContext): ScreenH
       xpFillEl.style.width = `${percent.toFixed(1)}%`;
       xpBarEl.setAttribute('aria-valuenow', String(xp));
       xpBarEl.setAttribute('aria-valuemax', String(xpForNext));
-      xpBarEl.setAttribute('aria-label', `${XP_BAR_LABEL}: ${xp} из ${xpForNext}`);
-      xpBarEl.title = `${XP_BAR_LABEL}: ${xp} / ${xpForNext}`;
+      xpBarEl.setAttribute(
+        'aria-label',
+        tr(`Опыт: ${xp} из ${xpForNext}`, `XP: ${xp} of ${xpForNext}`),
+      );
+      xpBarEl.title = tr(
+        `Опыт: ${xp} / ${xpForNext}`,
+        `XP: ${xp} / ${xpForNext}`,
+      );
     }
 
     const summary = getLeagueSummary(progress);
@@ -396,14 +406,23 @@ export function mountProfileCard(slot: HTMLElement, ctx: ScreenContext): ScreenH
       shieldEl.style.color = summary.league.color;
       leagueNameEl.textContent = summary.league.name;
       leagueRankEl.textContent = `#${summary.rank}`;
-      trophiesEl.textContent = `троф. ${formatNumber(summary.trophies)}`;
+      trophiesEl.textContent = tr(
+        `троф. ${formatNumber(summary.trophies)}`,
+        `trophies ${formatNumber(summary.trophies)}`,
+      );
       root.dataset.league = String(summary.leagueIndex);
     }
 
-    const aria = `Профиль: ${name}, уровень ${level}, лига ${summary.league.name}, место ${summary.rank}. Открыть коллекцию аватаров`;
+    const aria = tr(
+      `Профиль: ${name}, уровень ${level}, лига ${summary.league.name}, место ${summary.rank}. Открыть коллекцию аватаров`,
+      `Profile: ${name}, level ${level}, league ${summary.league.name}, rank ${summary.rank}. Open avatar collection`,
+    );
     if (infoButton.getAttribute('aria-label') !== aria) {
       infoButton.setAttribute('aria-label', aria);
-      infoButton.title = 'Открыть коллекцию аватаров';
+      infoButton.title = tr(
+        'Открыть коллекцию аватаров',
+        'Open avatar collection',
+      );
     }
   }
 

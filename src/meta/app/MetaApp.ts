@@ -4,6 +4,7 @@
 import { clear, createButton3D, createToastManager, el } from '../../ui/meta/index';
 import type { Button3DHandle, Button3DScheme, ToastOptions } from '../../ui/meta/index';
 import { openSettingsModal } from '../../ui/meta/screens/SettingsModal';
+import { setLocale, tr } from '../../i18n.ts';
 import { analytics } from '../../game/services/AnalyticsService.ts';
 import { getBattleMilestoneGoals } from '../../game/services/analyticsGoals.ts';
 import { CAMPAIGN_TOTAL_LEVELS } from '../config/index.ts';
@@ -18,6 +19,7 @@ import type {
   BattleRewardSummary,
   ChestKind,
   ChestOpenResult,
+  Language,
 } from '../types.ts';
 import type {
   LootAction,
@@ -62,13 +64,31 @@ const SCREEN_LOADERS: Readonly<Record<ScreenId, () => Promise<ScreenModule>>> = 
   league: () => import('../../ui/meta/screens/League'),
 };
 
-const CHEST_UNAVAILABLE_MESSAGES: Readonly<Record<ChestKind, string>> = {
-  battle: 'Боевой сундук сейчас недоступен.',
-  map: 'Сундук за победы ещё не готов.',
-  free: 'Бесплатный сундук ещё не готов.',
-  heroic: 'Недостаточно кристаллов для героического сундука.',
-  epic: 'Недостаточно кристаллов для эпического сундука.',
+const CHEST_UNAVAILABLE_MESSAGES: Readonly<Record<ChestKind, () => string>> = {
+  battle: () => tr('Боевой сундук сейчас недоступен.', 'The battle chest is unavailable right now.'),
+  map: () => tr('Сундук за победы ещё не готов.', 'The victory chest is not ready yet.'),
+  free: () => tr('Бесплатный сундук ещё не готов.', 'The free chest is not ready yet.'),
+  heroic: () => tr('Недостаточно кристаллов для героического сундука.', 'Not enough gems for the heroic chest.'),
+  epic: () => tr('Недостаточно кристаллов для эпического сундука.', 'Not enough gems for the epic chest.'),
 };
+
+function formatOrdinal(value: number): string {
+  const abs = Math.abs(value);
+  const mod100 = abs % 100;
+  if (mod100 >= 11 && mod100 <= 13) {
+    return `${value}th`;
+  }
+  switch (abs % 10) {
+    case 1:
+      return `${value}st`;
+    case 2:
+      return `${value}nd`;
+    case 3:
+      return `${value}rd`;
+    default:
+      return `${value}th`;
+  }
+}
 
 const STYLE_ID = 'tt-s6-app-styles';
 /** Длительность неблокирующего тоста о выполненной миссии (ТЗ C.4: ~2.5 с). */
@@ -166,6 +186,9 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
 
   const { root, store, battle } = options;
 
+  let activeLanguage: Language = store.getState().settings.language === 'en' ? 'en' : 'ru';
+  setLocale(activeLanguage);
+
   const screenRoot = el('div', { attrs: { id: 'meta-screen-root' } });
   const modalsRoot = el('div', { attrs: { id: 'meta-modals' } });
   root.append(screenRoot, modalsRoot);
@@ -176,8 +199,10 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
   let tutorialBattle = false;
   let activeScreen: ScreenId | PlaceholderScreen | null = null;
   let activeHandle: ScreenHandle | null = null;
+  let activeGateRenderer: (() => void) | null = null;
   let navToken = 0;
   let lastStatus: MetaStoreStatus = store.getState().status;
+  let localeApplyScheduled = false;
 
   let lootHandle: ScreenHandle | null = null;
   let lootToken = 0;
@@ -207,7 +232,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     for (const mission of completed) {
       const template = getDailyMissionTemplate(mission.id);
       const title = template?.title ?? mission.id;
-      showToast(`Миссия выполнена: ${title}!`, {
+      showToast(tr(`Миссия выполнена: ${title}!`, `Mission complete: ${title}!`), {
         durationMs: MISSION_COMPLETED_TOAST_MS,
         tone: 'success',
       });
@@ -218,6 +243,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
 
   function destroyActiveScreen(): void {
     navToken += 1;
+    activeGateRenderer = null;
     const handle = activeHandle;
     activeHandle = null;
     activeScreen = null;
@@ -256,14 +282,23 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
         { className: 'tt-panel tt-app-gate__card' },
         el('div', { className: 'tt-app-gate__spinner', attrs: { 'aria-hidden': 'true' } }),
         el('h1', { className: 'tt-title', text: 'TopTanks' }),
-        el('p', { className: 'tt-app-gate__text', text: 'Загрузка прогресса…' }),
+        el('p', {
+          className: 'tt-app-gate__text',
+          text: tr('Загрузка прогресса…', 'Loading progress…'),
+        }),
         el('p', {
           className: 'tt-app-gate__note',
-          text: 'Подождите немного — сохранения скоро загрузятся.',
+          text: tr(
+            'Подождите немного — сохранения скоро загрузятся.',
+            'Please wait a moment — your saves will load shortly.',
+          ),
         }),
       ),
     );
     mountPlaceholder('loading', card);
+    if (activeScreen === 'loading') {
+      activeGateRenderer = showLoadingGate;
+    }
   }
 
   function showErrorGate(
@@ -307,11 +342,14 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
 
   function showStatusError(): void {
     showErrorGate(
-      'Не удалось загрузить игру',
-      'Сохранение недоступно или повреждено. Попробуйте повторить загрузку.',
+      tr('Не удалось загрузить игру', 'Could not load the game'),
+      tr(
+        'Сохранение недоступно или повреждено. Попробуйте повторить загрузку.',
+        'The save is unavailable or corrupted. Try loading again.',
+      ),
       [
         {
-          label: 'Повторить',
+          label: tr('Повторить', 'Retry'),
           scheme: 'green',
           onClick: () => {
             void store
@@ -330,25 +368,31 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
         },
       ],
     );
+    if (activeScreen === 'error') {
+      activeGateRenderer = showStatusError;
+    }
   }
 
   function showScreenLoadError(id: ScreenId): void {
     showErrorGate(
-      'Не удалось открыть экран',
-      'Проверьте подключение и попробуйте ещё раз.',
+      tr('Не удалось открыть экран', 'Could not open the screen'),
+      tr('Проверьте подключение и попробуйте ещё раз.', 'Check your connection and try again.'),
       [
         {
-          label: 'Повторить',
+          label: tr('Повторить', 'Retry'),
           scheme: 'green',
           onClick: () => mountScreen(id),
         },
         {
-          label: 'В меню',
+          label: tr('В меню', 'Back to menu'),
           scheme: 'neutral',
           onClick: () => mountScreen('hub'),
         },
       ],
     );
+    if (activeScreen === 'error') {
+      activeGateRenderer = () => showScreenLoadError(id);
+    }
   }
 
   // --- Роутер экранов -------------------------------------------------------
@@ -466,7 +510,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
           handle = module.openLootFlow(lootOptions);
         } catch (error) {
           console.error('[MetaApp] openLootFlow failed', error);
-          showToast('Не удалось открыть окно наград.');
+          showToast(tr('Не удалось открыть окно наград.', 'Could not open the rewards window.'));
           onError?.();
           return;
         }
@@ -484,7 +528,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       .catch((error) => {
         console.error('[MetaApp] failed to load LootFlow', error);
         if (!destroyed && token === lootToken) {
-          showToast('Не удалось открыть окно наград.');
+          showToast(tr('Не удалось открыть окно наград.', 'Could not open the rewards window.'));
           onError?.();
         }
       });
@@ -583,7 +627,9 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     }
     const leagueAfter = getLeagueSummary(store.getState().progress);
     if (leagueAfter.leagueIndex > leagueBefore.leagueIndex) {
-      showToast(`Новая лига: ${leagueAfter.league.name}!`, { tone: 'reward' });
+      showToast(tr(`Новая лига: ${leagueAfter.league.name}!`, `New league: ${leagueAfter.league.name}!`), {
+        tone: 'reward',
+      });
       return;
     }
     if (
@@ -591,7 +637,10 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       leagueAfter.rank < leagueBefore.rank
     ) {
       showToast(
-        `Вы поднялись на ${leagueAfter.rank}-е место в лиге «${leagueAfter.league.name}»!`,
+        tr(
+          `Вы поднялись на ${leagueAfter.rank}-е место в лиге «${leagueAfter.league.name}»!`,
+          `You rose to ${formatOrdinal(leagueAfter.rank)} place in the ${leagueAfter.league.name} league!`,
+        ),
         { tone: 'reward' },
       );
     }
@@ -705,12 +754,12 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       result = store.openChest(kind);
     } catch (error) {
       console.error('[MetaApp] openChest failed', error);
-      showToast('Не удалось открыть сундук.');
+      showToast(tr('Не удалось открыть сундук.', 'Could not open the chest.'));
       onError?.();
       return;
     }
     if (!result) {
-      showToast(CHEST_UNAVAILABLE_MESSAGES[kind]);
+      showToast(CHEST_UNAVAILABLE_MESSAGES[kind]());
       onError?.();
       return;
     }
@@ -752,6 +801,47 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     });
   }
 
+  /** Перемонтирует активный экран и переоткрывает настройки после смены языка. */
+  function applyLocaleChange(): void {
+    if (destroyed) {
+      return;
+    }
+    const settingsOpen = settingsHandle !== null;
+    if (settingsOpen) {
+      closeSettings();
+    }
+    if (!inBattle) {
+      if (activeScreen === 'loading') {
+        showLoadingGate();
+      } else if (activeScreen === 'error') {
+        const renderGate = activeGateRenderer;
+        if (renderGate) {
+          renderGate();
+        }
+      } else if (activeScreen) {
+        mountScreen(activeScreen);
+      }
+    }
+    if (settingsOpen) {
+      openSettings();
+    }
+  }
+
+  /** Откладывает перемонтирование на микрозадачу, чтобы не рвать текущий клик/событие. */
+  function scheduleLocaleApply(): void {
+    if (destroyed || localeApplyScheduled) {
+      return;
+    }
+    localeApplyScheduled = true;
+    queueMicrotask(() => {
+      localeApplyScheduled = false;
+      if (destroyed) {
+        return;
+      }
+      applyLocaleChange();
+    });
+  }
+
   const screenContext: ScreenContext = {
     store,
     navigate: (id) => navigate(id),
@@ -767,12 +857,21 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     if (destroyed) {
       return;
     }
+    const nextLanguage: Language = state.settings.language === 'en' ? 'en' : 'ru';
+    let languageChanged = false;
+    if (state.status === 'ready' && nextLanguage !== activeLanguage) {
+      activeLanguage = nextLanguage;
+      setLocale(nextLanguage);
+      languageChanged = true;
+    }
     // Мета-действия (сундук, улучшение, календарь) кладут выполненные миссии в очередь
     // до commitProgress — забираем их сразу, чтобы тосты не накапливались до боя.
     showCompletedMissionToasts();
     if (state.status !== lastStatus) {
       lastStatus = state.status;
       handleStatusChange(state.status);
+    } else if (languageChanged) {
+      scheduleLocaleApply();
     }
   });
 

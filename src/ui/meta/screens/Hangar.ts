@@ -56,6 +56,7 @@ import {
   shouldShowSkillsBadge,
 } from '../../../meta/logic/selectors.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 import { openWeaponModal } from './WeaponModal';
 
 const STYLE_ID = 'tt-s8-hangar';
@@ -1560,6 +1561,11 @@ function formatDelta(value: number): string {
   return `+${formatNumber(value)}`;
 }
 
+// Английское число с существительным: 1 coin / 2 coins.
+function countEn(count: number, singular: string, plural: string): string {
+  return `${formatNumber(count)} ${Math.abs(Math.round(count)) === 1 ? singular : plural}`;
+}
+
 function tierLabel(config: TankConfig): string {
   return config.tier === 2 ? 'II' : 'I';
 }
@@ -1660,10 +1666,10 @@ function resolveTankPurchase(tankId: string, progress: GameProgress): TankPurcha
       free: true,
       scheme: 'green',
       icon: 'gift',
-      buttonLabel: 'ЗАБРАТЬ',
-      priceValue: 'ДАРОМ',
-      conditionText: 'Доступно бесплатно',
-      hint: 'Забрать танк бесплатно',
+      buttonLabel: tr('ЗАБРАТЬ', 'CLAIM'),
+      priceValue: tr('ДАРОМ', 'FREE'),
+      conditionText: tr('Доступно бесплатно', 'Available for free'),
+      hint: tr('Забрать танк бесплатно', 'Claim tank for free'),
     };
   }
 
@@ -1674,12 +1680,20 @@ function resolveTankPurchase(tankId: string, progress: GameProgress): TankPurcha
       free: false,
       scheme: 'gold',
       icon: 'coin',
-      buttonLabel: `КУПИТЬ ${formatNumber(unlock.amount)}`,
+      buttonLabel: tr(`КУПИТЬ ${formatNumber(unlock.amount)}`, `BUY ${formatNumber(unlock.amount)}`),
       priceValue: formatNumber(unlock.amount),
-      conditionText: enough ? 'Можно купить' : 'Не хватает монет',
+      conditionText: enough
+        ? tr('Можно купить', 'Can buy')
+        : tr('Не хватает монет', 'Not enough coins'),
       hint: enough
-        ? `Купить за ${formatNumber(unlock.amount)} монет`
-        : `Не хватает монет: нужно ${formatNumber(unlock.amount)}, есть ${formatNumber(progress.coins)}`,
+        ? tr(
+            `Купить за ${formatNumber(unlock.amount)} монет`,
+            `Buy for ${countEn(unlock.amount, 'coin', 'coins')}`,
+          )
+        : tr(
+            `Не хватает монет: нужно ${formatNumber(unlock.amount)}, есть ${formatNumber(progress.coins)}`,
+            `Not enough coins: need ${countEn(unlock.amount, 'coin', 'coins')}, have ${countEn(progress.coins, 'coin', 'coins')}`,
+          ),
     };
   }
 
@@ -1689,10 +1703,16 @@ function resolveTankPurchase(tankId: string, progress: GameProgress): TankPurcha
       free: false,
       scheme: 'gold',
       icon: 'gem',
-      buttonLabel: `КУПИТЬ ${formatNumber(unlock.amount)}`,
+      buttonLabel: tr(`КУПИТЬ ${formatNumber(unlock.amount)}`, `BUY ${formatNumber(unlock.amount)}`),
       priceValue: formatNumber(unlock.amount),
-      conditionText: `Тир II · с ур. ${TIER_2_UNLOCK_PLAYER_LEVEL}`,
-      hint: `Танк Тира II откроется на ${TIER_2_UNLOCK_PLAYER_LEVEL}-м уровне игрока`,
+      conditionText: tr(
+        `Тир II · с ур. ${TIER_2_UNLOCK_PLAYER_LEVEL}`,
+        `Tier II · from lvl ${TIER_2_UNLOCK_PLAYER_LEVEL}`,
+      ),
+      hint: tr(
+        `Танк Тира II откроется на ${TIER_2_UNLOCK_PLAYER_LEVEL}-м уровне игрока`,
+        `Tier II tank unlocks at player level ${TIER_2_UNLOCK_PLAYER_LEVEL}`,
+      ),
     };
   }
 
@@ -1704,10 +1724,16 @@ function resolveTankPurchase(tankId: string, progress: GameProgress): TankPurcha
       free: true,
       scheme: 'green',
       icon: 'gift',
-      buttonLabel: 'ЗАБРАТЬ',
-      priceValue: 'ДАРОМ',
-      conditionText: `Бесплатно с ур. ${unlock.freeAtPlayerLevel}`,
-      hint: `Забрать бесплатно: доступно с ${unlock.freeAtPlayerLevel}-го уровня игрока`,
+      buttonLabel: tr('ЗАБРАТЬ', 'CLAIM'),
+      priceValue: tr('ДАРОМ', 'FREE'),
+      conditionText: tr(
+        `Бесплатно с ур. ${unlock.freeAtPlayerLevel}`,
+        `Free from level ${unlock.freeAtPlayerLevel}`,
+      ),
+      hint: tr(
+        `Забрать бесплатно: доступно с ${unlock.freeAtPlayerLevel}-го уровня игрока`,
+        `Claim for free: available from player level ${unlock.freeAtPlayerLevel}`,
+      ),
     };
   }
 
@@ -1717,12 +1743,20 @@ function resolveTankPurchase(tankId: string, progress: GameProgress): TankPurcha
     free: false,
     scheme: 'gold',
     icon: 'gem',
-    buttonLabel: `КУПИТЬ ${formatNumber(unlock.amount)}`,
+    buttonLabel: tr(`КУПИТЬ ${formatNumber(unlock.amount)}`, `BUY ${formatNumber(unlock.amount)}`),
     priceValue: formatNumber(unlock.amount),
-    conditionText: enough ? 'Можно купить' : 'Не хватает кристаллов',
+    conditionText: enough
+      ? tr('Можно купить', 'Can buy')
+      : tr('Не хватает кристаллов', 'Not enough gems'),
     hint: enough
-      ? `Купить за ${formatNumber(unlock.amount)} кристаллов`
-      : `Не хватает кристаллов: нужно ${formatNumber(unlock.amount)}, есть ${formatNumber(progress.gems)}`,
+      ? tr(
+          `Купить за ${formatNumber(unlock.amount)} кристаллов`,
+          `Buy for ${countEn(unlock.amount, 'gem', 'gems')}`,
+        )
+      : tr(
+          `Не хватает кристаллов: нужно ${formatNumber(unlock.amount)}, есть ${formatNumber(progress.gems)}`,
+          `Not enough gems: need ${countEn(unlock.amount, 'gem', 'gems')}, have ${countEn(progress.gems, 'gem', 'gems')}`,
+        ),
   };
 }
 
@@ -1751,7 +1785,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const gemsPill = createCurrencyPill({ kind: 'gems', value: lastProgress.gems });
 
   const backButton = createButton3D({
-    label: 'Назад',
+    label: tr('Назад', 'Back'),
     scheme: 'neutral',
     size: 'sm',
     icon: 'back',
@@ -1761,8 +1795,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       }
     },
   });
-  backButton.element.title = 'Вернуться к карте кампании';
-  backButton.element.setAttribute('aria-label', 'Назад к карте кампании');
+  backButton.element.title = tr('Вернуться к карте кампании', 'Return to campaign map');
+  backButton.element.setAttribute(
+    'aria-label',
+    tr('Назад к карте кампании', 'Back to campaign map'),
+  );
 
   const topbar = el(
     'header',
@@ -1771,7 +1808,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       'div',
       { className: 'tt-topbar__group' },
       backButton.element,
-      el('h1', { className: 'tt-title tt-hangar__title', text: 'Ангар' }),
+      el('h1', { className: 'tt-title tt-hangar__title', text: tr('Ангар', 'Hangar') }),
     ),
     el(
       'div',
@@ -1822,7 +1859,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   const artUid = nextHangarArtUid();
   const progressNav = createNavButton(
-    'Прогресс',
+    tr('Прогресс', 'Progress'),
     hangarProgressArt(`${artUid}-progress`),
     'tt-hangar__nav--progress',
     () => {
@@ -1833,7 +1870,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   progressNav.plate.append(progressDot.element);
 
   const achievementsNav = createNavButton(
-    'Достижения',
+    tr('Достижения', 'Achievements'),
     hangarAchievementsArt(`${artUid}-achievements`),
     'tt-hangar__nav--achievements',
     () => {
@@ -1844,7 +1881,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   achievementsNav.plate.append(achievementsDot.element);
 
   const skillsNav = createNavButton(
-    'Навыки',
+    tr('Навыки', 'Skills'),
     hangarSkillsArt(`${artUid}-skills`),
     'tt-hangar__nav--skills',
     () => {
@@ -1856,7 +1893,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   const sidebar = el(
     'aside',
-    { className: 'tt-hangar__side', attrs: { 'aria-label': 'Навигация ангара' } },
+    {
+      className: 'tt-hangar__side',
+      attrs: { 'aria-label': tr('Навигация ангара', 'Hangar navigation') },
+    },
     progressNav.element,
     achievementsNav.element,
     skillsNav.element,
@@ -1865,15 +1905,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   // --- Динамические области и всплывающая подсказка --------------------------
   const centerPanel = el('section', {
     className: 'tt-hangar__center',
-    attrs: { 'aria-label': 'Выбранный танк' },
+    attrs: { 'aria-label': tr('Выбранный танк', 'Selected tank') },
   });
   const statsPanel = el('aside', {
     className: 'tt-hangar__stats',
-    attrs: { 'aria-label': 'Характеристики танка' },
+    attrs: { 'aria-label': tr('Характеристики танка', 'Tank stats') },
   });
   const carouselEl = el('div', {
     className: 'tt-hangar__carousel',
-    attrs: { 'aria-label': 'Карусель танков' },
+    attrs: { 'aria-label': tr('Карусель танков', 'Tank carousel') },
   });
   const toastEl = el('div', {
     className: 'tt-hangar__toast',
@@ -1965,7 +2005,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       });
     } catch (error) {
       console.error('[Hangar] openWeaponModal failed', error);
-      showHint('Не удалось открыть меню оружия.');
+      showHint(tr('Не удалось открыть меню оружия.', 'Could not open the weapons menu.'));
       return;
     }
     weaponModal = handle;
@@ -2076,30 +2116,38 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
     if (!tank.unlocked) {
-      showHint('Сначала купите танк.');
+      showHint(tr('Сначала купите танк.', 'Buy the tank first.'));
       return;
     }
     const preview = getTankUpgradePreview(tankId, progress);
     if (!preview) {
-      showHint('Достигнут максимальный уровень танка.');
+      showHint(tr('Достигнут максимальный уровень танка.', 'Tank is at maximum level.'));
       return;
     }
     if (progress.coins < preview.cost) {
       showHint(
-        `Не хватает монет: нужно ${formatNumber(preview.cost)}, есть ${formatNumber(progress.coins)}.`,
+        tr(
+          `Не хватает монет: нужно ${formatNumber(preview.cost)}, есть ${formatNumber(progress.coins)}.`,
+          `Not enough coins: need ${countEn(preview.cost, 'coin', 'coins')}, have ${countEn(progress.coins, 'coin', 'coins')}.`,
+        ),
       );
       return;
     }
     const beforeStats = calculateTankStats(tankId, progress);
     if (!store.upgradeTank(tankId)) {
-      showHint('Не удалось улучшить танк.');
+      showHint(tr('Не удалось улучшить танк.', 'Could not upgrade the tank.'));
       return;
     }
     // store.upgradeTank() синхронно перерисовывает экран — запускаем празднование на новых DOM-узлах.
     const afterStats = calculateTankStats(tankId, store.getState().progress);
     playUpgradeCelebration(beforeStats, afterStats);
     const power = getPowerRating(tankId, store.getState().progress);
-    showHint(`«${config.name}» улучшен! Рейтинг мощи: ${formatNumber(power)}.`);
+    showHint(
+      tr(
+        `«${config.name}» улучшен! Рейтинг мощи: ${formatNumber(power)}.`,
+        `"${config.name}" upgraded! Power rating: ${formatNumber(power)}.`,
+      ),
+    );
   }
 
   function handleBuyTank(tankId: string): void {
@@ -2112,15 +2160,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
     if (!canBuyTank(progress, tankId)) {
-      showHint(resolveTankPurchase(tankId, progress)?.hint ?? 'Покупка сейчас недоступна.');
+      showHint(
+        resolveTankPurchase(tankId, progress)?.hint ??
+          tr('Покупка сейчас недоступна.', 'Purchase unavailable right now.'),
+      );
       return;
     }
     if (!store.buyTank(tankId)) {
-      showHint('Не удалось купить танк.');
+      showHint(tr('Не удалось купить танк.', 'Could not buy the tank.'));
       return;
     }
     store.selectTank(tankId);
-    showHint(`Танк «${config.name}» открыт и выбран!`);
+    showHint(
+      tr(`Танк «${config.name}» открыт и выбран!`, `Tank "${config.name}" unlocked and selected!`),
+    );
   }
 
   function handleSelectTank(tankId: string): void {
@@ -2144,7 +2197,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const starRow = el('div', {
       className: 'tt-hangar__stars',
-      attrs: { role: 'img', 'aria-label': `Звёзды танка: ${stars} из ${MAX_TANK_STARS}` },
+      attrs: {
+        role: 'img',
+        'aria-label': tr(
+          `Звёзды танка: ${stars} из ${MAX_TANK_STARS}`,
+          `Tank stars: ${stars} of ${MAX_TANK_STARS}`,
+        ),
+      },
     });
     for (let index = 0; index < MAX_TANK_STARS; index += 1) {
       const active = index < stars;
@@ -2168,7 +2227,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const strip = el('div', {
       className: 'tt-hangar__weapons',
-      attrs: { 'aria-label': 'Оружие танка' },
+      attrs: { 'aria-label': tr('Оружие танка', 'Tank weapons') },
     });
 
     const isSelectedTank = resolveSelectedTankId(progress) === tankId;
@@ -2183,7 +2242,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           ? config.weaponUnlockStars[index - INITIAL_UNLOCKED_WEAPON_SLOTS]
           : undefined;
       const unlockPhrase =
-        unlockStar !== undefined ? `при ${unlockStar} звёздах` : 'после повышения звёзд';
+        unlockStar !== undefined
+          ? tr(`при ${unlockStar} звёздах`, `at ${countEn(unlockStar, 'star', 'stars')}`)
+          : tr('после повышения звёзд', 'after raising stars');
 
       const weaponCost = unlocked ? getWeaponUpgradeCost(tankId, weaponId, progress) : null;
       const canAffordWeaponUpgrade =
@@ -2203,11 +2264,23 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           type: 'button',
           'data-weapon': weaponId,
           'aria-label': unlocked
-            ? `Оружие «${name}», уровень ${weaponLevel} из ${META_WEAPON_MAX_LEVEL}${selected ? ', выбрано для боя' : ''}. Открыть меню оружия`
-            : `Оружие «${name}» закрыто: откроется ${unlockPhrase}. Открыть меню оружия`,
+            ? tr(
+                `Оружие «${name}», уровень ${weaponLevel} из ${META_WEAPON_MAX_LEVEL}${selected ? ', выбрано для боя' : ''}. Открыть меню оружия`,
+                `Weapon "${name}", level ${weaponLevel} of ${META_WEAPON_MAX_LEVEL}${selected ? ', selected for battle' : ''}. Open weapons menu`,
+              )
+            : tr(
+                `Оружие «${name}» закрыто: откроется ${unlockPhrase}. Открыть меню оружия`,
+                `Weapon "${name}" locked: unlocks ${unlockPhrase}. Open weapons menu`,
+              ),
           title: unlocked
-            ? `${name} · ур. ${weaponLevel}/${META_WEAPON_MAX_LEVEL}${selected ? ' · выбрано для боя' : ''}`
-            : `${name} · откроется ${unlockPhrase} (сейчас звёзд: ${stars})`,
+            ? tr(
+                `${name} · ур. ${weaponLevel}/${META_WEAPON_MAX_LEVEL}${selected ? ' · выбрано для боя' : ''}`,
+                `${name} · lvl ${weaponLevel}/${META_WEAPON_MAX_LEVEL}${selected ? ' · selected for battle' : ''}`,
+              )
+            : tr(
+                `${name} · откроется ${unlockPhrase} (сейчас звёзд: ${stars})`,
+                `${name} · unlocks ${unlockPhrase} (current stars: ${stars})`,
+              ),
         },
         onClick: () => openWeapons(weaponId),
       });
@@ -2267,7 +2340,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el('span', {
           className: 'tt-hangar__tier-badge',
           text: tierLabel(config),
-          attrs: { title: `Тир ${config.tier}`, 'aria-label': `Тир ${config.tier}` },
+          attrs: {
+            title: tr(`Тир ${config.tier}`, `Tier ${config.tier}`),
+            'aria-label': tr(`Тир ${config.tier}`, `Tier ${config.tier}`),
+          },
         }),
         el('h2', { className: 'tt-hangar__name', text: config.name }),
       ),
@@ -2275,7 +2351,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         'div',
         {
           className: 'tt-hangar__power',
-          attrs: { title: 'Рейтинг Мощи', 'aria-label': `Рейтинг Мощи: ${formatNumber(power)}` },
+          attrs: {
+            title: tr('Рейтинг Мощи', 'Power Rating'),
+            'aria-label': tr(
+              `Рейтинг Мощи: ${formatNumber(power)}`,
+              `Power Rating: ${formatNumber(power)}`,
+            ),
+          },
         },
         icon('tank', POWER_ICON_SIZE),
         el('span', { text: formatNumber(power) }),
@@ -2294,8 +2376,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         className: `tt-hangar__star-progress${isMaxStars ? ' is-max' : ''}`,
         attrs: {
           title: isMaxStars
-            ? `Максимальная эволюция: ${MAX_TANK_STARS} звёзд`
-            : `Карточки для следующей звезды: ${starProgress.current}/${required}`,
+            ? tr(
+                `Максимальная эволюция: ${MAX_TANK_STARS} звёзд`,
+                `Max evolution: ${countEn(MAX_TANK_STARS, 'star', 'stars')}`,
+              )
+            : tr(
+                `Карточки для следующей звезды: ${starProgress.current}/${required}`,
+                `Cards to next star: ${starProgress.current}/${required}`,
+              ),
         },
       },
       el(
@@ -2305,8 +2393,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           attrs: {
             role: 'progressbar',
             'aria-label': isMaxStars
-              ? 'Максимальная звезда эволюции'
-              : `Прогресс до следующей звезды: ${starProgress.current} из ${required}`,
+              ? tr('Максимальная звезда эволюции', 'Max evolution star')
+              : tr(
+                  `Прогресс до следующей звезды: ${starProgress.current} из ${required}`,
+                  `Progress to next star: ${starProgress.current} of ${required}`,
+                ),
             'aria-valuemin': '0',
             'aria-valuemax': String(isMaxStars ? 100 : required),
             'aria-valuenow': String(isMaxStars ? 100 : starProgress.current),
@@ -2330,21 +2421,21 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }> = [
       {
         id: 'hp',
-        label: 'Щит · Броня',
+        label: tr('Щит · Броня', 'Shield · Armor'),
         iconName: 'shield',
         value: stats.hp,
         delta: deltas?.hp,
       },
       {
         id: 'damage',
-        label: 'Огонь · Урон',
+        label: tr('Огонь · Урон', 'Fire · Damage'),
         iconName: 'fire',
         value: stats.damage,
         delta: deltas?.damage,
       },
       {
         id: 'fuel',
-        label: 'Канистра · Топливо',
+        label: tr('Канистра · Топливо', 'Canister · Fuel'),
         iconName: 'canister',
         value: stats.fuel,
         delta: deltas?.fuel,
@@ -2365,8 +2456,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           className: 'tt-hangar__stat',
           attrs: {
             'data-stat': def.id,
-            title: `${def.label}: ${formatNumber(def.value)}${deltaText ? ` (следующий уровень ${deltaText})` : ''}`,
-            'aria-label': `${def.label}: ${formatNumber(def.value)}${deltaText ? `, прирост ${deltaText}` : ''}`,
+            title: tr(
+              `${def.label}: ${formatNumber(def.value)}${deltaText ? ` (следующий уровень ${deltaText})` : ''}`,
+              `${def.label}: ${formatNumber(def.value)}${deltaText ? ` (next level ${deltaText})` : ''}`,
+            ),
+            'aria-label': tr(
+              `${def.label}: ${formatNumber(def.value)}${deltaText ? `, прирост ${deltaText}` : ''}`,
+              `${def.label}: ${formatNumber(def.value)}${deltaText ? `, increase ${deltaText}` : ''}`,
+            ),
           },
         },
         iconWrap,
@@ -2382,25 +2479,26 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     if (!owned) {
       const purchase = resolveTankPurchase(tankId, progress);
+      const unavailable = tr('Покупка недоступна', 'Purchase unavailable');
       costEl = el(
         'div',
         {
           className: `tt-hangar__cost${purchase && !purchase.buyable ? ' is-short' : ''}`,
           attrs: {
-            title: purchase?.conditionText ?? 'Покупка недоступна',
-            'aria-label': purchase?.conditionText ?? 'Покупка недоступна',
+            title: purchase?.conditionText ?? unavailable,
+            'aria-label': purchase?.conditionText ?? unavailable,
           },
         },
         icon(purchase?.icon ?? 'lock', STAT_ICON_SIZE),
         el('span', {
           className: 'tt-hangar__cost-value',
-          text: purchase?.priceValue ?? 'НЕТ',
+          text: purchase?.priceValue ?? tr('НЕТ', 'N/A'),
         }),
       );
 
-      const buyTitle = purchase?.hint ?? 'Покупка недоступна';
+      const buyTitle = purchase?.hint ?? unavailable;
       actionButton = createButton3D({
-        label: purchase?.free ? 'ЗАБРАТЬ' : 'КУПИТЬ',
+        label: purchase?.free ? tr('ЗАБРАТЬ', 'CLAIM') : tr('КУПИТЬ', 'BUY'),
         scheme: purchase?.scheme ?? 'neutral',
         size: 'lg',
         icon: purchase?.buyable ? (purchase.icon ?? 'gift') : 'lock',
@@ -2417,15 +2515,22 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
       if (preview) {
         const isShort = progress.coins < preview.cost;
+        const costTitle = isShort
+          ? tr(
+              `Не хватает монет: нужно ${formatNumber(preview.cost)}, есть ${formatNumber(progress.coins)}`,
+              `Not enough coins: need ${countEn(preview.cost, 'coin', 'coins')}, have ${countEn(progress.coins, 'coin', 'coins')}`,
+            )
+          : tr(
+              `Цена улучшения: ${formatNumber(preview.cost)} монет`,
+              `Upgrade cost: ${countEn(preview.cost, 'coin', 'coins')}`,
+            );
         costEl = el(
           'div',
           {
             className: `tt-hangar__cost${isShort ? ' is-short' : ''}`,
             attrs: {
-              title: isShort
-                ? `Не хватает монет: нужно ${formatNumber(preview.cost)}, есть ${formatNumber(progress.coins)}`
-                : `Цена улучшения: ${formatNumber(preview.cost)} монет`,
-              'aria-label': `Цена улучшения: ${formatNumber(preview.cost)} монет`,
+              title: costTitle,
+              'aria-label': costTitle,
             },
           },
           icon('coin', STAT_ICON_SIZE),
@@ -2441,25 +2546,28 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           {
             className: 'tt-hangar__cost is-max',
             attrs: {
-              title: 'Максимальный уровень танка',
-              'aria-label': 'Максимальный уровень танка',
+              title: tr('Максимальный уровень танка', 'Max tank level'),
+              'aria-label': tr('Максимальный уровень танка', 'Max tank level'),
             },
           },
           icon('star', STAT_ICON_SIZE),
-          el('span', { className: 'tt-hangar__cost-value', text: 'МАКС' }),
+          el('span', { className: 'tt-hangar__cost-value', text: tr('МАКС', 'MAX') }),
         );
         buttonIcon = 'star';
       }
 
-      let upgradeTitle = 'Улучшить характеристики танка';
+      let upgradeTitle = tr('Улучшить характеристики танка', 'Upgrade tank stats');
       if (!preview) {
-        upgradeTitle = 'Достигнут максимальный уровень танка';
+        upgradeTitle = tr('Достигнут максимальный уровень танка', 'Tank has reached max level');
       } else if (!canUpgrade) {
-        upgradeTitle = `Не хватает монет: нужно ${formatNumber(preview.cost)}, есть ${formatNumber(progress.coins)}`;
+        upgradeTitle = tr(
+          `Не хватает монет: нужно ${formatNumber(preview.cost)}, есть ${formatNumber(progress.coins)}`,
+          `Not enough coins: need ${countEn(preview.cost, 'coin', 'coins')}, have ${countEn(progress.coins, 'coin', 'coins')}`,
+        );
       }
 
       actionButton = createButton3D({
-        label: 'УЛУЧШИТЬ',
+        label: tr('УЛУЧШИТЬ', 'UPGRADE'),
         scheme: 'green',
         size: 'lg',
         icon: buttonIcon,
@@ -2513,7 +2621,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       const tierBadge = el('span', {
         className: 'tt-hangar__tank-tier',
         text: tierLabel(config),
-        attrs: { 'aria-hidden': 'true', title: `Тир ${config.tier}` },
+        attrs: {
+          'aria-hidden': 'true',
+          title: tr(`Тир ${config.tier}`, `Tier ${config.tier}`),
+        },
       });
       const elementBadge = el(
         'span',
@@ -2544,7 +2655,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
               type: 'button',
               'data-tank': tankId,
               'aria-pressed': selected ? 'true' : 'false',
-              'aria-label': `${config.name}, тир ${config.tier}, звёзд: ${stars} из ${MAX_TANK_STARS}, уровень ${level}${selected ? ', выбран для боя' : '. Выбрать танк'}${canUpgradeNow ? '. Доступно улучшение' : ''}`,
+              'aria-label': tr(
+                `${config.name}, тир ${config.tier}, звёзд: ${stars} из ${MAX_TANK_STARS}, уровень ${level}${selected ? ', выбран для боя' : '. Выбрать танк'}${canUpgradeNow ? '. Доступно улучшение' : ''}`,
+                `${config.name}, tier ${config.tier}, stars: ${stars} of ${MAX_TANK_STARS}, level ${level}${selected ? ', selected for battle' : '. Select tank'}${canUpgradeNow ? '. Upgrade available' : ''}`,
+              ),
             },
             onClick: () => handleSelectTank(tankId),
           },
@@ -2561,14 +2675,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       const purchase = resolveTankPurchase(tankId, progress);
       const buyableNow = canBuyTank(progress, tankId);
       const buyButton = createButton3D({
-        label: purchase?.buttonLabel ?? 'КУПИТЬ',
+        label: purchase?.buttonLabel ?? tr('КУПИТЬ', 'BUY'),
         scheme: purchase?.scheme ?? 'neutral',
         size: 'sm',
         icon: purchase?.icon ?? 'lock',
         disabled: !purchase?.buyable,
         onClick: () => handleBuyTank(tankId),
       });
-      const buyHint = purchase?.hint ?? 'Покупка недоступна';
+      const buyHint = purchase?.hint ?? tr('Покупка недоступна', 'Purchase unavailable');
       buyButton.element.title = buyHint;
       buyButton.element.setAttribute(
         'aria-label',

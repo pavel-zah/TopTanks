@@ -336,7 +336,8 @@ const HUD_DESIGN = {
   fireRadius: 10,
   fireFontSize: 34,
   toggleFireGap: 10,
-  bottomMargin: 14,
+  // Нижний отступ группы «переключатель оружия + ОГОНЬ!» от safe-area: 42 = 14 × 3.
+  bottomMargin: 42,
   // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ» (CSS px, не масштабируется controlScale).
   selectorWidth: 300,
   selectorClosedMargin: 16,

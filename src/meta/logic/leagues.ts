@@ -2,6 +2,7 @@
 // и детерминированная таблица из 20 участников (19 ботов + игрок).
 // Без Phaser/DOM; вход не мутируется; сид таблицы зависит только от leagueIndex.
 
+import { tr } from '../../i18n.ts';
 import {
   AVATAR_IDS,
   DEFAULT_AVATAR_ID,
@@ -243,7 +244,7 @@ function buildLeagueBots(leagueIndex: number): LeagueTableRow[] {
     const power = Math.max(1, Math.round(240 + index * 35 + fraction * 260) + powerJitter);
     bots.push({
       id: `bot_${division.id}_${i + 1}`,
-      name: names[i] ?? `Боец ${i + 1}`,
+      name: names[i] ?? `${tr('Боец', 'Fighter')} ${i + 1}`,
       avatarId: AVATAR_IDS[(i + index) % AVATAR_IDS.length],
       tankId: TANK_IDS[(i * 2 + index) % TANK_IDS.length],
       power,

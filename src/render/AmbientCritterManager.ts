@@ -26,6 +26,7 @@ import type {
   CritterState,
 } from '../game/core/ambientCritters';
 import { DEPTH, textStyle, toPhaserColor } from '../ui/theme';
+import { tr } from '../i18n.ts';
 import type { VfxManager } from './VfxManager';
 
 const TAU = Math.PI * 2;
@@ -85,7 +86,9 @@ export const CRITTER_FX = {
   particleScaleMin: 0.55,
   particleScaleMax: 1.1,
   /** Мультяшная подпись «ПУФ!» над подброшенной зверюшкой. */
-  puffCaption: 'ПУФ!',
+  get puffCaption(): string {
+    return tr('ПУФ!', 'POOF!');
+  },
   puffCaptionLifeMs: 620,
   puffCaptionRisePx: 42,
   puffCaptionFontSize: 16,

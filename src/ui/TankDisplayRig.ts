@@ -9,6 +9,7 @@
 // Клик/тап по танку — отдача ствола, дульная вспышка и лёгкое приседание корпуса.
 // Стили интерактива (.tt-rig) лежат в HANGAR_CSS экрана Hangar.
 
+import { tr } from '../i18n.ts';
 import {
   buildTankLayers,
   getTankDisplayName,
@@ -532,7 +533,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
         return `<g id="${ids[key]}" data-layer="${layerName}" class="tt-rig__layer tt-rig__layer--${layerName}">${set.layers[key]}</g>`;
       })
       .join('');
-    const title = `${getTankDisplayName(tankId)}${golden ? ' (золотой скин)' : ''} — нажмите, чтобы выстрелить`;
+    const title = `${getTankDisplayName(tankId)}${golden ? tr(' (золотой скин)', ' (golden skin)') : ''}${tr(' — нажмите, чтобы выстрелить', ' — tap to fire')}`;
     const sparkles = set.sparkles
       ? `<g class="tt-rig__sparkles" aria-hidden="true" pointer-events="none">${set.sparkles}</g>`
       : '';

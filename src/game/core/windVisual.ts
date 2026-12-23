@@ -4,6 +4,7 @@
 // Импорт constants.ts с `.ts`, чтобы Node 24 запускал модуль без сборки.
 
 import { WIND } from '../constants.ts';
+import { tr } from '../../i18n.ts';
 
 /** Визуальная ступень ветра: штиль, слабый, сильный, шторм. */
 export type WindTier = 'calm' | 'weak' | 'strong' | 'storm';
@@ -169,7 +170,7 @@ export function resolveWindTier(absWind: number): WindTier {
 }
 
 function formatWindLabel(wind: number, tier: WindTier): string {
-  if (tier === 'calm') return 'ШТИЛЬ';
+  if (tier === 'calm') return tr('ШТИЛЬ', 'CALM');
   const rounded = Math.round(wind);
   return rounded > 0 ? `+${rounded}` : `${rounded}`;
 }

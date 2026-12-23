@@ -11,6 +11,7 @@ import {
 } from '../../index';
 import type { Button3DHandle, Button3DOptions, Button3DScheme, IconName } from '../../index';
 import type { ScreenContext, ScreenHandle } from '../../../../meta/app/contracts';
+import { tr } from '../../../../i18n.ts';
 import {
   CAPTAIN_DEFS,
   CAPTAINS_UNLOCK_PLAYER_LEVEL,
@@ -25,20 +26,16 @@ import type { GameProgress } from '../../../../meta/types.ts';
 
 const STYLE_ID = 'tt-metahub-captains-tab-styles';
 const TAB_HEADING_ID = 'tt-metahub-captains-title';
-const TAB_TITLE = 'КАПИТАНЫ';
-const CAPTAINS_LOCKED_TEXT = `Откроется на ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровне игрока`;
-const CAPTAIN_ACTIVE_BADGE = 'Активен';
-const CAPTAIN_UNLOCKED_BADGE = 'Открыт';
-const CAPTAIN_HIRE_BADGE = 'Доступен';
-const TOAST_CAPTAIN_UNLOCKED_PREFIX = 'Командир открыт: ';
-const TOAST_CAPTAIN_UNLOCK_FAILED = 'Не удалось открыть командира';
-const TOAST_CAPTAIN_SELECTED_PREFIX = 'Командир выбран: ';
-const TOAST_CAPTAIN_SELECT_FAILED = 'Не удалось выбрать командира';
-const TOAST_CAPTAIN_REMOVED = 'Активный командир снят';
-const TOAST_CAPTAIN_REMOVE_FAILED = 'Не удалось снять командира';
 const CAPTAIN_ICON_SIZE = 34;
 const CAPTAIN_LOCK_ICON_SIZE = 24;
 const COST_ICON_SIZE = 18;
+
+function getCaptainsLockedText(): string {
+  return tr(
+    `Откроется на ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровне игрока`,
+    `Unlocks at player level ${CAPTAINS_UNLOCK_PLAYER_LEVEL}`,
+  );
+}
 
 interface CaptainVisual {
   rarityLabel: string;
@@ -47,39 +44,52 @@ interface CaptainVisual {
   bonusText: string;
 }
 
-const DEFAULT_CAPTAIN_VISUAL: CaptainVisual = {
-  rarityLabel: 'Командир',
-  color: '#c4b5fd',
-  iconName: 'captain',
-  bonusText: 'Бонус капитана',
-};
+function getDefaultCaptainVisual(): CaptainVisual {
+  return {
+    rarityLabel: tr('Командир', 'Captain'),
+    color: '#c4b5fd',
+    iconName: 'captain',
+    bonusText: tr('Бонус капитана', 'Captain bonus'),
+  };
+}
 
-const CAPTAIN_VISUALS: Readonly<Record<string, CaptainVisual>> = {
-  sergeant: {
-    rarityLabel: 'Обычный',
-    color: '#cbd5e1',
-    iconName: 'fire',
-    bonusText: '+10% урон у бочек',
-  },
-  storm: {
-    rarityLabel: 'Редкий',
-    color: '#7dd3fc',
-    iconName: 'weapon',
-    bonusText: 'Ветер -30%',
-  },
-  cryo: {
-    rarityLabel: 'Эпический',
-    color: '#f0abfc',
-    iconName: 'snowflake',
-    bonusText: 'Ящики ближе на 25%',
-  },
-  titan: {
-    rarityLabel: 'Легендарный',
-    color: '#fde047',
-    iconName: 'crown',
-    bonusText: `Щит +${formatNumber(TITAN_SUDDEN_DEATH_SHIELD_HP)} HP`,
-  },
-};
+function getCaptainVisual(captainId: string): CaptainVisual {
+  switch (captainId) {
+    case 'sergeant':
+      return {
+        rarityLabel: tr('Обычный', 'Common'),
+        color: '#cbd5e1',
+        iconName: 'fire',
+        bonusText: tr('+10% урона у бочек', '+10% barrel damage'),
+      };
+    case 'storm':
+      return {
+        rarityLabel: tr('Редкий', 'Rare'),
+        color: '#7dd3fc',
+        iconName: 'weapon',
+        bonusText: tr('Ветер -30%', 'Wind -30%'),
+      };
+    case 'cryo':
+      return {
+        rarityLabel: tr('Эпический', 'Epic'),
+        color: '#f0abfc',
+        iconName: 'snowflake',
+        bonusText: tr('Ящики ближе на 25%', 'Crates 25% closer'),
+      };
+    case 'titan':
+      return {
+        rarityLabel: tr('Легендарный', 'Legendary'),
+        color: '#fde047',
+        iconName: 'crown',
+        bonusText: tr(
+          `Щит +${formatNumber(TITAN_SUDDEN_DEATH_SHIELD_HP)} HP`,
+          `Shield +${formatNumber(TITAN_SUDDEN_DEATH_SHIELD_HP)} HP`,
+        ),
+      };
+    default:
+      return getDefaultCaptainVisual();
+  }
+}
 
 const CAPTAINS_CSS = `
 .tt-metahub-captains {
@@ -804,13 +814,13 @@ function ensureCaptainsStyles(): void {
 function crystalsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
+  let ruWord = 'кристаллов';
   if (mod10 === 1 && mod100 !== 11) {
-    return 'кристалл';
+    ruWord = 'кристалл';
+  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    ruWord = 'кристалла';
   }
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return 'кристалла';
-  }
-  return 'кристаллов';
+  return tr(ruWord, count === 1 ? 'crystal' : 'crystals');
 }
 
 function toNonNegativeInt(value: number): number {
@@ -833,7 +843,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
     { className: 'tt-metahub-captains__head' },
     el('h2', {
       className: 'tt-metahub-captains__title',
-      text: TAB_TITLE,
+      text: tr('КАПИТАНЫ', 'CAPTAINS'),
       attrs: { id: TAB_HEADING_ID },
     }),
     headerBadgeEl,
@@ -865,25 +875,36 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       return;
     }
     if (ctx.store.unlockCaptain(def.id)) {
-      ctx.toast(`${TOAST_CAPTAIN_UNLOCKED_PREFIX}${def.title}`);
+      ctx.toast(
+        tr(`Командир открыт: ${def.title}`, `Captain unlocked: ${def.title}`),
+      );
       return;
     }
     const progress = ctx.store.getState().progress;
     if (!isCaptainsUnlocked(progress)) {
-      ctx.toast(CAPTAINS_LOCKED_TEXT);
+      ctx.toast(getCaptainsLockedText());
       return;
     }
     if (progress.meta.unlockedCaptains.includes(def.id)) {
-      ctx.toast(`Командир уже открыт: ${def.title}`);
+      ctx.toast(
+        tr(`Командир уже открыт: ${def.title}`, `Captain already unlocked: ${def.title}`),
+      );
       return;
     }
     const gems = toNonNegativeInt(progress.gems);
     if (def.gemCost > gems) {
       const short = def.gemCost - gems;
-      ctx.toast(`Не хватает ${formatNumber(short)} ${crystalsWord(short)} на командира «${def.title}»`);
+      ctx.toast(
+        tr(
+          `Не хватает ${formatNumber(short)} ${crystalsWord(short)} на командира «${def.title}»`,
+          `Need ${formatNumber(short)} more ${crystalsWord(short)} to unlock captain "${def.title}"`,
+        ),
+      );
       return;
     }
-    ctx.toast(`${TOAST_CAPTAIN_UNLOCK_FAILED}: ${def.title}`);
+    ctx.toast(
+      tr(`Не удалось открыть командира: ${def.title}`, `Failed to unlock captain: ${def.title}`),
+    );
   }
 
   function handleSelectCaptain(captainId: string | null, def: CaptainDef): void {
@@ -892,12 +913,19 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
     }
     if (ctx.store.selectCaptain(captainId)) {
       ctx.toast(
-        captainId === null ? TOAST_CAPTAIN_REMOVED : `${TOAST_CAPTAIN_SELECTED_PREFIX}${def.title}`,
+        captainId === null
+          ? tr('Активный командир снят', 'Active captain removed')
+          : tr(`Командир выбран: ${def.title}`, `Captain selected: ${def.title}`),
       );
       return;
     }
     ctx.toast(
-      captainId === null ? TOAST_CAPTAIN_REMOVE_FAILED : `${TOAST_CAPTAIN_SELECT_FAILED}: ${def.title}`,
+      captainId === null
+        ? tr('Не удалось снять командира', 'Failed to remove captain')
+        : tr(
+            `Не удалось выбрать командира: ${def.title}`,
+            `Failed to select captain: ${def.title}`,
+          ),
     );
   }
 
@@ -909,7 +937,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
         'span',
         { className: 'tt-metahub-captain-cost is-free' },
         icon('gift', COST_ICON_SIZE),
-        el('span', { text: 'Бесплатно' }),
+        el('span', { text: tr('Бесплатно', 'Free') }),
       );
     }
     const gems = toNonNegativeInt(gemsValue);
@@ -918,7 +946,9 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       'span',
       {
         className: short ? 'tt-metahub-captain-cost is-short' : 'tt-metahub-captain-cost',
-        attrs: { title: `Кристаллы: ${formatNumber(def.gemCost)}` },
+        attrs: {
+          title: tr(`Кристаллы: ${formatNumber(def.gemCost)}`, `Crystals: ${formatNumber(def.gemCost)}`),
+        },
       },
       icon('gem', COST_ICON_SIZE),
       el('span', { text: formatNumber(def.gemCost) }),
@@ -926,7 +956,8 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
   }
 
   function createLockedCaptainCard(def: CaptainDef): HTMLElement {
-    const visual = CAPTAIN_VISUALS[def.id] ?? DEFAULT_CAPTAIN_VISUAL;
+    const visual = getCaptainVisual(def.id);
+    const lockedText = getCaptainsLockedText();
     const emblem = el('span', {
       className: 'tt-metahub-captain-card__emblem',
       attrs: { 'aria-hidden': 'true' },
@@ -945,7 +976,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
         className: 'tt-metahub-captain-card is-locked-level',
         attrs: {
           'aria-disabled': 'true',
-          'aria-label': `${def.title}, ${visual.rarityLabel}. ${CAPTAINS_LOCKED_TEXT}`,
+          'aria-label': `${def.title}, ${visual.rarityLabel}. ${lockedText}`,
           title: def.description,
         },
         dataset: { captain: def.id },
@@ -975,7 +1006,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
           'span',
           { className: 'tt-metahub-captain-card__locked' },
           icon('lock', 14),
-          el('span', { text: CAPTAINS_LOCKED_TEXT }),
+          el('span', { text: lockedText }),
         ),
       ),
     );
@@ -987,7 +1018,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
     unlocked: boolean,
     active: boolean,
   ): HTMLElement {
-    const visual = CAPTAIN_VISUALS[def.id] ?? DEFAULT_CAPTAIN_VISUAL;
+    const visual = getCaptainVisual(def.id);
     const isActive = unlocked && active;
 
     const emblem = el('span', {
@@ -1016,19 +1047,19 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       const badge = el('span', {
         className: 'tt-metahub-captain-card__status tt-metahub-captain-card__status--active',
       });
-      badge.append(icon('check', 12), el('span', { text: CAPTAIN_ACTIVE_BADGE }));
+      badge.append(icon('check', 12), el('span', { text: tr('Активен', 'Active') }));
       head.append(badge);
     } else if (unlocked) {
       const badge = el('span', {
         className: 'tt-metahub-captain-card__status tt-metahub-captain-card__status--unlocked',
       });
-      badge.append(icon('check', 12), el('span', { text: CAPTAIN_UNLOCKED_BADGE }));
+      badge.append(icon('check', 12), el('span', { text: tr('Открыт', 'Unlocked') }));
       head.append(badge);
     } else {
       const badge = el('span', {
         className: 'tt-metahub-captain-card__status tt-metahub-captain-card__status--hire',
       });
-      badge.append(icon('plus', 12), el('span', { text: CAPTAIN_HIRE_BADGE }));
+      badge.append(icon('plus', 12), el('span', { text: tr('Доступен', 'Available') }));
       head.append(badge);
     }
 
@@ -1043,26 +1074,32 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       footer.append(createCaptainCost(def, progress.gems, true));
       if (isActive) {
         const button = addActionButton({
-          label: 'Снять',
+          label: tr('Снять', 'Remove'),
           scheme: 'neutral',
           size: 'sm',
           className: 'tt-metahub-captain-card__btn',
           onClick: () => handleSelectCaptain(null, def),
         });
-        const hint = `Снять активного командира «${def.title}»`;
+        const hint = tr(
+          `Снять активного командира «${def.title}»`,
+          `Remove active captain "${def.title}"`,
+        );
         button.element.title = hint;
         button.element.setAttribute('aria-label', hint);
         footer.append(button.element);
       } else {
         const button = addActionButton({
-          label: 'Выбрать',
+          label: tr('Выбрать', 'Select'),
           scheme: 'green',
           size: 'sm',
           icon: 'check',
           className: 'tt-metahub-captain-card__btn',
           onClick: () => handleSelectCaptain(def.id, def),
         });
-        const hint = `Сделать командира «${def.title}» активным`;
+        const hint = tr(
+          `Сделать командира «${def.title}» активным`,
+          `Make captain "${def.title}" active`,
+        );
         button.element.title = hint;
         button.element.setAttribute('aria-label', hint);
         footer.append(button.element);
@@ -1072,7 +1109,12 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       const paid = def.gemCost > 0;
       const scheme: Button3DScheme = paid ? 'gold' : 'green';
       const button = addActionButton({
-        label: paid ? `Открыть за ${formatNumber(def.gemCost)}` : 'Открыть',
+        label: paid
+          ? tr(
+              `Открыть за ${formatNumber(def.gemCost)}`,
+              `Unlock for ${formatNumber(def.gemCost)}`,
+            )
+          : tr('Открыть', 'Unlock'),
         scheme,
         size: 'sm',
         icon: paid ? 'gem' : 'gift',
@@ -1082,24 +1124,42 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       });
       if (canUnlock) {
         const hint = paid
-          ? `Открыть командира «${def.title}» за ${formatNumber(def.gemCost)} ${crystalsWord(def.gemCost)}`
-          : `Открыть бесплатного командира «${def.title}»`;
+          ? tr(
+              `Открыть командира «${def.title}» за ${formatNumber(def.gemCost)} ${crystalsWord(def.gemCost)}`,
+              `Unlock captain "${def.title}" for ${formatNumber(def.gemCost)} ${crystalsWord(def.gemCost)}`,
+            )
+          : tr(
+              `Открыть бесплатного командира «${def.title}»`,
+              `Unlock free captain "${def.title}"`,
+            );
         button.element.title = hint;
         button.element.setAttribute('aria-label', hint);
       } else {
         const gems = toNonNegativeInt(progress.gems);
         const short = Math.max(0, def.gemCost - gems);
         const hint = paid
-          ? `Не хватает ${formatNumber(short)} ${crystalsWord(short)} (цена ${formatNumber(def.gemCost)}, у вас ${formatNumber(gems)})`
-          : 'Командир сейчас недоступен';
+          ? tr(
+              `Не хватает ${formatNumber(short)} ${crystalsWord(short)} (цена ${formatNumber(def.gemCost)}, у вас ${formatNumber(gems)})`,
+              `Need ${formatNumber(short)} more ${crystalsWord(short)} (price ${formatNumber(def.gemCost)}, you have ${formatNumber(gems)})`,
+            )
+          : tr('Командир сейчас недоступен', 'Captain is currently unavailable');
         button.element.title = hint;
         button.element.setAttribute(
           'aria-label',
-          `Открыть командира «${def.title}» пока нельзя: ${hint}`,
+          tr(
+            `Открыть командира «${def.title}» пока нельзя: ${hint}`,
+            `Cannot unlock captain "${def.title}" yet: ${hint}`,
+          ),
         );
       }
       footer.append(createCaptainCost(def, progress.gems, false), button.element);
     }
+
+    const statusSuffix = isActive
+      ? tr('. Активен', '. Active')
+      : unlocked
+        ? tr('. Открыт', '. Unlocked')
+        : tr('. Доступен для найма', '. Available for hire');
 
     return el(
       'article',
@@ -1108,9 +1168,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
           unlocked ? ' is-unlocked' : ' is-hire'
         }`,
         attrs: {
-          'aria-label': `${def.title}, ${visual.rarityLabel}${
-            isActive ? '. Активен' : unlocked ? '. Открыт' : '. Доступен для найма'
-          }`,
+          'aria-label': `${def.title}, ${visual.rarityLabel}${statusSuffix}`,
           title: def.description,
         },
         dataset: { captain: def.id },
@@ -1140,10 +1198,13 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       el(
         'div',
         { className: 'tt-metahub-captains__lock-body' },
-        el('p', { className: 'tt-metahub-captains__lock-title', text: CAPTAINS_LOCKED_TEXT }),
+        el('p', { className: 'tt-metahub-captains__lock-title', text: getCaptainsLockedText() }),
         el('p', {
           className: 'tt-metahub-captains__lock-text',
-          text: `Ваш уровень: ${level}. Нужен ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровень.`,
+          text: tr(
+            `Ваш уровень: ${level}. Нужен ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровень.`,
+            `Your level: ${level}. Required level: ${CAPTAINS_UNLOCK_PLAYER_LEVEL}.`,
+          ),
         }),
       ),
     );
@@ -1157,11 +1218,19 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       headerBadgeEl.className = 'tt-metahub-captains__badge is-locked';
       headerBadgeEl.append(
         icon('lock', 18),
-        el('span', { text: `Нужен ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровень` }),
+        el('span', {
+          text: tr(
+            `Нужен ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровень`,
+            `Level ${CAPTAINS_UNLOCK_PLAYER_LEVEL} required`,
+          ),
+        }),
       );
       headerBadgeEl.setAttribute(
         'aria-label',
-        `Капитаны откроются на ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровне игрока`,
+        tr(
+          `Капитаны откроются на ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровне игрока`,
+          `Captains unlock at player level ${CAPTAINS_UNLOCK_PLAYER_LEVEL}`,
+        ),
       );
       return;
     }
@@ -1170,11 +1239,19 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
     headerBadgeEl.className = 'tt-metahub-captains__badge';
     headerBadgeEl.append(
       icon('captain', 18),
-      el('span', { text: `Нанято: ${hiredCount} / ${CAPTAIN_DEFS.length}` }),
+      el('span', {
+        text: tr(
+          `Нанято: ${hiredCount} / ${CAPTAIN_DEFS.length}`,
+          `Hired: ${hiredCount} / ${CAPTAIN_DEFS.length}`,
+        ),
+      }),
     );
     headerBadgeEl.setAttribute(
       'aria-label',
-      `Нанято капитанов: ${hiredCount} из ${CAPTAIN_DEFS.length}`,
+      tr(
+        `Нанято капитанов: ${hiredCount} из ${CAPTAIN_DEFS.length}`,
+        `Captains hired: ${hiredCount} of ${CAPTAIN_DEFS.length}`,
+      ),
     );
   }
 

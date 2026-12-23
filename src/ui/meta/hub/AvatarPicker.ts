@@ -11,23 +11,28 @@ import {
 import type { AvatarDef, AvatarRarity } from '../../../meta/config/avatars.ts';
 import { isAvatarUnlocked } from '../../../meta/logic/avatars.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-s6c-avatar-picker-styles';
-const MODAL_TITLE = 'Аватар';
 const AVATAR_ART_SIZE = 64;
 const CHECK_ICON_SIZE = 12;
 const LOCK_ICON_SIZE = 15;
-const LOCKED_TOAST = 'Аватар можно выбить из сундука';
-const SELECTED_TOAST = 'Аватар выбран';
-const SELECT_FAILED_TOAST = 'Не удалось выбрать аватар';
-const LOCKED_HINT = 'Выпадает из сундуков';
 
-const RARITY_LABELS: Readonly<Record<AvatarRarity, string>> = {
-  common: 'Обычный',
-  rare: 'Редкий',
-  epic: 'Эпический',
-  legendary: 'Легендарный',
+const RARITY_LABELS: Readonly<Record<AvatarRarity, { ru: string; en: string }>> = {
+  common: { ru: 'Обычный', en: 'Common' },
+  rare: { ru: 'Редкий', en: 'Rare' },
+  epic: { ru: 'Эпический', en: 'Epic' },
+  legendary: { ru: 'Легендарный', en: 'Legendary' },
 };
+
+function getRarityLabel(rarity: AvatarRarity): string {
+  const label = RARITY_LABELS[rarity];
+  return tr(label.ru, label.en);
+}
+
+function getLockedHint(): string {
+  return tr('Выпадает из сундуков', 'Drops from chests');
+}
 
 const AVATARS_CSS = `
 .tt-avatars-modal {
@@ -367,7 +372,10 @@ export function openAvatarPicker(
   });
   const gridEl = el('div', {
     className: 'tt-avatars__grid',
-    attrs: { role: 'group', 'aria-label': 'Коллекция аватаров' },
+    attrs: {
+      role: 'group',
+      'aria-label': tr('Коллекция аватаров', 'Avatar collection'),
+    },
   });
 
   const content = el(
@@ -378,18 +386,25 @@ export function openAvatarPicker(
       { className: 'tt-avatars__summary' },
       el('p', {
         className: 'tt-avatars__hint',
-        text: 'Открытые аватары можно выбрать. Закрытые выпадают из сундуков.',
+        text: tr(
+          'Открытые аватары можно выбрать. Закрытые выпадают из сундуков.',
+          'Unlocked avatars can be selected. Locked avatars drop from chests.',
+        ),
       }),
       counterEl,
     ),
     gridEl,
   );
 
+  function lockedToast(): string {
+    return tr('Аватар можно выбить из сундука', 'Avatars can be obtained from chests');
+  }
+
   function handleLockedClick(): void {
     if (closed || destroyed) {
       return;
     }
-    ctx.toast(LOCKED_TOAST);
+    ctx.toast(lockedToast());
   }
 
   function handleUnlockedClick(def: AvatarDef): void {
@@ -398,15 +413,15 @@ export function openAvatarPicker(
     }
     const current = ctx.store.getState().progress;
     if (!isAvatarUnlocked(current, def.id)) {
-      ctx.toast(LOCKED_TOAST);
+      ctx.toast(lockedToast());
       return;
     }
     const ok = ctx.store.selectAvatar(def.id);
     if (!ok) {
-      ctx.toast(SELECT_FAILED_TOAST);
+      ctx.toast(tr('Не удалось выбрать аватар', 'Could not select avatar'));
       return;
     }
-    ctx.toast(SELECTED_TOAST);
+    ctx.toast(tr('Аватар выбран', 'Avatar selected'));
     modalHandle.close();
   }
 
@@ -414,7 +429,8 @@ export function openAvatarPicker(
     const unlocked = isAvatarUnlocked(progress, def.id);
     const selected = unlocked && progress.selectedAvatarId === def.id;
     const rarityColor = AVATAR_RARITY_COLORS[def.rarity];
-    const rarityLabel = RARITY_LABELS[def.rarity];
+    const rarityLabel = getRarityLabel(def.rarity);
+    const lockedHint = getLockedHint();
 
     const classes = ['tt-avatars__card'];
     classes.push(unlocked ? 'is-unlocked' : 'is-locked');
@@ -442,22 +458,31 @@ export function openAvatarPicker(
 
     const nameEl = el('span', { className: 'tt-avatars__name', text: def.name });
     const rarityEl = el('span', { className: 'tt-avatars__rarity', text: rarityLabel });
-    let statusText = 'Открыт';
+    let statusText = tr('Открыт', 'Unlocked');
     if (!unlocked) {
-      statusText = LOCKED_HINT;
+      statusText = lockedHint;
     } else if (selected) {
-      statusText = 'Выбран';
+      statusText = tr('Выбран', 'Selected');
     }
     const statusClass = unlocked ? 'tt-avatars__status' : 'tt-avatars__status tt-avatars__status--locked';
     const statusEl = el('span', { className: statusClass, text: statusText });
 
     let ariaLabel: string;
     if (!unlocked) {
-      ariaLabel = `${def.name}, ${rarityLabel}. Закрыт: ${LOCKED_HINT.toLowerCase()}`;
+      ariaLabel = tr(
+        `${def.name}, ${rarityLabel}. Закрыт: ${lockedHint.toLowerCase()}`,
+        `${def.name}, ${rarityLabel}. Locked: ${lockedHint.toLowerCase()}`,
+      );
     } else if (selected) {
-      ariaLabel = `${def.name}, ${rarityLabel}. Выбран`;
+      ariaLabel = tr(
+        `${def.name}, ${rarityLabel}. Выбран`,
+        `${def.name}, ${rarityLabel}. Selected`,
+      );
     } else {
-      ariaLabel = `${def.name}, ${rarityLabel}. Открыт. Выбрать аватар`;
+      ariaLabel = tr(
+        `${def.name}, ${rarityLabel}. Открыт. Выбрать аватар`,
+        `${def.name}, ${rarityLabel}. Unlocked. Select avatar`,
+      );
     }
 
     return el(
@@ -468,7 +493,7 @@ export function openAvatarPicker(
           type: 'button',
           'aria-label': ariaLabel,
           'aria-pressed': selected ? 'true' : 'false',
-          title: unlocked ? def.description : `${LOCKED_HINT}`,
+          title: unlocked ? def.description : lockedHint,
         },
         dataset: {
           avatarId: def.id,
@@ -487,7 +512,10 @@ export function openAvatarPicker(
 
   function render(progress: GameProgress): void {
     const opened = countUnlocked(progress);
-    counterEl.textContent = `Открыто ${opened} из ${AVATAR_DEFS.length}`;
+    counterEl.textContent = tr(
+      `Открыто ${opened} из ${AVATAR_DEFS.length}`,
+      `Unlocked ${opened} of ${AVATAR_DEFS.length}`,
+    );
     clear(gridEl);
     const fragment = document.createDocumentFragment();
     for (const def of AVATAR_DEFS) {
@@ -512,7 +540,7 @@ export function openAvatarPicker(
   render(ctx.store.getState().progress);
 
   const modalHandle = createModal({
-    title: MODAL_TITLE,
+    title: tr('Аватар', 'Avatar'),
     content,
     dismissible: true,
     className: 'tt-avatars-modal',

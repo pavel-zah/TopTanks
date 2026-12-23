@@ -902,6 +902,98 @@ test('HUD: топливо в нижнем ряду или над группой 
   assert.ok(rowCases > 0 && aboveCases > 0, 'проверены оба режима топлива');
 });
 
+test('HUD: группа «переключатель + ОГОНЬ!» отступает от safe-area на 42 design px и не пересекается с другими элементами', () => {
+  for (const c of HUD_CASES) {
+    const safe = normalizeSafeArea(c.safe);
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const groupLeft = Math.min(
+      L.weaponToggleX - L.weaponToggleWidth / 2,
+      L.fireX - L.fireWidth / 2,
+    );
+    const groupRight = Math.max(
+      L.weaponToggleX + L.weaponToggleWidth / 2,
+      L.fireX + L.fireWidth / 2,
+    );
+    const groupTop = Math.min(
+      L.weaponToggleY - L.weaponToggleHeight / 2,
+      L.fireY - L.fireHeight / 2,
+    );
+    const groupBottom = Math.max(
+      L.weaponToggleY + L.weaponToggleHeight / 2,
+      L.fireY + L.fireHeight / 2,
+    );
+    assertClose(
+      c.h - safe.bottom - groupBottom,
+      42 * L.controlScale,
+      1e-6,
+      `${c.name}: нижний отступ группы 42 design px`,
+    );
+
+    // Группа не пересекает блок УГОЛ/СИЛА и шкалу силы.
+    const pillsLeft = L.anglePillX - L.aimPillWidth / 2;
+    const pillsRight = L.powerPillX + L.aimPillWidth / 2;
+    const pillsTop = L.aimPillY - L.aimPillHeight / 2;
+    const pillsBottom = L.aimPillY + L.aimPillHeight / 2;
+    const overlapsPills =
+      groupLeft < pillsRight &&
+      groupRight > pillsLeft &&
+      groupTop < pillsBottom &&
+      groupBottom > pillsTop;
+    assert.ok(!overlapsPills, `${c.name}: группа не пересекает УГОЛ/СИЛУ`);
+
+    // Группа не пересекает зоны захвата обоих стиков.
+    for (const [name, sx, sy] of [
+      ['left', L.leftStickX, L.leftStickY],
+      ['right', L.rightStickX, L.rightStickY],
+    ]) {
+      assert.ok(
+        !rectIntersectsCircle(
+          sx,
+          sy,
+          L.stickHitRadius,
+          groupLeft,
+          groupTop,
+          groupRight,
+          groupBottom,
+        ),
+        `${c.name}: группа не пересекает зону ${name} стика`,
+      );
+    }
+
+    // Группа ниже верхнего HUD (таймер, пауза, обзор, ветер, центральная плашка).
+    const topHudBottom = Math.max(
+      L.timerY + L.timerHeight,
+      L.pauseY + L.pauseHeight / 2,
+      L.viewButtonY + L.viewButtonHeight / 2,
+      L.windBarY + L.windBarHeight,
+      L.centerPillY + L.centerPillHeight / 2,
+    );
+    assert.ok(
+      groupTop >= topHudBottom + 0.5,
+      `${c.name}: группа ниже верхнего HUD`,
+    );
+
+    // Группа не пересекает топливо (в нижнем ряду или поднятое над группой).
+    if (L.fuelAboveGroup) {
+      assert.ok(
+        L.fuelY + L.fuelHeight / 2 <= groupTop - 0.5,
+        `${c.name}: поднятое топливо выше группы`,
+      );
+    } else {
+      assert.ok(
+        L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft - 0.5,
+        `${c.name}: топливо в ряду левее группы`,
+      );
+    }
+  }
+});
+
 test('HUD: нижний ряд адаптивно ужимается только на тесных экранах', () => {
   const wide = computeHudLayout({
     cssWidth: 1280,

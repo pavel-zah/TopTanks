@@ -35,6 +35,7 @@ import {
   isHangarWeaponUnlocked,
 } from '../../../meta/logic/selectors.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-s8-weapon-modal';
 const HINT_DURATION_MS = 2200;
@@ -705,6 +706,11 @@ function toFiniteInt(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : fallback;
 }
 
+// Английское число с существительным: 1 coin / 2 coins.
+function countEn(count: number, singular: string, plural: string): string {
+  return `${formatNumber(count)} ${Math.abs(Math.round(count)) === 1 ? singular : plural}`;
+}
+
 // Уникальная иконка оружия по ключу из конфига; fallback — базовая иконка 'weapon'.
 function resolveWeaponIcon(iconKey: string | undefined): IconName {
   if (!iconKey) {
@@ -787,34 +793,47 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
     const meta = getMetaWeapon(weaponId);
     const name = meta?.name ?? weaponId;
     if (!tank || !tank.unlocked) {
-      showHint('Танк ещё не открыт.');
+      showHint(tr('Танк ещё не открыт.', 'Tank is not unlocked yet.'));
       return;
     }
     if (!config.weaponIds.includes(weaponId)) {
-      showHint('Это оружие принадлежит другому танку.');
+      showHint(tr('Это оружие принадлежит другому танку.', 'This weapon belongs to another tank.'));
       return;
     }
     if (!isHangarWeaponUnlocked(tankId, weaponId, progress)) {
-      showHint(`«${name}» откроется ${describeUnlockStars(weaponId)}.`);
+      showHint(
+        tr(
+          `«${name}» откроется ${describeUnlockStars(weaponId)}.`,
+          `"${name}" unlocks ${describeUnlockStars(weaponId)}.`,
+        ),
+      );
       return;
     }
     const cost = getWeaponUpgradeCost(tankId, weaponId, progress);
     if (cost === null) {
-      showHint(`«${name}»: максимальный уровень.`);
+      showHint(tr(`«${name}»: максимальный уровень.`, `"${name}": max level.`));
       return;
     }
     if (progress.parts < cost) {
       showHint(
-        `Не хватает шестерёнок: нужно ${formatNumber(cost)}, есть ${formatNumber(progress.parts)}.`,
+        tr(
+          `Не хватает шестерёнок: нужно ${formatNumber(cost)}, есть ${formatNumber(progress.parts)}.`,
+          `Not enough gears: need ${countEn(cost, 'gear', 'gears')}, have ${countEn(progress.parts, 'gear', 'gears')}.`,
+        ),
       );
       return;
     }
     if (!store.upgradeWeapon(tankId, weaponId)) {
-      showHint('Не удалось улучшить оружие.');
+      showHint(tr('Не удалось улучшить оружие.', 'Could not upgrade the weapon.'));
       return;
     }
     const level = getWeaponLevel(tankId, weaponId, store.getState().progress);
-    showHint(`«${name}» улучшено до уровня ${level}/${META_WEAPON_MAX_LEVEL}!`);
+    showHint(
+      tr(
+        `«${name}» улучшено до уровня ${level}/${META_WEAPON_MAX_LEVEL}!`,
+        `"${name}" upgraded to level ${level}/${META_WEAPON_MAX_LEVEL}!`,
+      ),
+    );
   }
 
   function handleSelect(weaponId: string): void {
@@ -826,15 +845,20 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
     const meta = getMetaWeapon(weaponId);
     const name = meta?.name ?? weaponId;
     if (!tank || !tank.unlocked) {
-      showHint('Танк ещё не открыт.');
+      showHint(tr('Танк ещё не открыт.', 'Tank is not unlocked yet.'));
       return;
     }
     if (!isHangarWeaponUnlocked(tankId, weaponId, progress)) {
-      showHint(`«${name}» откроется ${describeUnlockStars(weaponId)}.`);
+      showHint(
+        tr(
+          `«${name}» откроется ${describeUnlockStars(weaponId)}.`,
+          `"${name}" unlocks ${describeUnlockStars(weaponId)}.`,
+        ),
+      );
       return;
     }
     store.selectWeapon(tankId, weaponId);
-    showHint(`«${name}» выбрано для боя.`);
+    showHint(tr(`«${name}» выбрано для боя.`, `"${name}" selected for battle.`));
   }
 
   // Сколько звёзд нужно для открытия слота (null — базовый слот или нет данных).
@@ -849,7 +873,9 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
 
   function describeUnlockStars(weaponId: string): string {
     const unlockStar = resolveUnlockStars(weaponId);
-    return unlockStar !== null ? `при ${unlockStar} звёздах` : 'после повышения звёзд';
+    return unlockStar !== null
+      ? tr(`при ${unlockStar} звёздах`, `at ${countEn(unlockStar, 'star', 'stars')}`)
+      : tr('после повышения звёзд', 'after raising stars');
   }
 
   function renderMastery(progress: GameProgress): HTMLElement {
@@ -869,10 +895,16 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       const stateEl = el('span', { className: 'tt-weapon__bonus-state' });
       stateEl.append(icon(stateIcon, BONUS_STATE_ICON_SIZE));
       const tooltip = active
-        ? `Активно: ${bonus.label}`
+        ? tr(`Активно: ${bonus.label}`, `Active: ${bonus.label}`)
         : isNext
-          ? `Следующая цель: ${bonus.threshold} апгрейдов — ${bonus.label}`
-          : `Откроется на ${bonus.threshold} апгрейдах: ${bonus.label}`;
+          ? tr(
+              `Следующая цель: ${bonus.threshold} апгрейдов — ${bonus.label}`,
+              `Next goal: ${countEn(bonus.threshold, 'upgrade', 'upgrades')} — ${bonus.label}`,
+            )
+          : tr(
+              `Откроется на ${bonus.threshold} апгрейдах: ${bonus.label}`,
+              `Unlocks at ${countEn(bonus.threshold, 'upgrade', 'upgrades')}: ${bonus.label}`,
+            );
       const thresholdEl = el(
         'span',
         { className: 'tt-weapon__bonus-threshold' },
@@ -886,7 +918,10 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
             className: `tt-weapon__bonus ${stateClass}`,
             attrs: {
               title: tooltip,
-              'aria-label': `Бонус мастерства ${bonus.threshold} апгрейдов: ${bonus.label}. ${tooltip}`,
+              'aria-label': tr(
+                `Бонус мастерства ${bonus.threshold} апгрейдов: ${bonus.label}. ${tooltip}`,
+                `Mastery bonus at ${countEn(bonus.threshold, 'upgrade', 'upgrades')}: ${bonus.label}. ${tooltip}`,
+              ),
               'data-threshold': String(bonus.threshold),
             },
           },
@@ -899,11 +934,17 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
 
     return el(
       'section',
-      { className: 'tt-weapon__mastery', attrs: { 'aria-label': 'Бонусы мастерства' } },
+      {
+        className: 'tt-weapon__mastery',
+        attrs: { 'aria-label': tr('Бонусы мастерства', 'Mastery bonuses') },
+      },
       el(
         'div',
         { className: 'tt-weapon__mastery-head' },
-        el('span', { className: 'tt-weapon__mastery-title', text: 'Мастерство' }),
+        el('span', {
+          className: 'tt-weapon__mastery-title',
+          text: tr('Мастерство', 'Mastery'),
+        }),
         el('span', {
           className: 'tt-weapon__mastery-count',
           text: `${count}/${MAX_MASTERY_UPGRADES}`,
@@ -915,7 +956,7 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
           className: 'tt-progress tt-progress--gold',
           attrs: {
             role: 'progressbar',
-            'aria-label': 'Шкала мастерства',
+            'aria-label': tr('Шкала мастерства', 'Mastery progress'),
             'aria-valuemin': '0',
             'aria-valuemax': String(MAX_MASTERY_UPGRADES),
             'aria-valuenow': String(count),
@@ -954,7 +995,9 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
           ? config.weaponUnlockStars[index - INITIAL_UNLOCKED_WEAPON_SLOTS]
           : undefined;
       const unlockPhrase =
-        unlockStar !== undefined ? `при ${unlockStar} звёздах` : 'после повышения звёзд';
+        unlockStar !== undefined
+          ? tr(`при ${unlockStar} звёздах`, `at ${countEn(unlockStar, 'star', 'stars')}`)
+          : tr('после повышения звёзд', 'after raising stars');
       const cost = unlocked ? getWeaponUpgradeCost(tankId, weaponId, progress) : null;
       const canUpgrade =
         unlocked && tankUnlocked && cost !== null && canUpgradeWeapon(progress, tankId, weaponId);
@@ -979,13 +1022,18 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
         nameRow.append(chip);
       } else if (selected) {
         const chip = el('span', { className: 'tt-weapon__state-chip' });
-        chip.append(icon('check', 13), el('span', { text: 'В бою' }));
+        chip.append(icon('check', 13), el('span', { text: tr('В бою', 'In battle') }));
         nameRow.append(chip);
       }
 
       const pips = el('span', {
         className: 'tt-weapon__pips',
-        attrs: { 'aria-label': `Уровень ${level} из ${META_WEAPON_MAX_LEVEL}` },
+        attrs: {
+          'aria-label': tr(
+            `Уровень ${level} из ${META_WEAPON_MAX_LEVEL}`,
+            `Level ${level} of ${META_WEAPON_MAX_LEVEL}`,
+          ),
+        },
       });
       for (let pipIndex = 0; pipIndex < META_WEAPON_MAX_LEVEL; pipIndex += 1) {
         pips.append(
@@ -1006,7 +1054,10 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
           pips,
           el('span', {
             className: 'tt-weapon__level-text',
-            text: `УР. ${level}/${META_WEAPON_MAX_LEVEL}`,
+            text: tr(
+              `УР. ${level}/${META_WEAPON_MAX_LEVEL}`,
+              `LVL ${level}/${META_WEAPON_MAX_LEVEL}`,
+            ),
           }),
         ),
       );
@@ -1015,22 +1066,26 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       let costEl: HTMLElement;
       let upgradeTitle: string;
       if (!unlocked) {
-        const lockTitle = `Откроется ${unlockPhrase} (сейчас звёзд: ${stars})`;
+        const lockTitle = tr(
+          `Откроется ${unlockPhrase} (сейчас звёзд: ${stars})`,
+          `Unlocks ${unlockPhrase} (current stars: ${stars})`,
+        );
         costEl = el(
           'span',
           { className: 'tt-weapon__cost is-locked', attrs: { title: lockTitle } },
           icon('star', COST_ICON_SIZE),
           el('span', { text: unlockStar !== undefined ? String(unlockStar) : '—' }),
         );
-        upgradeTitle = `Оружие откроется ${unlockPhrase}`;
+        upgradeTitle = tr(`Оружие откроется ${unlockPhrase}`, `Weapon unlocks ${unlockPhrase}`);
       } else if (cost === null) {
+        const maxTitle = tr('Максимальный уровень оружия', 'Max weapon level');
         costEl = el(
           'span',
-          { className: 'tt-weapon__cost is-max', attrs: { title: 'Максимальный уровень оружия' } },
+          { className: 'tt-weapon__cost is-max', attrs: { title: maxTitle } },
           icon('star', COST_ICON_SIZE),
-          el('span', { text: 'МАКС' }),
+          el('span', { text: tr('МАКС', 'MAX') }),
         );
-        upgradeTitle = 'Максимальный уровень оружия';
+        upgradeTitle = maxTitle;
       } else {
         const isShort = progress.parts < cost;
         costEl = el(
@@ -1038,19 +1093,25 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
           {
             className: `tt-weapon__cost${isShort ? ' is-short' : ''}`,
             attrs: {
-              title: `Стоимость: ${formatNumber(cost)} шестерёнок, есть ${formatNumber(progress.parts)}`,
+              title: tr(
+                `Стоимость: ${formatNumber(cost)} шестерёнок, есть ${formatNumber(progress.parts)}`,
+                `Cost: ${countEn(cost, 'gear', 'gears')}, have ${countEn(progress.parts, 'gear', 'gears')}`,
+              ),
             },
           },
           icon('parts', COST_ICON_SIZE),
           el('span', { text: formatNumber(cost) }),
         );
         upgradeTitle = isShort
-          ? `Не хватает шестерёнок: нужно ${formatNumber(cost)}, есть ${formatNumber(progress.parts)}`
-          : 'Улучшить оружие';
+          ? tr(
+              `Не хватает шестерёнок: нужно ${formatNumber(cost)}, есть ${formatNumber(progress.parts)}`,
+              `Not enough gears: need ${countEn(cost, 'gear', 'gears')}, have ${countEn(progress.parts, 'gear', 'gears')}`,
+            )
+          : tr('Улучшить оружие', 'Upgrade weapon');
       }
 
       const upgradeButton = createButton3D({
-        label: 'УЛУЧШИТЬ',
+        label: tr('УЛУЧШИТЬ', 'UPGRADE'),
         scheme: 'green',
         size: 'sm',
         icon: 'arrow-up',
@@ -1062,23 +1123,23 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       dynamicButtons.push(upgradeButton);
 
       // Кнопка «ВЫБРАТЬ»
-      let selectLabel = 'ВЫБРАТЬ';
+      let selectLabel = tr('ВЫБРАТЬ', 'SELECT');
       let selectDisabled = false;
       let selectScheme: Button3DScheme = 'blue';
       let selectIcon: IconName = 'check';
-      let selectTitle = `Выбрать «${name}» для боя`;
+      let selectTitle = tr(`Выбрать «${name}» для боя`, `Select "${name}" for battle`);
       if (!unlocked) {
-        selectLabel = 'ЗАКРЫТО';
+        selectLabel = tr('ЗАКРЫТО', 'LOCKED');
         selectDisabled = true;
         selectScheme = 'neutral';
         selectIcon = 'lock';
-        selectTitle = `Оружие откроется ${unlockPhrase}`;
+        selectTitle = tr(`Оружие откроется ${unlockPhrase}`, `Weapon unlocks ${unlockPhrase}`);
       } else if (selected) {
-        selectLabel = 'ВЫБРАН';
+        selectLabel = tr('ВЫБРАН', 'SELECTED');
         selectDisabled = true;
         selectScheme = 'gold';
         selectIcon = 'check';
-        selectTitle = 'Оружие выбрано для боя';
+        selectTitle = tr('Оружие выбрано для боя', 'Weapon selected for battle');
       }
 
       const selectButton = createButton3D({
@@ -1126,7 +1187,10 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
             'data-weapon': weaponId,
             title:
               unlocked && !selected
-                ? `Нажмите, чтобы выбрать «${name}» для боя${description ? ` — ${description}` : ''}`
+                ? tr(
+                    `Нажмите, чтобы выбрать «${name}» для боя${description ? ` — ${description}` : ''}`,
+                    `Click to select "${name}" for battle${description ? ` — ${description}` : ''}`,
+                  )
                 : description || undefined,
           },
           onClick: (event: MouseEvent) => {
@@ -1149,13 +1213,16 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
 
     return el(
       'section',
-      { className: 'tt-weapon__list-wrap', attrs: { 'aria-label': 'Оружие танка' } },
+      {
+        className: 'tt-weapon__list-wrap',
+        attrs: { 'aria-label': tr('Оружие танка', 'Tank weapons') },
+      },
       el(
         'div',
         { className: 'tt-weapon__list-head' },
         el('h3', {
           className: 'tt-weapon__list-title',
-          text: `Оружие · ${config.name}`,
+          text: tr(`Оружие · ${config.name}`, `Weapons · ${config.name}`),
         }),
       ),
       list,
@@ -1193,7 +1260,7 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
   }
 
   const modalHandle = createModal({
-    title: 'Оружие и Мастерство',
+    title: tr('Оружие и Мастерство', 'Weapons & Mastery'),
     content,
     dismissible: true,
     className: 'tt-weapon-modal',

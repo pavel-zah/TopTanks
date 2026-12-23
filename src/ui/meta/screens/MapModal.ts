@@ -6,6 +6,7 @@ import { createModal, el } from '../index';
 import type { ModalHandle } from '../index';
 import type { ScreenContext, ScreenHandle } from '../../../meta/app/contracts';
 import { mount as mountCampaignMap } from './CampaignMap';
+import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-hub-map-modal-styles';
 
@@ -123,7 +124,7 @@ export function openMapModal(ctx: ScreenContext, onClosed?: () => void): ScreenH
   };
 
   modalHandle = createModal({
-    title: 'Карта кампании',
+    title: tr('Карта кампании', 'Campaign map'),
     content,
     className: 'tt-map-modal',
     onClose: () => {

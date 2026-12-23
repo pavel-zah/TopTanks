@@ -29,22 +29,19 @@ import type { LeagueSummary } from '../../../../meta/logic/selectors.ts';
 import { DEFAULT_AVATAR_ID, DEFAULT_PLAYER_NAME } from '../../../../meta/types.ts';
 import type { GameProgress } from '../../../../meta/types.ts';
 import { openAvatarPicker } from '../../hub/AvatarPicker';
+import { tr } from '../../../../i18n.ts';
 
 const AVATAR_ART_SIZE = 88;
 const TABLE_AVATAR_SIZE = 36;
-const FALLBACK_TANK_NAME = 'Танк';
 const NOTICE_DURATION_MS = 3200;
 const STAT_ICON_SIZE = 20;
 const SCORE_ICON_SIZE = 16;
 
-const TABLE_COLUMNS = ['#', 'Игрок', 'Мощь', 'Трофеи'] as const;
 const NUMERIC_COLUMN_FROM = 2;
 
-/** Названия дивизионов, где поражение не штрафует трофеи (из конфига). */
-const PROTECTED_LEAGUE_NAMES = TROPHY_LOSS_PROTECTED_LEAGUE_INDEXES.map(
-  (index) => LEAGUE_DIVISIONS[index]?.name,
-).filter((name): name is string => typeof name === 'string' && name.length > 0);
-const PROTECTED_LEAGUES_TEXT = PROTECTED_LEAGUE_NAMES.join(' и ');
+function getTableColumns(): readonly string[] {
+  return ['#', tr('Игрок', 'Player'), tr('Мощь', 'Power'), tr('Трофеи', 'Trophies')];
+}
 
 type TrophyRuleTone = 'win' | 'loss' | 'protect';
 
@@ -55,24 +52,43 @@ interface TrophyRule {
 }
 
 /** Компактные правила начисления трофеев; все числа берутся из конфига лиг. */
-const TROPHY_RULES: readonly TrophyRule[] = [
-  { key: 'win', tone: 'win', text: `Победа: +${TROPHY_WIN_BASE}` },
-  {
-    key: 'streak',
-    tone: 'win',
-    text: `Серия побед: +${TROPHY_WIN_STREAK_BONUS} (с ${TROPHY_WIN_STREAK_MIN}-й победы подряд)`,
-  },
-  { key: 'loss', tone: 'loss', text: `Поражение: -${TROPHY_LOSS_PENALTY}` },
-  ...(PROTECTED_LEAGUES_TEXT.length > 0
-    ? [
-        {
-          key: 'protect',
-          tone: 'protect' as const,
-          text: `Без штрафа за поражение: ${PROTECTED_LEAGUES_TEXT}`,
-        },
-      ]
-    : []),
-];
+function getTrophyRules(): readonly TrophyRule[] {
+  const protectedNames = TROPHY_LOSS_PROTECTED_LEAGUE_INDEXES.map(
+    (index) => LEAGUE_DIVISIONS[index]?.name,
+  ).filter((name): name is string => typeof name === 'string' && name.length > 0);
+  const protectedText = protectedNames.join(tr(' и ', ' and '));
+  const rules: TrophyRule[] = [
+    {
+      key: 'win',
+      tone: 'win',
+      text: tr(`Победа: +${TROPHY_WIN_BASE}`, `Victory: +${TROPHY_WIN_BASE}`),
+    },
+    {
+      key: 'streak',
+      tone: 'win',
+      text: tr(
+        `Серия побед: +${TROPHY_WIN_STREAK_BONUS} (с ${TROPHY_WIN_STREAK_MIN}-й победы подряд)`,
+        `Win streak: +${TROPHY_WIN_STREAK_BONUS} (from ${TROPHY_WIN_STREAK_MIN} wins in a row)`,
+      ),
+    },
+    {
+      key: 'loss',
+      tone: 'loss',
+      text: tr(`Поражение: -${TROPHY_LOSS_PENALTY}`, `Defeat: -${TROPHY_LOSS_PENALTY}`),
+    },
+  ];
+  if (protectedNames.length > 0) {
+    rules.push({
+      key: 'protect',
+      tone: 'protect',
+      text: tr(
+        `Без штрафа за поражение: ${protectedText}`,
+        `No defeat penalty: ${protectedText}`,
+      ),
+    });
+  }
+  return rules;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -80,7 +96,20 @@ function clamp(value: number, min: number, max: number): number {
 
 function resolvePlayerName(progress: GameProgress): string {
   const raw = typeof progress.playerName === 'string' ? progress.playerName.trim() : '';
-  return raw.length > 0 ? raw : DEFAULT_PLAYER_NAME;
+  return localizeDefaultPlayerName(raw.length > 0 ? raw : DEFAULT_PLAYER_NAME);
+}
+
+/** Локализует дефолтное имя «Командир», не меняя сохранённое значение. */
+function localizeDefaultPlayerName(name: string): string {
+  return name === DEFAULT_PLAYER_NAME ? tr(DEFAULT_PLAYER_NAME, 'Commander') : name;
+}
+
+/** Подстраховка имени строки игрока в таблице лиги. */
+function resolveLeagueRowName(row: LeagueTableRow): string {
+  if (row.name === 'Вы' || row.name === 'You') {
+    return tr('Вы', 'You');
+  }
+  return localizeDefaultPlayerName(row.name);
 }
 
 function resolveAvatarId(progress: GameProgress): string {
@@ -106,7 +135,30 @@ function pluralizeTrophies(count: number): string {
 }
 
 function formatTrophies(count: number): string {
-  return `${formatNumber(count)} ${pluralizeTrophies(count)}`;
+  const abs = Math.abs(Math.round(count));
+  return tr(
+    `${formatNumber(count)} ${pluralizeTrophies(count)}`,
+    `${formatNumber(count)} ${abs === 1 ? 'trophy' : 'trophies'}`,
+  );
+}
+
+/** Английский порядковый номер: 1st, 2nd, 3rd, 11th, 21st. */
+function formatOrdinal(value: number): string {
+  const abs = Math.abs(Math.round(value));
+  const mod100 = abs % 100;
+  if (mod100 >= 11 && mod100 <= 13) {
+    return `${abs}th`;
+  }
+  switch (abs % 10) {
+    case 1:
+      return `${abs}st`;
+    case 2:
+      return `${abs}nd`;
+    case 3:
+      return `${abs}rd`;
+    default:
+      return `${abs}th`;
+  }
 }
 
 interface StatHandle {
@@ -162,7 +214,11 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     'button',
     {
       className: 'tt-profile-avatar-btn',
-      attrs: { type: 'button', 'aria-label': 'Сменить аватар', title: 'Сменить аватар' },
+      attrs: {
+        type: 'button',
+        'aria-label': tr('Сменить аватар', 'Change avatar'),
+        title: tr('Сменить аватар', 'Change avatar'),
+      },
       onClick: handleOpenPicker,
     },
     avatarArt,
@@ -191,9 +247,21 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     el('div', { className: 'tt-profile-chips' }, leagueChip, rankChip),
   );
 
-  const trophiesStat = createStat('trophy', 'Трофеи', 'Трофеи');
-  const rankStat = createStat('crown', 'Место', 'Место в таблице лиги');
-  const divisionStat = createStat('league', 'Дивизион', 'Дивизион');
+  const trophiesStat = createStat(
+    'trophy',
+    tr('Трофеи', 'Trophies'),
+    tr('Трофеи', 'Trophies'),
+  );
+  const rankStat = createStat(
+    'crown',
+    tr('Место', 'Rank'),
+    tr('Место в таблице лиги', 'League table rank'),
+  );
+  const divisionStat = createStat(
+    'league',
+    tr('Дивизион', 'Division'),
+    tr('Дивизион', 'Division'),
+  );
   const statsEl = el(
     'div',
     { className: 'tt-profile-stats' },
@@ -206,7 +274,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     'section',
     {
       className: 'tt-profile-card',
-      attrs: { 'aria-label': 'Профиль игрока' },
+      attrs: { 'aria-label': tr('Профиль игрока', 'Player profile') },
     },
     avatarButton,
     profileInfo,
@@ -217,7 +285,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
 
   const leagueCard = el('section', {
     className: 'tt-profile-league-card',
-    attrs: { 'aria-label': 'Текущий дивизион и награды' },
+    attrs: { 'aria-label': tr('Текущий дивизион и награды', 'Current division and rewards') },
   });
   const leagueEmblem = el(
     'span',
@@ -236,7 +304,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       className: 'tt-progress tt-profile-league-bar',
       attrs: {
         role: 'progressbar',
-        'aria-label': 'Прогресс до следующего дивизиона',
+        'aria-label': tr('Прогресс до следующего дивизиона', 'Progress to next division'),
         'aria-valuemin': '0',
         'aria-valuemax': '100',
         'aria-valuenow': '0',
@@ -252,7 +320,10 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     el(
       'div',
       { className: 'tt-profile-league-info' },
-      el('span', { className: 'tt-profile-league-label', text: 'Текущий дивизион' }),
+      el('span', {
+        className: 'tt-profile-league-label',
+        text: tr('Текущий дивизион', 'Current division'),
+      }),
       el('div', { className: 'tt-profile-league-namerow' }, leagueDot, leagueNameEl),
       leagueBar,
       leagueNextEl,
@@ -269,9 +340,12 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   );
   const zoneBadgeEl = el(
     'span',
-    { className: 'tt-profile-promo__zone', attrs: { 'aria-label': 'Вы в зоне повышения' } },
+    {
+      className: 'tt-profile-promo__zone',
+      attrs: { 'aria-label': tr('Вы в зоне повышения', 'You are in the promotion zone') },
+    },
     icon('arrow-up', 16),
-    el('span', { text: 'Вы в зоне повышения' }),
+    el('span', { text: tr('Вы в зоне повышения', 'You are in the promotion zone') }),
   );
   zoneBadgeEl.hidden = true;
   const promoRow = el(
@@ -291,9 +365,9 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     'div',
     {
       className: 'tt-profile-rules',
-      attrs: { role: 'group', 'aria-label': 'Правила начисления трофеев' },
+      attrs: { role: 'group', 'aria-label': tr('Правила начисления трофеев', 'Trophy rules') },
     },
-    ...TROPHY_RULES.map((rule) =>
+    ...getTrophyRules().map((rule) =>
       el('span', {
         className: `tt-profile-rule tt-profile-rule--${rule.tone}`,
         text: rule.text,
@@ -311,16 +385,27 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   const tableHead = el(
     'div',
     { className: 'tt-profile-table-head' },
-    el('h3', { className: 'tt-profile-table-title', text: 'Таблица лиги' }),
+    el('h3', {
+      className: 'tt-profile-table-title',
+      text: tr('Таблица лиги', 'League table'),
+    }),
     el('span', {
       className: 'tt-profile-table-meta',
-      text: `${LEAGUE_TABLE_SIZE} участников`,
+      text: tr(
+        `${LEAGUE_TABLE_SIZE} участников`,
+        `${LEAGUE_TABLE_SIZE} participants`,
+      ),
     }),
     el(
       'span',
       { className: 'tt-profile-table-zone' },
       icon('arrow-up', 14),
-      el('span', { text: `Топ-${PROMOTION_ZONE_SIZE}: зона повышения` }),
+      el('span', {
+        text: tr(
+          `Топ-${PROMOTION_ZONE_SIZE}: зона повышения`,
+          `Top ${PROMOTION_ZONE_SIZE}: promotion zone`,
+        ),
+      }),
     ),
   );
 
@@ -335,7 +420,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   const headRow = el(
     'tr',
     null,
-    ...TABLE_COLUMNS.map((label, index) =>
+    ...getTableColumns().map((label, index) =>
       el('th', {
         className: index >= NUMERIC_COLUMN_FROM ? 'tt-profile-th--num' : undefined,
         text: label,
@@ -349,7 +434,10 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   const scrollEl = el('div', { className: 'tt-profile-table-scroll' }, table);
   const tablePanel = el(
     'section',
-    { className: 'tt-profile-table-panel', attrs: { 'aria-label': 'Таблица лиги' } },
+    {
+      className: 'tt-profile-table-panel',
+      attrs: { 'aria-label': tr('Таблица лиги', 'League table') },
+    },
     tableHead,
     scrollEl,
   );
@@ -428,7 +516,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
         ? `tt-profile-rank is-medal tt-profile-rank--${row.rank}`
         : 'tt-profile-rank',
       text: String(row.rank),
-      attrs: { title: `Место ${row.rank}` },
+      attrs: { title: tr(`Место ${row.rank}`, `Rank ${row.rank}`) },
     });
     const rankTd = el('td', { className: 'tt-profile-cell tt-profile-cell--rank' }, rankEl);
 
@@ -441,17 +529,19 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     if (row.rank === 1) {
       nameRow.append(icon('crown', 15));
     }
-    nameRow.append(el('span', { className: 'tt-profile-player__name', text: row.name }));
+    nameRow.append(
+      el('span', { className: 'tt-profile-player__name', text: resolveLeagueRowName(row) }),
+    );
     if (row.isPlayer) {
-      nameRow.append(el('span', { className: 'tt-profile-you', text: 'ВЫ' }));
+      nameRow.append(el('span', { className: 'tt-profile-you', text: tr('ВЫ', 'YOU') }));
     }
 
-    const tankName = getTankConfig(row.tankId)?.name ?? FALLBACK_TANK_NAME;
+    const tankName = getTankConfig(row.tankId)?.name ?? tr('Танк', 'Tank');
     const tankRow = el(
       'span',
       {
         className: 'tt-profile-player__tank',
-        attrs: { title: `Танк: ${tankName}` },
+        attrs: { title: tr(`Танк: ${tankName}`, `Tank: ${tankName}`) },
       },
       icon('tank', 14),
       el('span', { className: 'tt-profile-player__tanktext', text: tankName }),
@@ -520,7 +610,10 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       avatarArt.innerHTML = avatarSvg(avatarId, AVATAR_ART_SIZE);
       root.dataset.avatar = avatarId;
     }
-    const avatarAria = `Сменить аватар. Профиль: ${name}`;
+    const avatarAria = tr(
+      `Сменить аватар. Профиль: ${name}`,
+      `Change avatar. Profile: ${name}`,
+    );
     if (avatarButton.getAttribute('aria-label') !== avatarAria) {
       avatarButton.setAttribute('aria-label', avatarAria);
     }
@@ -540,25 +633,49 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     leagueCard.style.setProperty('--league-color', league.color);
     leagueDot.style.background = league.color;
     leagueNameEl.textContent = league.name;
-    leagueNameEl.title = `${league.name}: ${formatNumber(range.min)}-${formatNumber(range.max)} трофеев`;
+    leagueNameEl.title = tr(
+      `${league.name}: ${formatNumber(range.min)}-${formatNumber(range.max)} трофеев`,
+      `${league.name}: ${formatNumber(range.min)}-${formatNumber(range.max)} trophies`,
+    );
 
     let percent = 100;
     if (nextLeague) {
       const span = Math.max(1, nextLeague.minTrophies - league.minTrophies);
       percent = clamp(((trophies - league.minTrophies) / span) * 100, 0, 100);
       const left = Math.max(0, nextLeague.minTrophies - trophies);
-      leagueNextEl.textContent = `До «${nextLeague.name}»: ${formatTrophies(left)}`;
-      leagueBar.setAttribute('aria-label', `Прогресс до дивизиона «${nextLeague.name}»`);
+      leagueNextEl.textContent = tr(
+        `До «${nextLeague.name}»: ${formatTrophies(left)}`,
+        `To "${nextLeague.name}": ${formatTrophies(left)}`,
+      );
+      leagueBar.setAttribute(
+        'aria-label',
+        tr(
+          `Прогресс до дивизиона «${nextLeague.name}»`,
+          `Progress to division "${nextLeague.name}"`,
+        ),
+      );
       leagueBar.setAttribute(
         'aria-valuetext',
-        `${formatTrophies(trophies)}; до «${nextLeague.name}» осталось ${formatTrophies(left)}`,
+        tr(
+          `${formatTrophies(trophies)}; до «${nextLeague.name}» осталось ${formatTrophies(left)}`,
+          `${formatTrophies(trophies)}; ${formatTrophies(left)} to "${nextLeague.name}"`,
+        ),
       );
     } else {
-      leagueNextEl.textContent = 'Максимальный дивизион достигнут';
-      leagueBar.setAttribute('aria-label', 'Максимальный дивизион достигнут');
+      leagueNextEl.textContent = tr(
+        'Максимальный дивизион достигнут',
+        'Maximum division reached',
+      );
+      leagueBar.setAttribute(
+        'aria-label',
+        tr('Максимальный дивизион достигнут', 'Maximum division reached'),
+      );
       leagueBar.setAttribute(
         'aria-valuetext',
-        `${formatTrophies(trophies)}; максимальный дивизион`,
+        tr(
+          `${formatTrophies(trophies)}; максимальный дивизион`,
+          `${formatTrophies(trophies)}; maximum division`,
+        ),
       );
     }
     leagueNextEl.title = leagueNextEl.textContent ?? '';
@@ -567,48 +684,64 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     leagueBar.setAttribute('aria-valuenow', String(Math.round(percent)));
 
     leagueChipText.textContent = league.name;
-    leagueChip.title = `Лига: ${league.name}`;
-    leagueChip.setAttribute('aria-label', `Лига: ${league.name}`);
+    leagueChip.title = tr(`Лига: ${league.name}`, `League: ${league.name}`);
+    leagueChip.setAttribute(
+      'aria-label',
+      tr(`Лига: ${league.name}`, `League: ${league.name}`),
+    );
 
     rankChipText.textContent = `#${rank}`;
-    rankChip.title = `Место в таблице лиги: ${rank} из ${LEAGUE_TABLE_SIZE}`;
-    rankChip.setAttribute(
-      'aria-label',
+    const rankChipTextValue = tr(
       `Место в таблице лиги: ${rank} из ${LEAGUE_TABLE_SIZE}`,
+      `League table rank: ${rank} of ${LEAGUE_TABLE_SIZE}`,
     );
+    rankChip.title = rankChipTextValue;
+    rankChip.setAttribute('aria-label', rankChipTextValue);
 
     trophiesStat.textEl.textContent = formatNumber(trophies);
-    trophiesStat.element.title = `Трофеи: ${formatNumber(trophies)}`;
-    trophiesStat.element.setAttribute('aria-label', `Трофеи: ${formatNumber(trophies)}`);
+    const trophiesLabel = tr(`Трофеи: ${formatNumber(trophies)}`, `Trophies: ${formatNumber(trophies)}`);
+    trophiesStat.element.title = trophiesLabel;
+    trophiesStat.element.setAttribute('aria-label', trophiesLabel);
 
     rankStat.textEl.textContent = `#${rank}`;
-    rankStat.element.title = `Место в лиге: ${rank} из ${LEAGUE_TABLE_SIZE}`;
-    rankStat.element.setAttribute(
-      'aria-label',
+    const rankLabel = tr(
       `Место в лиге: ${rank} из ${LEAGUE_TABLE_SIZE}`,
+      `League rank: ${rank} of ${LEAGUE_TABLE_SIZE}`,
     );
+    rankStat.element.title = rankLabel;
+    rankStat.element.setAttribute('aria-label', rankLabel);
 
     divisionStat.textEl.textContent = `${leagueIndex + 1} / ${LEAGUE_DIVISION_COUNT}`;
-    divisionStat.element.title = `Дивизион ${leagueIndex + 1} из ${LEAGUE_DIVISION_COUNT}: ${league.name}`;
-    divisionStat.element.setAttribute(
-      'aria-label',
+    const divisionLabel = tr(
       `Дивизион ${leagueIndex + 1} из ${LEAGUE_DIVISION_COUNT}: ${league.name}`,
+      `Division ${leagueIndex + 1} of ${LEAGUE_DIVISION_COUNT}: ${league.name}`,
     );
+    divisionStat.element.title = divisionLabel;
+    divisionStat.element.setAttribute('aria-label', divisionLabel);
 
     if (rewardText) {
-      promoLeadText.textContent = `Топ-${PROMOTION_ZONE_SIZE} переходят в следующую лигу`;
+      promoLeadText.textContent = tr(
+        `Топ-${PROMOTION_ZONE_SIZE} переходят в следующую лигу`,
+        `Top ${PROMOTION_ZONE_SIZE} advance to the next league`,
+      );
       promoRewardEl.hidden = false;
-      promoRewardText.textContent = `Награда: ${rewardText}`;
-      promoRewardEl.title = `Награда за переход в следующий дивизион: ${rewardText}`;
+      promoRewardText.textContent = tr(`Награда: ${rewardText}`, `Reward: ${rewardText}`);
+      promoRewardEl.title = tr(
+        `Награда за переход в следующий дивизион: ${rewardText}`,
+        `Reward for advancing to the next division: ${rewardText}`,
+      );
     } else {
-      promoLeadText.textContent = 'Максимальный дивизион';
+      promoLeadText.textContent = tr('Максимальный дивизион', 'Maximum division');
       promoRewardEl.hidden = true;
     }
 
     zoneBadgeEl.hidden = !inPromotionZone;
     table.setAttribute(
       'aria-label',
-      `Таблица лиги «${league.name}», ${LEAGUE_TABLE_SIZE} участников`,
+      tr(
+        `Таблица лиги «${league.name}», ${LEAGUE_TABLE_SIZE} участников`,
+        `League table "${league.name}", ${LEAGUE_TABLE_SIZE} participants`,
+      ),
     );
   }
 
@@ -649,11 +782,26 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
 
     if (!initial && prevRank !== null) {
       if (summary.leagueIndex !== prevLeagueIndex) {
-        showNotice(`Дивизион «${summary.league.name}»: вы на ${summary.rank}-м месте`);
+        showNotice(
+          tr(
+            `Дивизион «${summary.league.name}»: вы на ${summary.rank}-м месте`,
+            `Division "${summary.league.name}": you are in ${formatOrdinal(summary.rank)} place`,
+          ),
+        );
       } else if (summary.rank < prevRank) {
-        showNotice(`Вы поднялись на ${summary.rank}-е место в лиге «${summary.league.name}»`);
+        showNotice(
+          tr(
+            `Вы поднялись на ${summary.rank}-е место в лиге «${summary.league.name}»`,
+            `You moved up to ${formatOrdinal(summary.rank)} place in the "${summary.league.name}" league`,
+          ),
+        );
       } else if (summary.rank > prevRank) {
-        showNotice(`Вы опустились на ${summary.rank}-е место в лиге «${summary.league.name}»`);
+        showNotice(
+          tr(
+            `Вы опустились на ${summary.rank}-е место в лиге «${summary.league.name}»`,
+            `You dropped to ${formatOrdinal(summary.rank)} place in the "${summary.league.name}" league`,
+          ),
+        );
       }
     }
   }

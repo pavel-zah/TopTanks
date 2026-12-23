@@ -5,6 +5,7 @@
 // Импорты с `.ts`, чтобы Node 24 запускал модуль без сборки.
 
 import { CAMERA_SHAKE, CAMERA_ZOOM_IMPULSE, HITSTOP } from '../constants.ts';
+import { tr } from '../../i18n.ts';
 
 /** Стихия взрыва для стихийной палитры VfxManager. */
 export type ExplosionElement = 'standard' | 'fire' | 'cryo' | 'acid' | 'electric';
@@ -162,10 +163,18 @@ export function resolveCameraShake(blastRadius: number): CameraShakeSpec {
 export type CalloutKind = 'direct_hit' | 'crit' | 'chain_reaction' | 'acid_drop';
 
 export const CALLOUT_LABELS: Readonly<Record<CalloutKind, string>> = {
-  direct_hit: 'ПРЯМОЕ ПОПАДАНИЕ!',
-  crit: 'КРИТ!',
-  chain_reaction: 'ЦЕПНАЯ РЕАКЦИЯ!',
-  acid_drop: 'В КИСЛОТУ!',
+  get direct_hit() {
+    return tr('ПРЯМОЕ ПОПАДАНИЕ!', 'DIRECT HIT!');
+  },
+  get crit() {
+    return tr('КРИТ!', 'CRIT!');
+  },
+  get chain_reaction() {
+    return tr('ЦЕПНАЯ РЕАКЦИЯ!', 'CHAIN REACTION!');
+  },
+  get acid_drop() {
+    return tr('В КИСЛОТУ!', 'INTO THE ACID!');
+  },
 };
 
 // Приоритет одновременных выкриков: кислота > крит > цепочка > прямое попадание.

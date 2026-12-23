@@ -3,6 +3,7 @@
 // для будущего Спринта 4. Чистые данные и хелперы без Phaser/DOM —
 // проверяются через `node --test` (см. biomesConfig.test.mjs).
 
+import { tr } from '../i18n.ts';
 import { BARREL, TANK, TERRAIN, WORLD_WIDTH } from './constants.ts';
 
 export const BIOME_IDS = [
@@ -127,7 +128,9 @@ export interface BiomeConfig {
 export const BIOMES: readonly BiomeConfig[] = [
   {
     id: 'desert_canyon',
-    name: 'Дикий Каньон',
+    get name() {
+      return tr('Дикий Каньон', 'Wild Canyon');
+    },
     sky: {
       skyTop: '#3d3668',
       skyMid: '#b9625c',
@@ -171,7 +174,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'cursed_graveyard',
-    name: 'Проклятое Кладбище',
+    get name() {
+      return tr('Проклятое Кладбище', 'Cursed Graveyard');
+    },
     sky: {
       skyTop: '#0b1030',
       skyMid: '#1a2150',
@@ -215,7 +220,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'tactical_polygon',
-    name: 'Тактический Полигон',
+    get name() {
+      return tr('Тактический Полигон', 'Tactical Range');
+    },
     sky: {
       skyTop: '#3d4a5c',
       skyMid: '#5b6b7d',
@@ -259,7 +266,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'arctic',
-    name: 'Ледяная Арктика',
+    get name() {
+      return tr('Ледяная Арктика', 'Frozen Arctic');
+    },
     sky: {
       skyTop: '#0d2140',
       skyMid: '#1c4a6b',
@@ -303,7 +312,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'acid_swamp',
-    name: 'Кислотные Болота',
+    get name() {
+      return tr('Кислотные Болота', 'Acid Swamps');
+    },
     sky: {
       skyTop: '#1b3a32',
       skyMid: '#315a3a',
@@ -347,7 +358,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'volcano_caldera',
-    name: 'Вулканическая Кальдера',
+    get name() {
+      return tr('Вулканическая Кальдера', 'Volcanic Caldera');
+    },
     sky: {
       skyTop: '#2a0f1c',
       skyMid: '#5c1f1f',
@@ -391,7 +404,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'jungle',
-    name: 'Забытые Джунгли',
+    get name() {
+      return tr('Забытые Джунгли', 'Forgotten Jungle');
+    },
     sky: {
       skyTop: '#235a7a',
       skyMid: '#4fa3a5',
@@ -435,7 +450,9 @@ export const BIOMES: readonly BiomeConfig[] = [
   },
   {
     id: 'lunar_base',
-    name: 'Лунная База',
+    get name() {
+      return tr('Лунная База', 'Lunar Base');
+    },
     sky: {
       skyTop: '#05060f',
       skyMid: '#090b1c',

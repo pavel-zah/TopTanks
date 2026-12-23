@@ -1,5 +1,6 @@
 // 4 стартовых уровня этапов 1–2 ГДД («База» и «Живая среда», срез 1; подключены к сцене в срезе 8).
 
+import { tr } from '../../i18n.ts';
 import type { LevelConfig, MechanicFlag } from './types';
 
 // Базовые механики этапа 1: запас топлива и смертельная кислота внизу.
@@ -17,7 +18,9 @@ const LIVE_ENVIRONMENT_MECHANICS: readonly MechanicFlag[] = [
 export const LEVELS: readonly LevelConfig[] = [
   {
     id: 'level_1',
-    name: 'Первые дюны',
+    get name() {
+      return tr('Первые дюны', 'First Dunes');
+    },
     mapType: 'open_island',
     enabledMechanics: BASE_MECHANICS,
     suddenDeathTurn: 12, // на этапах 1–2 Sudden Death ещё не включён флагом
@@ -27,7 +30,9 @@ export const LEVELS: readonly LevelConfig[] = [
   },
   {
     id: 'level_2',
-    name: 'Сухое ущелье',
+    get name() {
+      return tr('Сухое ущелье', 'Dry Canyon');
+    },
     mapType: 'twin_towers_canyon',
     enabledMechanics: BASE_MECHANICS,
     suddenDeathTurn: 12,
@@ -37,7 +42,9 @@ export const LEVELS: readonly LevelConfig[] = [
   },
   {
     id: 'level_3',
-    name: 'Ветреные плато',
+    get name() {
+      return tr('Ветреные плато', 'Windy Plateaus');
+    },
     mapType: 'open_island',
     enabledMechanics: LIVE_ENVIRONMENT_MECHANICS,
     suddenDeathTurn: 11,
@@ -47,7 +54,9 @@ export const LEVELS: readonly LevelConfig[] = [
   },
   {
     id: 'level_4',
-    name: 'Бочки у обрыва',
+    get name() {
+      return tr('Бочки у обрыва', 'Barrels on the Cliff');
+    },
     mapType: 'twin_towers_canyon',
     enabledMechanics: LIVE_ENVIRONMENT_MECHANICS,
     suddenDeathTurn: 10,

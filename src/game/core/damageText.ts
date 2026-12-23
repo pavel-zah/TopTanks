@@ -2,6 +2,11 @@
 // по величине урона и криту, вспышка и подпись «КРИТ!» для крита, форматирование
 // больших чисел с пробелами разрядов. Без Phaser/DOM — проверяется node --test.
 
+import { onLocaleChange, tr } from '../../i18n.ts';
+
+const DAMAGE_TEXT_CRIT_RU = 'КРИТ!';
+const DAMAGE_TEXT_CRIT_EN = 'CRIT!';
+
 /** Вид всплывающего текста урона (как в VfxManager.damageText). */
 export type DamageTextKind = 'normal' | 'crit' | 'heal';
 
@@ -17,7 +22,10 @@ export const DAMAGE_TEXT_THRESHOLDS = {
 } as const;
 
 /** Подпись критического удара (встраивается в крит-цифру вместо дубля выкрика). */
-export const DAMAGE_TEXT_CRIT_LABEL = 'КРИТ!';
+export let DAMAGE_TEXT_CRIT_LABEL = tr(DAMAGE_TEXT_CRIT_RU, DAMAGE_TEXT_CRIT_EN);
+onLocaleChange(() => {
+  DAMAGE_TEXT_CRIT_LABEL = tr(DAMAGE_TEXT_CRIT_RU, DAMAGE_TEXT_CRIT_EN);
+});
 
 /** Палитра цифр урона (CSS-строки для Phaser.Text). */
 export const DAMAGE_TEXT_COLORS = {
@@ -153,5 +161,5 @@ export function buildDamageText(
   const digits = formatBattleNumber(normalizeAmount(amount));
   if (kind === 'heal') return `+${digits}`;
   const body = `-${digits}`;
-  return kind === 'crit' ? `${DAMAGE_TEXT_CRIT_LABEL} ${body}` : body;
+  return kind === 'crit' ? `${tr(DAMAGE_TEXT_CRIT_RU, DAMAGE_TEXT_CRIT_EN)} ${body}` : body;
 }

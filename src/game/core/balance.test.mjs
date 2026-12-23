@@ -1,5 +1,7 @@
 // Баланс TTK (время до убийства) на уровнях кампании 1–15 (node --test, без Phaser).
-// Цель: типичный бой — 3–4 хороших прямых попадания в обе стороны (допуск 2–5).
+// Цель: ур. 1 — ваншот базовой базуки, ур. 2–4 — 2 попадания;
+// ур. 5–11 — облегчённые 3–4 попадания базовой базуки (максимум 4, без 5+);
+// ур. 12–15 — прежний допуск: типичный бой 3–4 хороших прямых попадания в обе стороны (допуск 2–5).
 // Проверяется через реальные расчёты buildBattleLoadout/getEnemyScaling/конфиги.
 
 import test from 'node:test';
@@ -159,17 +161,52 @@ function isWeaponUnlockedAt(weaponId, tankId, level) {
   return typicalProfile(level).stars >= requiredStars;
 }
 
-test('баланс: базука на уровнях 1–15 — 3–4 попадания в обе стороны (Авангард, типичная прокачка)', () => {
+test('баланс: базовая базука (810) — ур. 1 — 1 попадание, 2–4 — 2, 5–11 — 3–4 (максимум 4, без 5+)', () => {
+  const baseDamage = getWeaponConfig('bazooka').damage;
+  assert.equal(baseDamage, 810);
+  const expectedHits = [1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4];
+  for (let level = 1; level <= 11; level += 1) {
+    const eHp = enemyMaxHp(level);
+    const hits = hitsToKill(eHp, baseDamage);
+    assert.equal(
+      hits,
+      expectedHits[level - 1],
+      `ур. ${level}: базовая базука должна убивать за ${expectedHits[level - 1]} попаданий (урон ${baseDamage}, HP ${eHp})`,
+    );
+    if (level >= 5) {
+      assert.ok(
+        hits <= 4,
+        `ур. ${level}: базовая базука не должна требовать 5+ попаданий (${hits}, HP ${eHp})`,
+      );
+    }
+  }
+});
+
+test('баланс: базука на ур. 1 — 1 попадание, 2–4 — 2, 5–15 — 3–4 (Авангард, типичная прокачка)', () => {
   const tankId = 'avanguard';
   for (const level of BALANCE_LEVELS) {
     const loadout = loadoutFor(level, tankId, 'bazooka', typicalProfile(level));
     const eHp = enemyMaxHp(level);
     const pDamage = playerHitDamage(loadout, 'bazooka');
     const playerHits = hitsToKill(eHp, pDamage);
-    assert.ok(
-      playerHits >= 3 && playerHits <= 4,
-      `ур. ${level}: игрок убивает врага за ${playerHits} попаданий (урон ${pDamage}, HP ${eHp})`,
-    );
+    if (level === 1) {
+      assert.equal(
+        playerHits,
+        1,
+        `ур. 1: игрок должен убивать врага за 1 попадание (урон ${pDamage}, HP ${eHp})`,
+      );
+    } else if (level <= 4) {
+      assert.equal(
+        playerHits,
+        2,
+        `ур. ${level}: игрок должен убивать врага за 2 попадания (урон ${pDamage}, HP ${eHp})`,
+      );
+    } else {
+      assert.ok(
+        playerHits >= 3 && playerHits <= 4,
+        `ур. ${level}: игрок убивает врага за ${playerHits} попаданий (урон ${pDamage}, HP ${eHp})`,
+      );
+    }
 
     const playerHp = Math.round(loadout.stats.effectiveMaxHp);
     const phase1Hits = hitsToKill(playerHp, enemyHitDamage(level, 'bazooka', 1));
@@ -240,64 +277,133 @@ test('баланс: все 18 пушек игрока с типичной про
 
       const loadout = loadoutFor(level, tankId, weaponId, typicalProfile(level));
       assert.equal(loadout.startingWeaponId, weaponId, `ур. ${level}: ${weaponId} не выбрана`);
+      const enemyHp = enemyMaxHp(level);
       const hits = hitsToKill(
-        enemyMaxHp(level),
+        enemyHp,
         typicalAttackDamage(loadout, weaponId),
       );
 
-      assert.ok(
-        hits >= 2 && hits <= 6,
-        `${tankId}/${weaponId}, ур. ${level}: ${hits} попаданий (общий допуск 2–6)`,
-      );
-      if (weaponId === 'bazooka') {
-        assert.ok(hits >= 3 && hits <= 4, `${weaponId}, ур. ${level}: ${hits}`);
-      } else if (weaponId === 'shotgun') {
-        assert.ok(hits >= 4 && hits <= 6, `дробовик (залп), ур. ${level}: ${hits}`);
-      } else if (heavyIds.has(weaponId)) {
-        assert.ok(hits >= 2 && hits <= 3, `${weaponId} (тяжёлое), ур. ${level}: ${hits}`);
+      if (level === 1) {
+        // Ранний ваншот-уровень: слабые пушки добивают за 2 попадания.
+        assert.ok(
+          hits >= 1 && hits <= 2,
+          `${tankId}/${weaponId}, ур. 1: ${hits} попаданий (ранний допуск 1–2, HP ${enemyHp})`,
+        );
+        if (weaponId === 'bazooka' || heavyIds.has(weaponId)) {
+          assert.equal(hits, 1, `${weaponId}, ур. 1: ожидается ваншот`);
+        } else if (weaponId === 'shotgun') {
+          assert.equal(hits, 2, `дробовик (залп), ур. 1: ${hits}`);
+        }
+      } else if (level <= 4) {
+        // Ур. 2–4: базука и тяжёлое оружие — 2 попадания, дробовик — 3.
+        assert.ok(
+          hits >= 2 && hits <= 3,
+          `${tankId}/${weaponId}, ур. ${level}: ${hits} попаданий (ранний допуск 2–3, HP ${enemyHp})`,
+        );
+        if (weaponId === 'bazooka' || heavyIds.has(weaponId)) {
+          assert.equal(hits, 2, `${weaponId}, ур. ${level}: ожидается 2 попадания`);
+        } else if (weaponId === 'shotgun') {
+          assert.equal(hits, 3, `дробовик (залп), ур. ${level}: ${hits}`);
+        }
+      } else if (level <= 11) {
+        // Облегчённые 5–11: базука — 3–4, дробовик — 3–4, тяжёлое — 2–3, остальные — 2–4.
+        assert.ok(
+          hits >= 2 && hits <= 4,
+          `${tankId}/${weaponId}, ур. ${level}: ${hits} попаданий (облегчённый допуск 2–4, HP ${enemyHp})`,
+        );
+        if (weaponId === 'bazooka') {
+          assert.ok(hits >= 3 && hits <= 4, `${weaponId}, ур. ${level}: ${hits}`);
+        } else if (weaponId === 'shotgun') {
+          assert.ok(hits >= 3 && hits <= 4, `дробовик (залп), ур. ${level}: ${hits}`);
+        } else if (heavyIds.has(weaponId)) {
+          assert.ok(hits >= 2 && hits <= 3, `${weaponId} (тяжёлое), ур. ${level}: ${hits}`);
+        } else {
+          assert.ok(hits >= 2 && hits <= 4, `${weaponId}, ур. ${level}: ${hits}`);
+        }
       } else {
-        assert.ok(hits >= 2 && hits <= 5, `${weaponId}, ур. ${level}: ${hits}`);
+        // 12–15: прежние допуски без ослабления.
+        assert.ok(
+          hits >= 2 && hits <= 6,
+          `${tankId}/${weaponId}, ур. ${level}: ${hits} попаданий (общий допуск 2–6)`,
+        );
+        if (weaponId === 'bazooka') {
+          assert.ok(hits >= 3 && hits <= 4, `${weaponId}, ур. ${level}: ${hits}`);
+        } else if (weaponId === 'shotgun') {
+          assert.ok(hits >= 4 && hits <= 6, `дробовик (залп), ур. ${level}: ${hits}`);
+        } else if (heavyIds.has(weaponId)) {
+          assert.ok(hits >= 2 && hits <= 3, `${weaponId} (тяжёлое), ур. ${level}: ${hits}`);
+        } else {
+          assert.ok(hits >= 2 && hits <= 5, `${weaponId}, ур. ${level}: ${hits}`);
+        }
       }
     }
     assert.ok(checkedLevels > 0, `пушка ${weaponId} не проверена ни на одном уровне`);
   }
 });
 
-test('баланс: крит/супер-заряд тяжёлого оружия — 2–3 попадания, без ваншота на 1 ур.', () => {
+test('баланс: крит/супер-заряд тяжёлого оружия — ранние 1–4 быстрее, 5–11 облегчённые, 12–15 — 2–3 без ваншота', () => {
   // Бункер-бастер Титана доступен с 1★ (первый слот), поэтому проверяем 1–15.
   for (const level of BALANCE_LEVELS) {
     const loadout = loadoutFor(level, 'titan', 'bunker_buster', typicalProfile(level));
     const eHp = enemyMaxHp(level);
 
     const normalHits = hitsToKill(eHp, typicalAttackDamage(loadout, 'bunker_buster'));
-    assert.ok(normalHits >= 2 && normalHits <= 3, `ур. ${level}: обычный ${normalHits}`);
-
     const critHits = hitsToKill(
       eHp,
       typicalAttackDamage(loadout, 'bunker_buster', { crit: true }),
     );
-    assert.ok(critHits >= 2 && critHits <= 3, `ур. ${level}: крит ${critHits}`);
-
     const boostedHits = hitsToKill(
       eHp,
       typicalAttackDamage(loadout, 'bunker_buster', { crit: true, superCharge: true }),
     );
-    assert.ok(
-      boostedHits >= 2 && boostedHits <= 3,
-      `ур. ${level}: крит+супер-заряд ${boostedHits} (ваншот запрещён)`,
-    );
+
+    if (level === 1) {
+      assert.equal(normalHits, 1, `ур. 1: обычный выстрел — ваншот (HP ${eHp})`);
+      assert.equal(critHits, 1, 'ур. 1: крит — ваншот');
+      assert.equal(boostedHits, 1, 'ур. 1: крит+супер-заряд — ваншот');
+    } else if (level <= 4) {
+      assert.equal(normalHits, 2, `ур. ${level}: обычный — 2 попадания`);
+      assert.equal(critHits, 1, `ур. ${level}: крит — 1 попадание`);
+      assert.equal(boostedHits, 1, `ур. ${level}: крит+супер-заряд — 1 попадание`);
+    } else if (level <= 11) {
+      // Облегчённые 5–11: крит+супер-заряд может ваншотить, но не более 2 попаданий.
+      assert.ok(normalHits >= 2 && normalHits <= 3, `ур. ${level}: обычный ${normalHits}`);
+      assert.ok(critHits >= 2 && critHits <= 3, `ур. ${level}: крит ${critHits}`);
+      assert.ok(
+        boostedHits >= 1 && boostedHits <= 2,
+        `ур. ${level}: крит+супер-заряд ${boostedHits} (на облегчённых 5–11 ваншот допустим)`,
+      );
+    } else {
+      // 12–15: прежний допуск 2–3 и запрет ваншота.
+      assert.ok(normalHits >= 2 && normalHits <= 3, `ур. ${level}: обычный ${normalHits}`);
+      assert.ok(critHits >= 2 && critHits <= 3, `ур. ${level}: крит ${critHits}`);
+      assert.ok(
+        boostedHits >= 2 && boostedHits <= 3,
+        `ур. ${level}: крит+супер-заряд ${boostedHits} (ваншот запрещён)`,
+      );
+    }
   }
 
-  // Базовый метеор на 1-м уровне кампании даже с супер-зарядом и критом
-  // не убивает бота 2700 HP одним выстрелом.
+  // Метеор + супер-заряд + крит: на ранних 1–4 ваншот допустим,
+  // на облегчённых 5–8 тоже ваншотит (HP 1890–2538 < 2624),
+  // а с 9 ур. (2754 HP) и с 12 ур. (5076 HP) не убивает бота одним выстрелом.
   const meteorWeapon = META_WEAPONS.meteor;
+  const boostedMeteorDamage = Math.round(meteorWeapon.baseDamage * 1.5 * 1.35);
   assert.ok(
-    Math.round(meteorWeapon.baseDamage * 1.5 * 1.35) < enemyMaxHp(1),
-    'метеор + супер-заряд + крит на 1 ур. не должен ваншотить с базовыми статами',
+    boostedMeteorDamage >= enemyMaxHp(4),
+    'ранний баланс: усиленный метеор должен ваншотить на 4 ур.',
+  );
+  assert.ok(
+    boostedMeteorDamage < enemyMaxHp(9),
+    'метеор + супер-заряд + крит с 9 ур. не должен ваншотить с базовыми статами',
+  );
+  assert.ok(
+    boostedMeteorDamage < enemyMaxHp(12),
+    'метеор + супер-заряд + крит с 12 ур. не должен ваншотить с базовыми статами',
   );
 });
 
-test('баланс: прокачанный танк сильнее, но первые 15 уровней не превращаются в ваншоты/10 хитов', () => {
+test('баланс: прокачанный танк сильнее, но с 5 ур. не превращается в ваншоты/10 хитов', () => {
   for (const level of BALANCE_LEVELS) {
     const typical = loadoutFor(level, 'avanguard', 'bazooka', typicalProfile(level));
     const strong = loadoutFor(level, 'avanguard', 'bazooka', strongProfile(level));
@@ -305,10 +411,16 @@ test('баланс: прокачанный танк сильнее, но пер�
 
     const typicalHits = hitsToKill(eHp, playerHitDamage(typical, 'bazooka'));
     const strongHits = hitsToKill(eHp, playerHitDamage(strong, 'bazooka'));
-    assert.ok(
-      strongHits >= 2 && strongHits <= 4,
-      `ур. ${level}: усиленный игрок убивает за ${strongHits} (допуск 2–4)`,
-    );
+    if (level === 1) {
+      assert.equal(strongHits, 1, 'ур. 1: ранний ваншот даже с усиленной прокачкой');
+    } else if (level <= 4) {
+      assert.equal(strongHits, 2, `ур. ${level}: усиленный игрок убивает за 2 попадания`);
+    } else {
+      assert.ok(
+        strongHits >= 2 && strongHits <= 4,
+        `ур. ${level}: усиленный игрок убивает за ${strongHits} (допуск 2–4)`,
+      );
+    }
     assert.ok(strongHits <= typicalHits, `ур. ${level}: прокачка должна ускорять убийство`);
 
     const strongHp = Math.round(strong.stats.effectiveMaxHp);
@@ -334,7 +446,7 @@ test('баланс: прокачанный танк сильнее, но пер�
   );
 });
 
-test('баланс: бустеры и навыки не выбивают типичный TTK из 2–6 на 1–15', () => {
+test('баланс: бустеры и навыки не выбивают типичный TTK из 2–6 на 1–15 (ур. 1 — ранний ваншот)', () => {
   for (const level of BALANCE_LEVELS) {
     const progress = buildProgress(
       level,
@@ -356,10 +468,14 @@ test('баланс: бустеры и навыки не выбивают тип�
       enemyMaxHp(level),
       playerHitDamage(loadout, 'bazooka'),
     );
-    assert.ok(
-      playerHits >= 2 && playerHits <= 4,
-      `ур. ${level}: с Инженером 5 игрок убивает за ${playerHits}`,
-    );
+    if (level === 1) {
+      assert.equal(playerHits, 1, `ур. 1: с Инженером 5 игрок убивает за ${playerHits}`);
+    } else {
+      assert.ok(
+        playerHits >= 2 && playerHits <= 4,
+        `ур. ${level}: с Инженером 5 игрок убивает за ${playerHits}`,
+      );
+    }
     const enemyHits = hitsToKill(
       Math.round(loadout.stats.effectiveMaxHp),
       enemyHitDamage(level, 'bazooka', 1),
@@ -379,11 +495,14 @@ test('баланс: новые числа конфигов, лечение/щи�
   assert.equal(BASE_BOT_HP, 2700);
   assert.equal(TANK.maxHp, BASE_BOT_HP);
 
-  // Базука: 810 прямое, 576→144 сплэш; 4 попадания по боту 2700 на 1 ур.
+  // Базука: 810 прямое, 576→144 сплэш; на 1 ур. (756 HP) — ваншот,
+  // по базовым 2700 HP — 4 попадания.
   const bazooka = getWeaponConfig('bazooka');
   assert.equal(bazooka.damage, 810);
   assert.equal(bazooka.splashMaxDamage, 576);
   assert.equal(bazooka.splashMinDamage, 144);
+  assert.equal(enemyMaxHp(1), 756);
+  assert.equal(Math.ceil(enemyMaxHp(1) / bazooka.damage), 1);
   assert.equal(Math.ceil(BASE_BOT_HP / bazooka.damage), 4);
   assert.equal(getWeaponConfig('grenade').damage, 684);
   assert.equal(getWeaponConfig('shotgun').damage, 288);

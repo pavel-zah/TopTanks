@@ -2,6 +2,7 @@
 // Круглая рамка окрашена в цвет редкости, фон и уникальная эмблема берутся из каталога аватаров.
 // id градиентов/клипов уникальны на каждый вызов (счётчик), чтобы не конфликтовать в DOM.
 
+import { tr } from '../../i18n.ts';
 import { AVATAR_DEFS, AVATAR_RARITY_COLORS, getAvatarDef } from '../../meta/config/avatars.ts';
 import type { AvatarDef, AvatarEmblem } from '../../meta/config/avatars.ts';
 import { DEFAULT_AVATAR_ID } from '../../meta/types.ts';
@@ -190,7 +191,7 @@ export function avatarSvg(avatarId: string, size: number = DEFAULT_AVATAR_SIZE):
     .join(' ');
   const sparkles = def.rarity === 'legendary' ? legendarySparkles() : '';
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${AVATAR_VIEWBOX}" width="${dim}" height="${dim}" role="img" aria-label="${escapeAttr(`Аватар: ${def.name}`)}" class="${classes}" data-avatar="${resolvedId}" data-rarity="${def.rarity}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${AVATAR_VIEWBOX}" width="${dim}" height="${dim}" role="img" aria-label="${escapeAttr(`${tr('Аватар: ', 'Avatar: ')}${def.name}`)}" class="${classes}" data-avatar="${resolvedId}" data-rarity="${def.rarity}">
   <defs>
     <linearGradient id="${uid}-bg" x1="0.1" y1="0" x2="0.85" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.2"/>

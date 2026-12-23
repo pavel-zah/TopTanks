@@ -2,6 +2,7 @@
 // Без Phaser/DOM — проверяется через `node --test` (weaponSelector.test.mjs).
 
 import type { WeaponConfig } from '../configs/types.ts';
+import { tr } from '../../i18n.ts';
 
 /** Максимум звёзд прокачки оружия (уровень 0..5). */
 export const WEAPON_STAR_COUNT = 5;
@@ -37,7 +38,7 @@ export function getWeaponAmmoBadge(
 ): WeaponAmmoBadge {
   if (!unlocked) {
     return {
-      text: `Ход ${weapon.turnDelay}`,
+      text: tr(`Ход ${weapon.turnDelay}`, `Turn ${weapon.turnDelay}`),
       locked: true,
       infinite: false,
       empty: true,

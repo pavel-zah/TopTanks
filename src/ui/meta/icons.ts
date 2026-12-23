@@ -18,6 +18,8 @@ export const ICON_NAMES = [
   'gift',
   'play',
   'back',
+  'menu',
+  'refresh',
   'close',
   'check',
   'plus',
@@ -178,6 +180,29 @@ function gearPts(teeth: number, outer: number, root: number, cx = 12, cy = 12): 
 
 function gearRingPath(teeth: number, outer: number, root: number, hole: number): string {
   return `${loopPath(gearPts(teeth, outer, root))} ${loopPath(ngon(12, 12, hole, 6, Math.PI / 6))}`;
+}
+
+// Сегментированная дуга-полоса кольца (углы в градусах, 0° — вправо, 90° — вниз).
+function arcBandPts(
+  cx: number,
+  cy: number,
+  outer: number,
+  inner: number,
+  startDeg: number,
+  endDeg: number,
+  segments: number,
+): number[][] {
+  const toRad = Math.PI / 180;
+  const points: number[][] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const angle = (startDeg + ((endDeg - startDeg) * i) / segments) * toRad;
+    points.push([cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer]);
+  }
+  for (let i = segments; i >= 0; i -= 1) {
+    const angle = (startDeg + ((endDeg - startDeg) * i) / segments) * toRad;
+    points.push([cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner]);
+  }
+  return points;
 }
 
 // Накладывает общий transform на все фигуры фрагмента (используется для повёрнутых силуэтов).
@@ -908,6 +933,24 @@ const ICON_BUILDERS: Readonly<Record<IconName, IconBuilder>> = {
     ${poly([[10.8, 4.6], [12.4, 6.2], [8, 11.2], [20, 11.2], [20, 12.8], [8, 12.8], [12.4, 17.8], [10.8, 19.4], [4.2, 12]], 'currentColor')}
     ${poly([[6.2, 11.4], [8.4, 9], [9.2, 9.8], [7, 12], [9.2, 14.2], [8.4, 15], [6.2, 12.6]], '#ffffff', 'opacity="0.3"')}
   `,
+
+  menu: () => `
+    ${poly([[4, 5.2], [20, 5.2], [19.2, 8.4], [4, 8.4]], 'currentColor')}
+    ${poly([[4, 10.4], [20, 10.4], [19.2, 13.6], [4, 13.6]], 'currentColor')}
+    ${poly([[4, 15.6], [20, 15.6], [19.2, 18.8], [4, 18.8]], 'currentColor')}
+    ${poly([[4.8, 5.9], [16.6, 5.9], [16.4, 6.8], [4.8, 6.8]], '#ffffff', 'opacity="0.32"')}
+    ${poly([[4.8, 11.1], [16.6, 11.1], [16.4, 12], [4.8, 12]], '#ffffff', 'opacity="0.32"')}
+    ${poly([[4.8, 16.3], [16.6, 16.3], [16.4, 17.2], [4.8, 17.2]], '#ffffff', 'opacity="0.32"')}
+  `,
+
+  refresh: () => withTransform(
+    `
+    ${poly(arcBandPts(12, 12, 9.2, 6.0, 195, 305, 8), 'currentColor')}
+    ${poly([[14.81, 7.99], [17.91, 3.56], [19.96, 8.3]], 'currentColor')}
+    ${poly(arcBandPts(12, 12, 8.5, 7.4, 225, 285, 3), '#ffffff', 'opacity="0.35"')}
+    `,
+    'rotate(180 12 12)',
+  ),
 
   close: () => `
     ${poly([[5.6, 4.2], [12, 10.6], [18.4, 4.2], [19.8, 5.6], [13.4, 12], [19.8, 18.4], [18.4, 19.8], [12, 13.4], [5.6, 19.8], [4.2, 18.4], [10.6, 12], [4.2, 5.6]], 'currentColor')}

@@ -1,5 +1,6 @@
 import './style.css';
 import { createBattleLauncher } from './meta/app/battleBridge.ts';
+import { setLocale } from './i18n.ts';
 import { createMetaApp } from './meta/app/MetaApp.ts';
 import { getStorageService } from './meta/storage/StorageService.ts';
 import { MetaStore } from './meta/store/MetaStore.ts';
@@ -83,6 +84,7 @@ async function boot(): Promise<void> {
       return;
     }
     appliedSettings = state.settings;
+    setLocale(state.settings.language);
     battle.applySettings(state.settings);
   };
   store.subscribe((state) => applySettings(state));

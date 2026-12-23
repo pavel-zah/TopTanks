@@ -32,11 +32,12 @@ import type { BoosterDef } from '../../../meta/config/index.ts';
 import { getStarProgress } from '../../../meta/logic/progression.ts';
 import { canOpenChest } from '../../../meta/logic/rewards.ts';
 import type { BoosterId, GameProgress, ShopCard } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
-const SCREEN_TITLE = 'МАГАЗИН';
-const TAB_CHESTS_LABEL = 'СУНДУКИ';
-const TAB_CARDS_LABEL = 'КАРТОЧКИ';
-const TAB_BOOSTERS_LABEL = 'БУСТЕРЫ';
+const getScreenTitle = (): string => tr('МАГАЗИН', 'SHOP');
+const getTabChestsLabel = (): string => tr('СУНДУКИ', 'CHESTS');
+const getTabCardsLabel = (): string => tr('КАРТОЧКИ', 'CARDS');
+const getTabBoostersLabel = (): string => tr('БУСТЕРЫ', 'BOOSTERS');
 const TAB_CHESTS_ID = 'tt-shop-tab-chests';
 const TAB_CARDS_ID = 'tt-shop-tab-cards';
 const TAB_BOOSTERS_ID = 'tt-shop-tab-boosters';
@@ -44,23 +45,28 @@ const PANEL_CHESTS_ID = 'tt-shop-panel-chests';
 const PANEL_CARDS_ID = 'tt-shop-panel-cards';
 const PANEL_BOOSTERS_ID = 'tt-shop-panel-boosters';
 const STYLE_ID = 'tt-s9-shop';
-const BOOSTER_SLOTS_FULL_TOAST = `Слоты бустеров заняты (${MAX_EQUIPPED_BOOSTERS}/${MAX_EQUIPPED_BOOSTERS})`;
-const BOOSTER_MAX_INVENTORY_HINT = 'Достигнут максимум бустеров в инвентаре';
+const getBoosterSlotsFullToast = (): string =>
+  tr(
+    `Слоты бустеров заняты (${MAX_EQUIPPED_BOOSTERS}/${MAX_EQUIPPED_BOOSTERS})`,
+    `Booster slots are full (${MAX_EQUIPPED_BOOSTERS}/${MAX_EQUIPPED_BOOSTERS})`,
+  );
+const getBoosterMaxInventoryHint = (): string =>
+  tr('Достигнут максимум бустеров в инвентаре', 'Booster inventory limit reached');
 const TICK_INTERVAL_MS = 1000;
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE;
 const MAX_TANK_STARS = 5;
 const SHOP_CARD_TANK_WIDTH_PX = 112;
-const CARD_STARS_MAX_LABEL = 'Макс.';
-const CARD_KIND_FALLBACK_LABELS: Readonly<Record<ShopCard['kind'], string>> = {
-  tank_cards: 'Карточки танка',
-  weapon_cards: 'Карточки оружия',
-};
-const CARD_AMOUNT_FALLBACK_LABELS: Readonly<Record<ShopCard['kind'], string>> = {
-  tank_cards: 'карточек танка',
-  weapon_cards: 'карточек оружия',
-};
+const getCardStarsMaxLabel = (): string => tr('Макс.', 'Max');
+const getCardKindFallbackLabel = (kind: ShopCard['kind']): string =>
+  kind === 'tank_cards'
+    ? tr('Карточки танка', 'Tank cards')
+    : tr('Карточки оружия', 'Weapon cards');
+const getCardAmountFallbackLabel = (kind: ShopCard['kind']): string =>
+  kind === 'tank_cards'
+    ? tr('карточек танка', 'tank cards')
+    : tr('карточек оружия', 'weapon cards');
 
 type ShopTab = 'chests' | 'cards' | 'boosters';
 type ShopChestKind = 'free' | 'heroic' | 'epic';
@@ -898,22 +904,22 @@ function formatDuration(ms: number, withHours: boolean): string {
 function crystalsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) {
-    return 'кристалла';
-  }
-  return 'кристаллов';
+  const ru = mod10 === 1 && mod100 !== 11 ? 'кристалла' : 'кристаллов';
+  const en = count === 1 ? 'gem' : 'gems';
+  return tr(ru, en);
 }
 
 function coinsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
+  let ru = 'монет';
   if (mod10 === 1 && mod100 !== 11) {
-    return 'монета';
+    ru = 'монета';
+  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    ru = 'монеты';
   }
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return 'монеты';
-  }
-  return 'монет';
+  const en = count === 1 ? 'coin' : 'coins';
+  return tr(ru, en);
 }
 
 function createLootChip(iconName: 'coin' | 'tank' | 'parts' | 'weapon', text: string, title: string): HTMLElement {
@@ -944,14 +950,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   // --- Верхняя панель --------------------------------------------------------
 
   const backButton = createButton3D({
-    label: 'Назад',
+    label: tr('Назад', 'Back'),
     scheme: 'neutral',
     size: 'sm',
     icon: 'back',
     onClick: () => ctx.navigate('hub'),
   });
 
-  const titleEl = el('h1', { className: 'tt-title tt-shop-title', text: SCREEN_TITLE });
+  const titleEl = el('h1', { className: 'tt-title tt-shop-title', text: getScreenTitle() });
 
   const gemsPill = createCurrencyPill({ kind: 'gems', value: lastProgress.gems });
   const coinsPill = createCurrencyPill({ kind: 'coins', value: lastProgress.coins });
@@ -988,7 +994,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       onClick: () => setActiveTab('chests'),
     },
     icon('chest', 17),
-    el('span', { text: TAB_CHESTS_LABEL }),
+    el('span', { text: getTabChestsLabel() }),
     chestTabDot.element,
   );
 
@@ -1007,7 +1013,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       onClick: () => setActiveTab('cards'),
     },
     icon('shop', 17),
-    el('span', { text: TAB_CARDS_LABEL }),
+    el('span', { text: getTabCardsLabel() }),
   );
 
   const boostersTabButton = el(
@@ -1025,12 +1031,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       onClick: () => setActiveTab('boosters'),
     },
     icon('fire', 17),
-    el('span', { text: TAB_BOOSTERS_LABEL }),
+    el('span', { text: getTabBoostersLabel() }),
   );
 
   const tabs = el(
     'nav',
-    { className: 'tt-shop-tabs', attrs: { role: 'tablist', 'aria-label': 'Разделы магазина' } },
+    {
+      className: 'tt-shop-tabs',
+      attrs: { role: 'tablist', 'aria-label': tr('Разделы магазина', 'Shop sections') },
+    },
     chestsTabButton,
     cardsTabButton,
     boostersTabButton,
@@ -1054,7 +1063,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     el(
       'div',
       { className: 'tt-shop-showcase__head' },
-      el('span', { className: 'tt-shop-showcase__title', text: 'Витрина карточек' }),
+      el('span', { className: 'tt-shop-showcase__title', text: tr('Витрина карточек', 'Card showcase') }),
       showcaseTimerEl,
     ),
     el(
@@ -1075,7 +1084,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     { className: 'tt-shop-boosters__head' },
     el('p', {
       className: 'tt-shop-boosters__hint',
-      text: `Действуют 1 бой. Надеть можно до ${MAX_EQUIPPED_BOOSTERS} бустеров — они тратятся при старте боя.`,
+      text: tr(
+        `Действуют 1 бой. Надеть можно до ${MAX_EQUIPPED_BOOSTERS} бустеров — они тратятся при старте боя.`,
+        `Active for 1 battle. Equip up to ${MAX_EQUIPPED_BOOSTERS} boosters — they are consumed when a battle starts.`,
+      ),
     }),
     boostersSlotsEl,
   );
@@ -1165,17 +1177,31 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const loot = el(
       'div',
       { className: 'tt-shop-chest__loot' },
-      createLootChip('coin', formatRange(config.coins), `Монеты: ${formatRange(config.coins)}`),
+      createLootChip(
+        'coin',
+        formatRange(config.coins),
+        tr(`Монеты: ${formatRange(config.coins)}`, `Coins: ${formatRange(config.coins)}`),
+      ),
       createLootChip(
         'tank',
         formatRange(config.tankCards),
-        `Карточки танка: ${formatRange(config.tankCards)}`,
+        tr(
+          `Карточки танка: ${formatRange(config.tankCards)}`,
+          `Tank cards: ${formatRange(config.tankCards)}`,
+        ),
       ),
-      createLootChip('parts', formatRange(config.parts), `Шестерёнки: ${formatRange(config.parts)}`),
+      createLootChip(
+        'parts',
+        formatRange(config.parts),
+        tr(`Шестерёнки: ${formatRange(config.parts)}`, `Gears: ${formatRange(config.parts)}`),
+      ),
       createLootChip(
         'weapon',
         formatRange(config.weaponCards),
-        `Карточки оружия: ${formatRange(config.weaponCards)}`,
+        tr(
+          `Карточки оружия: ${formatRange(config.weaponCards)}`,
+          `Weapon cards: ${formatRange(config.weaponCards)}`,
+        ),
       ),
     );
 
@@ -1194,13 +1220,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const priceEl = el('div', { className: 'tt-shop-price' });
     if (kind === 'free') {
-      priceEl.append(icon('gift', 17), el('span', { text: 'Бесплатно' }));
+      priceEl.append(icon('gift', 17), el('span', { text: tr('Бесплатно', 'Free') }));
     } else {
       priceEl.append(icon('gem', 17), el('span', { text: formatNumber(config.gemCost) }));
     }
 
     const button = createButton3D({
-      label: 'Открыть',
+      label: tr('Открыть', 'Open'),
       scheme: kind === 'free' ? 'green' : kind === 'heroic' ? 'blue' : 'gold',
       size: 'md',
       icon: 'chest',
@@ -1227,8 +1253,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   function createShopCardView(card: ShopCard): ShopCardView {
     const kindConfig = SHOP_CARD_CONFIGS[card.kind];
-    const kindLabel = kindConfig?.label ?? CARD_KIND_FALLBACK_LABELS[card.kind];
-    const amountLabel = kindConfig?.amountLabel ?? CARD_AMOUNT_FALLBACK_LABELS[card.kind];
+    const kindLabel = kindConfig?.label ?? getCardKindFallbackLabel(card.kind);
+    const amountLabel = kindConfig?.amountLabel ?? getCardAmountFallbackLabel(card.kind);
     const tankConfig = getTankConfig(card.tankId);
     const tankName = tankConfig?.name ?? card.tankId;
 
@@ -1236,7 +1262,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     let metaText = `×${formatNumber(card.amount)} ${amountLabel}`;
     if (card.kind === 'weapon_cards') {
       const weapon = card.weaponId ? getMetaWeapon(card.weaponId) : undefined;
-      title = weapon?.name ?? card.weaponId ?? 'Оружие';
+      title = weapon?.name ?? card.weaponId ?? tr('Оружие', 'Weapon');
       metaText = `${tankName} · ×${formatNumber(card.amount)}`;
     }
 
@@ -1251,7 +1277,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const ownedBadgeEl = el('span', { className: 'tt-shop-card__owned' });
     ownedBadgeEl.hidden = true;
-    ownedBadgeEl.append(icon('check', 12), el('span', { text: 'Куплено' }));
+    ownedBadgeEl.append(icon('check', 12), el('span', { text: tr('Куплено', 'Owned') }));
 
     const visual = el('div', {
       className:
@@ -1290,7 +1316,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     priceEl.append(icon('coin', 17), el('span', { text: formatNumber(card.price) }));
 
     const button = createButton3D({
-      label: 'Купить',
+      label: tr('Купить', 'Buy'),
       scheme: 'green',
       size: 'sm',
       onClick: () => handleBuyCard(card.id),
@@ -1325,7 +1351,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     });
     iconWrap.append(icon(BOOSTER_ICONS[def.id] ?? 'booster-armor', 22));
     const equippedBadgeEl = el('span', { className: 'tt-shop-booster__badge' });
-    equippedBadgeEl.append(icon('check', 10), el('span', { text: 'Надет' }));
+    equippedBadgeEl.append(icon('check', 10), el('span', { text: tr('Надет', 'Equipped') }));
     equippedBadgeEl.hidden = true;
 
     const head = el(
@@ -1351,13 +1377,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const meta = el('div', { className: 'tt-shop-booster__meta' }, countEl, priceEl);
 
     const buyButton = createButton3D({
-      label: 'Купить',
+      label: tr('Купить', 'Buy'),
       scheme: 'green',
       size: 'sm',
       onClick: () => handleBuyBooster(def),
     });
     const equipButton = createButton3D({
-      label: 'Надеть',
+      label: tr('Надеть', 'Equip'),
       scheme: 'blue',
       size: 'sm',
       onClick: () => handleToggleBoosterEquip(def),
@@ -1401,7 +1427,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     if (handle.kind === 'free') {
       const battles = clampInt(progress.freeChestBattles, 0, FREE_CHEST_BATTLES);
-      handle.meterLabelEl.textContent = `Бои: ${battles}/${FREE_CHEST_BATTLES}`;
+      handle.meterLabelEl.textContent = tr(
+        `Бои: ${battles}/${FREE_CHEST_BATTLES}`,
+        `Battles: ${battles}/${FREE_CHEST_BATTLES}`,
+      );
       handle.meterFillEl.style.width = `${((battles / FREE_CHEST_BATTLES) * 100).toFixed(1)}%`;
       handle.dot?.setVisible(ready);
       handle.element.classList.toggle('is-ready', ready);
@@ -1409,20 +1438,38 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       handle.noteEl.classList.remove('is-short');
 
       if (ready) {
-        handle.noteEl.textContent = 'Готов к открытию!';
-        handle.button.element.title = 'Бесплатный сундук готов — откройте его';
-        handle.button.element.setAttribute('aria-label', 'Открыть бесплатный сундук');
-        handle.element.title = 'Бесплатный сундук готов к открытию';
+        handle.noteEl.textContent = tr('Готов к открытию!', 'Ready to open!');
+        handle.button.element.title = tr(
+          'Бесплатный сундук готов — откройте его',
+          'Free chest is ready — open it',
+        );
+        handle.button.element.setAttribute(
+          'aria-label',
+          tr('Открыть бесплатный сундук', 'Open free chest'),
+        );
+        handle.element.title = tr(
+          'Бесплатный сундук готов к открытию',
+          'Free chest is ready to open',
+        );
         return;
       }
 
       const lastAt = Number.isFinite(progress.lastFreeChestAt) ? progress.lastFreeChestAt : 0;
       const remainingMs = lastAt > 0 ? lastAt + FREE_CHEST_COOLDOWN_MS - now : 0;
       const timerText = formatDuration(remainingMs, true);
-      handle.noteEl.textContent = `Доступен через ${timerText}`;
-      const hint = `Сундук будет доступен через ${timerText} или после ${FREE_CHEST_BATTLES} боёв (сейчас ${battles}/${FREE_CHEST_BATTLES})`;
+      handle.noteEl.textContent = tr(
+        `Доступен через ${timerText}`,
+        `Available in ${timerText}`,
+      );
+      const hint = tr(
+        `Сундук будет доступен через ${timerText} или после ${FREE_CHEST_BATTLES} боёв (сейчас ${battles}/${FREE_CHEST_BATTLES})`,
+        `Chest will be available in ${timerText} or after ${FREE_CHEST_BATTLES} battles (now ${battles}/${FREE_CHEST_BATTLES})`,
+      );
       handle.button.element.title = hint;
-      handle.button.element.setAttribute('aria-label', `Открыть бесплатный сундук пока нельзя: ${hint}`);
+      handle.button.element.setAttribute(
+        'aria-label',
+        tr(`Открыть бесплатный сундук пока нельзя: ${hint}`, `Cannot open free chest yet: ${hint}`),
+      );
       handle.element.title = hint;
       return;
     }
@@ -1431,7 +1478,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const gems = Number.isFinite(progress.gems) ? Math.max(0, Math.floor(progress.gems)) : 0;
     const capped = Math.min(gems, cost);
     const short = Math.max(0, cost - gems);
-    handle.meterLabelEl.textContent = `Кристаллы: ${capped}/${cost}`;
+    handle.meterLabelEl.textContent = tr(
+      `Кристаллы: ${capped}/${cost}`,
+      `Gems: ${capped}/${cost}`,
+    );
     handle.meterFillEl.style.width = `${((capped / cost) * 100).toFixed(1)}%`;
     handle.priceEl.classList.toggle('is-short', !ready);
     handle.element.classList.toggle('is-unaffordable', !ready);
@@ -1439,8 +1489,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     handle.noteEl.classList.toggle('is-ready', ready);
 
     if (ready) {
-      handle.noteEl.textContent = 'Кристаллов хватает';
-      const hint = `Открыть ${config.name.toLowerCase()} за ${formatNumber(cost)} ${crystalsWord(cost)}`;
+      handle.noteEl.textContent = tr('Кристаллов хватает', 'Enough gems');
+      const hint = tr(
+        `Открыть ${config.name.toLowerCase()} за ${formatNumber(cost)} ${crystalsWord(cost)}`,
+        `Open ${config.name.toLowerCase()} for ${formatNumber(cost)} ${crystalsWord(cost)}`,
+      );
       handle.button.element.title = hint;
       handle.button.element.setAttribute('aria-label', hint);
       handle.element.title = hint;
@@ -1448,10 +1501,19 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }
 
     const lackText = `${formatNumber(short)} ${crystalsWord(short)}`;
-    handle.noteEl.textContent = `Не хватает ${lackText}`;
-    const hint = `Не хватает ${lackText}: нужно ${formatNumber(cost)} ${crystalsWord(cost)}, у вас ${formatNumber(gems)}`;
+    handle.noteEl.textContent = tr(`Не хватает ${lackText}`, `Need ${lackText} more`);
+    const hint = tr(
+      `Не хватает ${lackText}: нужно ${formatNumber(cost)} ${crystalsWord(cost)}, у вас ${formatNumber(gems)}`,
+      `Not enough: ${lackText} (need ${formatNumber(cost)} ${crystalsWord(cost)}, you have ${formatNumber(gems)})`,
+    );
     handle.button.element.title = hint;
-    handle.button.element.setAttribute('aria-label', `Открыть ${config.name.toLowerCase()} пока нельзя: ${hint}`);
+    handle.button.element.setAttribute(
+      'aria-label',
+      tr(
+        `Открыть ${config.name.toLowerCase()} пока нельзя: ${hint}`,
+        `Cannot open ${config.name.toLowerCase()} yet: ${hint}`,
+      ),
+    );
     handle.element.title = hint;
   }
 
@@ -1468,7 +1530,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const equippedIds = progress.meta.equippedBoosters;
     const equippedCount = BOOSTER_DEFS.filter((def) => equippedIds.includes(def.id)).length;
 
-    boostersSlotsEl.textContent = `Надето: ${equippedCount} / ${MAX_EQUIPPED_BOOSTERS}`;
+    boostersSlotsEl.textContent = tr(
+      `Надето: ${equippedCount} / ${MAX_EQUIPPED_BOOSTERS}`,
+      `Equipped: ${equippedCount} / ${MAX_EQUIPPED_BOOSTERS}`,
+    );
     boostersSlotsEl.classList.toggle('is-full', equippedCount >= MAX_EQUIPPED_BOOSTERS);
 
     for (const view of boosterViews) {
@@ -1483,43 +1548,72 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       view.element.classList.toggle('is-equipped', equipped);
       view.element.classList.toggle('is-unaffordable', !maxed && !canAfford);
       view.element.dataset.equipped = equipped ? 'true' : 'false';
-      view.countEl.textContent = `В наличии: ${formatNumber(count)}`;
+      view.countEl.textContent = tr(
+        `В наличии: ${formatNumber(count)}`,
+        `Owned: ${formatNumber(count)}`,
+      );
       view.countEl.classList.toggle('is-empty', count <= 0);
       view.priceEl.classList.toggle('is-short', !maxed && !canAfford);
       view.equippedBadgeEl.hidden = !equipped;
 
       view.buyButton.setDisabled(buyDisabled);
       if (maxed) {
-        view.buyButton.element.title = BOOSTER_MAX_INVENTORY_HINT;
+        const maxHint = getBoosterMaxInventoryHint();
+        view.buyButton.element.title = maxHint;
         view.buyButton.element.setAttribute(
           'aria-label',
-          `Купить «${def.title}» нельзя: ${BOOSTER_MAX_INVENTORY_HINT.toLowerCase()}`,
+          tr(
+            `Купить «${def.title}» нельзя: ${maxHint.toLowerCase()}`,
+            `Cannot buy "${def.title}": ${maxHint.toLowerCase()}`,
+          ),
         );
       } else if (!canAfford) {
         const short = Math.max(0, price - coins);
-        const hint = `Не хватает ${formatNumber(short)} ${coinsWord(short)} (цена ${formatNumber(price)}, у вас ${formatNumber(coins)})`;
+        const hint = tr(
+          `Не хватает ${formatNumber(short)} ${coinsWord(short)} (цена ${formatNumber(price)}, у вас ${formatNumber(coins)})`,
+          `Not enough: ${formatNumber(short)} ${coinsWord(short)} (price ${formatNumber(price)}, you have ${formatNumber(coins)})`,
+        );
         view.buyButton.element.title = hint;
-        view.buyButton.element.setAttribute('aria-label', `Купить «${def.title}» пока нельзя: ${hint}`);
+        view.buyButton.element.setAttribute(
+          'aria-label',
+          tr(
+            `Купить «${def.title}» пока нельзя: ${hint}`,
+            `Cannot buy "${def.title}" yet: ${hint}`,
+          ),
+        );
       } else {
-        const hint = `Купить «${def.title}» за ${formatNumber(price)} ${coinsWord(price)}`;
+        const hint = tr(
+          `Купить «${def.title}» за ${formatNumber(price)} ${coinsWord(price)}`,
+          `Buy "${def.title}" for ${formatNumber(price)} ${coinsWord(price)}`,
+        );
         view.buyButton.element.title = hint;
         view.buyButton.element.setAttribute('aria-label', hint);
       }
 
       view.equipButton.element.hidden = !showEquip;
-      view.equipButton.setLabel(equipped ? 'Снять' : 'Надеть');
+      view.equipButton.setLabel(equipped ? tr('Снять', 'Unequip') : tr('Надеть', 'Equip'));
       if (equipped) {
-        const hint = `Снять бустер «${def.title}» (в наличии ${formatNumber(count)})`;
+        const hint = tr(
+          `Снять бустер «${def.title}» (в наличии ${formatNumber(count)})`,
+          `Unequip booster "${def.title}" (owned ${formatNumber(count)})`,
+        );
         view.equipButton.element.title = hint;
         view.equipButton.element.setAttribute('aria-label', hint);
       } else if (equippedIds.length >= MAX_EQUIPPED_BOOSTERS) {
-        view.equipButton.element.title = BOOSTER_SLOTS_FULL_TOAST;
+        const slotsFullToast = getBoosterSlotsFullToast();
+        view.equipButton.element.title = slotsFullToast;
         view.equipButton.element.setAttribute(
           'aria-label',
-          `Надеть «${def.title}» нельзя: ${BOOSTER_SLOTS_FULL_TOAST}`,
+          tr(
+            `Надеть «${def.title}» нельзя: ${slotsFullToast}`,
+            `Cannot equip "${def.title}": ${slotsFullToast}`,
+          ),
         );
       } else {
-        const hint = `Надеть бустер «${def.title}» на следующий бой`;
+        const hint = tr(
+          `Надеть бустер «${def.title}» на следующий бой`,
+          `Equip booster "${def.title}" for the next battle`,
+        );
         view.equipButton.element.title = hint;
         view.equipButton.element.setAttribute('aria-label', hint);
       }
@@ -1530,9 +1624,17 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const shop = progress.shop;
     const remainingMs = shop.refreshAt - now;
     showcaseTimerEl.textContent =
-      remainingMs > 0 ? `Обновление через ${formatDuration(remainingMs, false)}` : 'Обновление…';
+      remainingMs > 0
+        ? tr(
+            `Обновление через ${formatDuration(remainingMs, false)}`,
+            `Refresh in ${formatDuration(remainingMs, false)}`,
+          )
+        : tr('Обновление…', 'Refreshing…');
     const battles = clampInt(shop.battlesSinceRefresh, 0, SHOP_REFRESH_BATTLES);
-    showcaseLabelEl.textContent = `Бои до обновления: ${battles}/${SHOP_REFRESH_BATTLES}`;
+    showcaseLabelEl.textContent = tr(
+      `Бои до обновления: ${battles}/${SHOP_REFRESH_BATTLES}`,
+      `Battles to refresh: ${battles}/${SHOP_REFRESH_BATTLES}`,
+    );
     showcaseFill.style.width = `${((battles / SHOP_REFRESH_BATTLES) * 100).toFixed(1)}%`;
   }
 
@@ -1550,18 +1652,30 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     view.button.setDisabled(disabled);
 
     if (purchased) {
-      view.button.setLabel('Куплено');
-      view.button.element.title = 'Карточка уже куплена';
-      view.button.element.setAttribute('aria-label', 'Карточка уже куплена');
+      view.button.setLabel(tr('Куплено', 'Owned'));
+      view.button.element.title = tr('Карточка уже куплена', 'Card already owned');
+      view.button.element.setAttribute(
+        'aria-label',
+        tr('Карточка уже куплена', 'Card already owned'),
+      );
     } else if (!canAfford) {
       const short = Math.max(0, card.price - coins);
-      view.button.setLabel('Купить');
-      const hint = `Не хватает ${formatNumber(short)} ${coinsWord(short)} (цена ${formatNumber(card.price)}, у вас ${formatNumber(coins)})`;
+      view.button.setLabel(tr('Купить', 'Buy'));
+      const hint = tr(
+        `Не хватает ${formatNumber(short)} ${coinsWord(short)} (цена ${formatNumber(card.price)}, у вас ${formatNumber(coins)})`,
+        `Not enough: ${formatNumber(short)} ${coinsWord(short)} (price ${formatNumber(card.price)}, you have ${formatNumber(coins)})`,
+      );
       view.button.element.title = hint;
-      view.button.element.setAttribute('aria-label', `Купить карточку пока нельзя: ${hint}`);
+      view.button.element.setAttribute(
+        'aria-label',
+        tr(`Купить карточку пока нельзя: ${hint}`, `Cannot buy card yet: ${hint}`),
+      );
     } else {
-      view.button.setLabel('Купить');
-      const hint = `Купить за ${formatNumber(card.price)} монет`;
+      view.button.setLabel(tr('Купить', 'Buy'));
+      const hint = tr(
+        `Купить за ${formatNumber(card.price)} монет`,
+        `Buy for ${formatNumber(card.price)} coins`,
+      );
       view.button.element.title = hint;
       view.button.element.setAttribute('aria-label', hint);
     }
@@ -1575,12 +1689,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const stars = clampInt(tank.stars, 1, MAX_TANK_STARS);
     const starInfo = getStarProgress(card.tankId, progress);
     if (starInfo.required === null) {
-      view.starsTextEl.textContent = CARD_STARS_MAX_LABEL;
-      view.starsEl.title = 'Максимальное число звёзд: 5';
+      view.starsTextEl.textContent = getCardStarsMaxLabel();
+      view.starsEl.title = tr(
+        `Максимальное число звёзд: ${MAX_TANK_STARS}`,
+        `Maximum stars: ${MAX_TANK_STARS}`,
+      );
     } else {
       const nextStar = Math.min(MAX_TANK_STARS, stars + 1);
       view.starsTextEl.textContent = `${starInfo.current}/${starInfo.required}`;
-      view.starsEl.title = `Карточки танка: ${starInfo.current}/${starInfo.required} до звезды ${nextStar}`;
+      view.starsEl.title = tr(
+        `Карточки танка: ${starInfo.current}/${starInfo.required} до звезды ${nextStar}`,
+        `Tank cards: ${starInfo.current}/${starInfo.required} to star ${nextStar}`,
+      );
     }
   }
 
@@ -1592,7 +1712,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     clear(cardsGrid);
 
     if (cards.length === 0) {
-      cardsGrid.append(el('div', { className: 'tt-shop-empty', text: 'Витрина обновляется…' }));
+      cardsGrid.append(
+        el('div', {
+          className: 'tt-shop-empty',
+          text: tr('Витрина обновляется…', 'Showcase refreshing…'),
+        }),
+      );
       return;
     }
 
@@ -1659,7 +1784,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
     if (ctx.store.buyBooster(def.id)) {
-      ctx.toast(`Куплено: ${def.title}`);
+      ctx.toast(tr(`Куплено: ${def.title}`, `Purchased: ${def.title}`));
       return;
     }
     const progress = ctx.store.getState().progress;
@@ -1667,11 +1792,16 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const coins = Number.isFinite(progress.coins) ? Math.max(0, Math.floor(progress.coins)) : 0;
     const count = toBoosterCount(progress.meta.boostersInventory[def.id]);
     if (count >= MAX_BOOSTER_COUNT) {
-      ctx.toast(`Максимум бустеров: ${def.title}`);
+      ctx.toast(tr(`Максимум бустеров: ${def.title}`, `Max boosters: ${def.title}`));
       return;
     }
     const short = Math.max(1, price - coins);
-    ctx.toast(`Не хватает ${formatNumber(short)} ${coinsWord(short)} на «${def.title}»`);
+    ctx.toast(
+      tr(
+        `Не хватает ${formatNumber(short)} ${coinsWord(short)} на «${def.title}»`,
+        `Need ${formatNumber(short)} ${coinsWord(short)} more for "${def.title}"`,
+      ),
+    );
   }
 
   function handleToggleBoosterEquip(def: BoosterDef): void {
@@ -1684,20 +1814,28 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     if (!equipped) {
       const count = toBoosterCount(progress.meta.boostersInventory[def.id]);
       if (count <= 0) {
-        ctx.toast(`Бустер «${def.title}» закончился`);
+        ctx.toast(tr(`Бустер «${def.title}» закончился`, `Booster "${def.title}" is out`));
         return;
       }
       if (equippedIds.length >= MAX_EQUIPPED_BOOSTERS) {
-        ctx.toast(BOOSTER_SLOTS_FULL_TOAST);
+        ctx.toast(getBoosterSlotsFullToast());
         return;
       }
     }
     const ok = ctx.store.toggleBoosterEquip(def.id);
     if (!ok) {
-      ctx.toast(equipped ? `Не удалось снять: ${def.title}` : `Не удалось надеть: ${def.title}`);
+      ctx.toast(
+        equipped
+          ? tr(`Не удалось снять: ${def.title}`, `Failed to unequip: ${def.title}`)
+          : tr(`Не удалось надеть: ${def.title}`, `Failed to equip: ${def.title}`),
+      );
       return;
     }
-    ctx.toast(equipped ? `Снят: ${def.title}` : `Надет: ${def.title}`);
+    ctx.toast(
+      equipped
+        ? tr(`Снят: ${def.title}`, `Unequipped: ${def.title}`)
+        : tr(`Надет: ${def.title}`, `Equipped: ${def.title}`),
+    );
   }
 
   function setActiveTab(tab: ShopTab): void {

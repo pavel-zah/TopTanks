@@ -3,6 +3,7 @@
 // крестик, Esc или клик по фону; при закрытии настройки немедленно сбрасываются в storage.
 
 import { createButton3D, createModal, el } from '../index';
+import { tr } from '../../../i18n.ts';
 import type { ScreenContext, ScreenHandle } from '../../../meta/app/contracts';
 import type { GameSettings, Language } from '../../../meta/types.ts';
 
@@ -289,20 +290,28 @@ export function openSettingsModal(
 
   const content = el('div', { className: 'tt-settings' });
 
-  const musicRow = createRangeRow('Музыка', 'tt-settings-music', toPercent(initial.musicVolume));
-  const sfxRow = createRangeRow('Эффекты', 'tt-settings-sfx', toPercent(initial.sfxVolume));
+  const musicRow = createRangeRow(
+    tr('Музыка', 'Music'),
+    'tt-settings-music',
+    toPercent(initial.musicVolume),
+  );
+  const sfxRow = createRangeRow(
+    tr('Эффекты', 'SFX'),
+    'tt-settings-sfx',
+    toPercent(initial.sfxVolume),
+  );
 
   const soundSection = el(
     'section',
     { className: 'tt-settings__section' },
-    el('h3', { className: 'tt-settings__section-title', text: 'Звук' }),
+    el('h3', { className: 'tt-settings__section-title', text: tr('Звук', 'Sound') }),
     musicRow.row,
     sfxRow.row,
   );
 
   const langGroup = el('div', {
     className: 'tt-settings__lang',
-    attrs: { role: 'group', 'aria-label': 'Язык' },
+    attrs: { role: 'group', 'aria-label': tr('Язык', 'Language') },
   });
   const langButtons: Array<{ lang: Language; button: HTMLButtonElement }> = [];
   for (const lang of ['ru', 'en'] as const) {
@@ -318,17 +327,28 @@ export function openSettingsModal(
     langGroup.append(button);
   }
 
-  const vibrationRow = createToggleRow('Вибрация', 'tt-settings-vibration', initial.vibration);
-  const shakeRow = createToggleRow('Тряска экрана', 'tt-settings-shake', initial.shake);
+  const vibrationRow = createToggleRow(
+    tr('Вибрация', 'Vibration'),
+    'tt-settings-vibration',
+    initial.vibration,
+  );
+  const shakeRow = createToggleRow(
+    tr('Тряска экрана', 'Screen shake'),
+    'tt-settings-shake',
+    initial.shake,
+  );
 
   const generalSection = el(
     'section',
     { className: 'tt-settings__section' },
-    el('h3', { className: 'tt-settings__section-title', text: 'Интерфейс и управление' }),
+    el('h3', {
+      className: 'tt-settings__section-title',
+      text: tr('Интерфейс и управление', 'Interface & controls'),
+    }),
     el(
       'div',
       { className: 'tt-settings__row' },
-      el('span', { className: 'tt-settings__label', text: 'Язык' }),
+      el('span', { className: 'tt-settings__label', text: tr('Язык', 'Language') }),
       langGroup,
     ),
     el('div', { className: 'tt-settings__toggles' }, vibrationRow.row, shakeRow.row),
@@ -340,7 +360,7 @@ export function openSettingsModal(
   });
 
   const resetButton = createButton3D({
-    label: 'Сбросить прогресс',
+    label: tr('Сбросить прогресс', 'Reset progress'),
     scheme: 'red',
     size: 'sm',
     onClick: () => {
@@ -351,10 +371,16 @@ export function openSettingsModal(
   const dangerSection = el(
     'section',
     { className: 'tt-settings__danger' },
-    el('h3', { className: 'tt-settings__section-title', text: 'Сброс прогресса' }),
+    el('h3', {
+      className: 'tt-settings__section-title',
+      text: tr('Сброс прогресса', 'Reset progress'),
+    }),
     el('p', {
       className: 'tt-settings__danger-text',
-      text: 'Будут удалены монеты, кристаллы, шестерёнки, открытые танки и прогресс кампании. Настройки останутся прежними.',
+      text: tr(
+        'Будут удалены монеты, кристаллы, шестерёнки, открытые танки и прогресс кампании. Настройки останутся прежними.',
+        'Coins, gems, gears, unlocked tanks, and campaign progress will be deleted. Your settings will be kept.',
+      ),
     }),
     el('div', { className: 'tt-settings__footer' }, resetButton.element),
     statusEl,
@@ -363,7 +389,7 @@ export function openSettingsModal(
   content.append(soundSection, generalSection, dangerSection);
 
   const modalHandle = createModal({
-    title: 'Настройки',
+    title: tr('Настройки', 'Settings'),
     content,
     dismissible: true,
     className: 'tt-settings-modal',
@@ -373,7 +399,7 @@ export function openSettingsModal(
   });
 
   const backButton = createButton3D({
-    label: 'Назад',
+    label: tr('Назад', 'Back'),
     scheme: 'neutral',
     size: 'md',
     icon: 'back',
@@ -442,15 +468,21 @@ export function openSettingsModal(
     if (resetArmed) {
       resetArmed = false;
       if (!resetting) {
-        resetButton.setLabel('Сбросить прогресс');
+        resetButton.setLabel(tr('Сбросить прогресс', 'Reset progress'));
       }
     }
   }
 
   function armReset(): void {
     resetArmed = true;
-    resetButton.setLabel('Точно сбросить?');
-    setStatus('Нажмите кнопку ещё раз, чтобы подтвердить сброс прогресса.', '');
+    resetButton.setLabel(tr('Точно сбросить?', 'Confirm reset?'));
+    setStatus(
+      tr(
+        'Нажмите кнопку ещё раз, чтобы подтвердить сброс прогресса.',
+        'Press the button again to confirm the progress reset.',
+      ),
+      '',
+    );
     clearResetTimer();
     resetTimer = window.setTimeout(() => {
       resetTimer = null;
@@ -461,22 +493,31 @@ export function openSettingsModal(
   async function runReset(): Promise<void> {
     resetting = true;
     resetButton.setDisabled(true);
-    setStatus('Сбрасываем прогресс…', '');
+    setStatus(tr('Сбрасываем прогресс…', 'Resetting progress…'), '');
     try {
       await store.resetProgress();
       if (!closed && !destroyed) {
-        setStatus('Прогресс сброшен. Настройки сохранены.', 'success');
+        setStatus(
+          tr('Прогресс сброшен. Настройки сохранены.', 'Progress reset. Settings saved.'),
+          'success',
+        );
       }
     } catch (error) {
       console.error('[SettingsModal] resetProgress failed', error);
       if (!closed && !destroyed) {
-        setStatus('Не удалось сбросить прогресс. Попробуйте ещё раз.', 'error');
+        setStatus(
+          tr(
+            'Не удалось сбросить прогресс. Попробуйте ещё раз.',
+            'Could not reset progress. Please try again.',
+          ),
+          'error',
+        );
       }
     } finally {
       resetting = false;
       if (!closed && !destroyed) {
         resetButton.setDisabled(false);
-        resetButton.setLabel('Сбросить прогресс');
+        resetButton.setLabel(tr('Сбросить прогресс', 'Reset progress'));
       }
     }
   }

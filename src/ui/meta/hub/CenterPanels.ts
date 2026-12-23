@@ -22,6 +22,7 @@ import {
   getWinStreakMultiplier,
 } from '../../../meta/logic/selectors.ts';
 import type { BoosterId, GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 import { BIOME_LABELS } from '../screens/CampaignMap';
 import { openMapModal } from '../screens/MapModal';
 import centerPanelsCss from './centerPanels.css?raw';
@@ -41,9 +42,6 @@ const STREAK_ICON_SIZE = 15;
 const CLOSE_ICON_SIZE = 14;
 
 const STAR_ICON_SIZE = 16;
-const CHEST_LABEL_DEFAULT = 'СУНДУК';
-const CHEST_LABEL_READY = 'ОТКРЫТЬ';
-const EMPTY_INVENTORY_TOAST = 'Бустеры покупаются в магазине';
 
 const CHEVRON_LEFT_SVG = `
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -56,29 +54,35 @@ const CHEVRON_RIGHT_SVG = `
 </svg>`;
 
 interface BoosterVisual {
-  shortName: string;
+  shortNameRu: string;
+  shortNameEn: string;
   svg: string;
 }
 
 const BOOSTER_VISUALS: Readonly<Record<BoosterId, BoosterVisual>> = {
   armor_plate: {
-    shortName: 'Броня',
+    shortNameRu: 'Броня',
+    shortNameEn: 'Armor',
     svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.6 19 5.4v8.6L12 21.9 5 14V5.4z" fill="currentColor"/><path d="M12 6.4v7.2M8.4 10h7.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="butt" opacity="0.6"/></svg>`,
   },
   double_tank: {
-    shortName: 'Бак',
+    shortNameRu: 'Бак',
+    shortNameEn: 'Tank',
     svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9.4" y="2.6" width="5.2" height="3" rx="1" fill="currentColor"/><path d="M5 6.4h14l1.4 3V19l-2.4 2.4H6L3.6 19V9.4z" fill="currentColor"/><rect x="8" y="11" width="8" height="4.4" rx="1" fill="#ffffff" opacity="0.5"/></svg>`,
   },
   laser_ballistics: {
-    shortName: 'Лазер',
+    shortNameRu: 'Лазер',
+    shortNameEn: 'Laser',
     svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/><path d="M12 1.8v4.6M12 17.6v4.6M1.8 12h4.6M17.6 12h4.6M5.2 5.2l3.2 3.2M15.6 15.6l3.2 3.2M18.8 5.2l-3.2 3.2M8.4 15.6l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="butt"/></svg>`,
   },
   super_charge: {
-    shortName: 'Заряд',
+    shortNameRu: 'Заряд',
+    shortNameEn: 'Charge',
     svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.6 2.2 5.4 13.6h5.1l-1.1 8.2 8.4-11.8h-5.2z" fill="currentColor"/></svg>`,
   },
   repair_kit: {
-    shortName: 'Ремонт',
+    shortNameRu: 'Ремонт',
+    shortNameEn: 'Repair',
     svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2.8" width="6" height="18.4" rx="2" fill="currentColor"/><rect x="2.8" y="9" width="18.4" height="6" rx="2" fill="currentColor"/></svg>`,
   },
 };
@@ -130,7 +134,7 @@ function normalizeChestProgress(value: number): number {
   return clamp(Math.floor(value), 0, MAP_CHEST_WINS_REQUIRED);
 }
 
-function winsWord(count: number): string {
+function winsWordRu(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
   if (mod10 === 1 && mod100 !== 11) {
@@ -142,6 +146,10 @@ function winsWord(count: number): string {
   return 'побед';
 }
 
+function winsWordEn(count: number): string {
+  return count === 1 ? 'victory' : 'victories';
+}
+
 interface BossBadgeInfo {
   label: string;
   isBoss: boolean;
@@ -150,13 +158,20 @@ interface BossBadgeInfo {
 
 function resolveBossBadge(level: number): BossBadgeInfo {
   if (isBossLevel(level)) {
-    return { label: 'БОСС', isBoss: true, isFinal: false };
+    return { label: tr('БОСС', 'BOSS'), isBoss: true, isFinal: false };
   }
   const nextBoss = (Math.floor(level / BOSS_LEVEL_INTERVAL) + 1) * BOSS_LEVEL_INTERVAL;
   if (nextBoss > CAMPAIGN_TOTAL_LEVELS) {
-    return { label: 'ФИНАЛ', isBoss: false, isFinal: true };
+    return { label: tr('ФИНАЛ', 'FINAL'), isBoss: false, isFinal: true };
   }
-  return { label: `БОСС ЧЕРЕЗ ${nextBoss - level}`, isBoss: false, isFinal: false };
+  return {
+    label: tr(
+      `БОСС ЧЕРЕЗ ${nextBoss - level}`,
+      `BOSS IN ${nextBoss - level}`,
+    ),
+    isBoss: false,
+    isFinal: false,
+  };
 }
 
 /**
@@ -189,9 +204,17 @@ export function mountTankInfo(slot: HTMLElement, ctx: ScreenContext): ScreenHand
     'span',
     {
       className: 'tt-hub-tank-info__power',
-      attrs: { title: 'Боевая мощь выбранного танка' },
+      attrs: {
+        title: tr(
+          'Боевая мощь выбранного танка',
+          'Combat power of the selected tank',
+        ),
+      },
     },
-    el('span', { className: 'tt-hub-tank-info__power-label', text: 'Мощь:' }),
+    el('span', {
+      className: 'tt-hub-tank-info__power-label',
+      text: tr('Мощь:', 'Power:'),
+    }),
     powerValueEl,
   );
   const root = el('div', { className: 'tt-hub-tank-info' }, nameEl, starsEl, powerEl);
@@ -201,7 +224,7 @@ export function mountTankInfo(slot: HTMLElement, ctx: ScreenContext): ScreenHand
     const tankId = progress.selectedTankId;
     const config = getTankConfig(tankId);
     const tank = progress.tanks[tankId];
-    const tankName = config?.name ?? 'Танк';
+    const tankName = config?.name ?? tr('Танк', 'Tank');
     const stars = normalizeTankStars(tank?.stars);
     const power = getPowerRating(tankId, progress);
     const powerText = formatNumber(power);
@@ -214,7 +237,10 @@ export function mountTankInfo(slot: HTMLElement, ctx: ScreenContext): ScreenHand
       star.classList.toggle('is-filled', filled);
       star.classList.toggle('is-empty', !filled);
     });
-    const starsLabel = `Звёзды эволюции: ${stars} из ${MAX_TANK_STARS}`;
+    const starsLabel = tr(
+      `Звёзды эволюции: ${stars} из ${MAX_TANK_STARS}`,
+      `Evolution stars: ${stars} of ${MAX_TANK_STARS}`,
+    );
     starsEl.setAttribute('aria-label', starsLabel);
     starsEl.title = starsLabel;
 
@@ -258,12 +284,14 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
   let viewedLevel = resolveCampaignLevel(lastProgress);
   let mapModal: ScreenHandle | null = null;
 
+  const prevLevelLabel = tr('Предыдущий уровень', 'Previous level');
+  const nextLevelLabel = tr('Следующий уровень', 'Next level');
   const prevButton = el('button', {
     className: 'tt-hub-level__arrow tt-hub-level__arrow--prev',
     attrs: {
       type: 'button',
-      'aria-label': 'Предыдущий уровень',
-      title: 'Предыдущий уровень',
+      'aria-label': prevLevelLabel,
+      title: prevLevelLabel,
     },
     html: CHEVRON_LEFT_SVG,
     onClick: () => {
@@ -274,8 +302,8 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
     className: 'tt-hub-level__arrow tt-hub-level__arrow--next',
     attrs: {
       type: 'button',
-      'aria-label': 'Следующий уровень',
-      title: 'Следующий уровень',
+      'aria-label': nextLevelLabel,
+      title: nextLevelLabel,
     },
     html: CHEVRON_RIGHT_SVG,
     onClick: () => {
@@ -287,7 +315,10 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
   const levelEl = el(
     'span',
     { className: 'tt-hub-level__level' },
-    el('span', { className: 'tt-hub-level__level-label', text: 'УРОВЕНЬ' }),
+    el('span', {
+      className: 'tt-hub-level__level-label',
+      text: tr('УРОВЕНЬ', 'LEVEL'),
+    }),
     levelNumEl,
   );
   const biomeTextEl = el('span', { className: 'tt-hub-level__biome-text' });
@@ -315,7 +346,7 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
   const bossEl = el('span', { className: 'tt-hub-level__boss' });
   const passedEl = el('span', {
     className: 'tt-hub-level__passed',
-    text: 'ПРОЙДЕН',
+    text: tr('ПРОЙДЕН', 'COMPLETED'),
   });
   passedEl.hidden = true;
   const recordEl = el('span', { className: 'tt-hub-level__record' });
@@ -339,8 +370,8 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
     className: 'tt-hub-level__map',
     attrs: {
       type: 'button',
-      'aria-label': 'Открыть карту уровней',
-      title: 'Карта кампании',
+      'aria-label': tr('Открыть карту уровней', 'Open level map'),
+      title: tr('Карта кампании', 'Campaign map'),
     },
     onClick: () => {
       handleMapClick();
@@ -353,14 +384,20 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
   mapIconWrap.append(icon('progress', MAP_ICON_SIZE));
   mapButton.append(
     mapIconWrap,
-    el('span', { className: 'tt-hub-level__map-text', text: 'Карта' }),
+    el('span', {
+      className: 'tt-hub-level__map-text',
+      text: tr('Карта', 'Map'),
+    }),
   );
 
   const root = el(
     'div',
     {
       className: 'tt-hub-level',
-      attrs: { role: 'group', 'aria-label': 'Выбор уровня кампании' },
+      attrs: {
+        role: 'group',
+        'aria-label': tr('Выбор уровня кампании', 'Campaign level selection'),
+      },
     },
     prevButton,
     infoEl,
@@ -406,8 +443,14 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
     const record = Number.isFinite(rawRecord) ? Math.max(0, rawRecord) : 0;
     if (record > 0) {
       const recordText = formatNumber(record);
-      recordEl.textContent = `Рекорд: ${recordText}`;
-      recordEl.title = `Рекорд урона: ${recordText}`;
+      recordEl.textContent = tr(
+        `Рекорд: ${recordText}`,
+        `Record: ${recordText}`,
+      );
+      recordEl.title = tr(
+        `Рекорд урона: ${recordText}`,
+        `Damage record: ${recordText}`,
+      );
       recordEl.hidden = false;
     } else {
       recordEl.textContent = '';
@@ -425,20 +468,31 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
     prevButton.setAttribute(
       'aria-label',
       viewedLevel > MIN_CAMPAIGN_LEVEL
-        ? `Предыдущий уровень: ${viewedLevel - 1}`
-        : 'Предыдущий уровень',
+        ? tr(
+            `Предыдущий уровень: ${viewedLevel - 1}`,
+            `Previous level: ${viewedLevel - 1}`,
+          )
+        : tr('Предыдущий уровень', 'Previous level'),
     );
     nextButton.setAttribute(
       'aria-label',
       viewedLevel < currentLevel
-        ? `Следующий уровень: ${viewedLevel + 1}`
-        : 'Следующий уровень',
+        ? tr(
+            `Следующий уровень: ${viewedLevel + 1}`,
+            `Next level: ${viewedLevel + 1}`,
+          )
+        : tr('Следующий уровень', 'Next level'),
     );
 
-    const stateText = isCompleted ? 'Пройден' : 'Текущий уровень';
+    const stateText = isCompleted
+      ? tr('Пройден', 'Completed')
+      : tr('Текущий уровень', 'Current level');
     root.setAttribute(
       'aria-label',
-      `Уровень ${viewedLevel}: ${biomeLabel}. ${boss.label}. ${stateText}.`,
+      tr(
+        `Уровень ${viewedLevel}: ${biomeLabel}. ${boss.label}. ${stateText}.`,
+        `Level ${viewedLevel}: ${biomeLabel}. ${boss.label}. ${stateText}.`,
+      ),
     );
   }
 
@@ -466,7 +520,7 @@ export function mountLevelSelector(slot: HTMLElement, ctx: ScreenContext): Scree
     } catch (error) {
       console.error('[CenterPanels] openMapModal failed', error);
       mapModal = null;
-      ctx.toast('Не удалось открыть карту');
+      ctx.toast(tr('Не удалось открыть карту', 'Could not open the map'));
     }
   }
 
@@ -519,12 +573,15 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
 
   const popoverTitle = el('span', {
     className: 'tt-hub-boosters__popover-title',
-    text: 'Бустеры на бой',
+    text: tr('Бустеры на бой', 'Battle boosters'),
   });
   const popoverCount = el('span', { className: 'tt-hub-boosters__popover-count' });
   const popoverClose = el('button', {
     className: 'tt-hub-boosters__close',
-    attrs: { type: 'button', 'aria-label': 'Закрыть выбор бустеров' },
+    attrs: {
+      type: 'button',
+      'aria-label': tr('Закрыть выбор бустеров', 'Close booster selection'),
+    },
     onClick: () => {
       closePopover(true);
     },
@@ -542,7 +599,13 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
 
   const shopLink = el('button', {
     className: 'tt-hub-boosters__shop-link',
-    attrs: { type: 'button', 'aria-label': 'Перейти в магазин за бустерами' },
+    attrs: {
+      type: 'button',
+      'aria-label': tr(
+        'Перейти в магазин за бустерами',
+        'Go to the shop for boosters',
+      ),
+    },
     onClick: () => {
       closePopover();
       if (!destroyed) {
@@ -555,7 +618,10 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
     attrs: { 'aria-hidden': 'true' },
   });
   shopIconWrap.append(icon('shop', BOOSTERS_ICON_SIZE));
-  shopLink.append(shopIconWrap, el('span', { text: 'В магазин' }));
+  shopLink.append(
+    shopIconWrap,
+    el('span', { text: tr('В магазин', 'To shop') }),
+  );
   const popoverFooter = el(
     'div',
     { className: 'tt-hub-boosters__popover-footer' },
@@ -566,7 +632,13 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
     'div',
     {
       className: 'tt-hub-boosters__popover',
-      attrs: { role: 'dialog', 'aria-label': 'Выбор бустеров перед боем' },
+      attrs: {
+        role: 'dialog',
+        'aria-label': tr(
+          'Выбор бустеров перед боем',
+          'Booster selection before battle',
+        ),
+      },
     },
     popoverHeader,
     popoverList,
@@ -615,7 +687,12 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
     document.addEventListener('keydown', handleDocumentKeyDown, true);
     syncTriggerState();
     if (!hasAnyBooster(ctx.store.getState().progress)) {
-      ctx.toast(EMPTY_INVENTORY_TOAST);
+      ctx.toast(
+        tr(
+          'Бустеры покупаются в магазине',
+          'Boosters can be bought in the shop',
+        ),
+      );
     }
   }
 
@@ -664,7 +741,7 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
     }
     const ok = ctx.store.toggleBoosterEquip(boosterId);
     if (!ok) {
-      ctx.toast('Не удалось снять бустер');
+      ctx.toast(tr('Не удалось снять бустер', 'Could not remove booster'));
     }
   }
 
@@ -680,22 +757,27 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
     if (progress.meta.equippedBoosters.includes(boosterId)) {
       const ok = ctx.store.toggleBoosterEquip(boosterId);
       if (!ok) {
-        ctx.toast('Не удалось снять бустер');
+        ctx.toast(tr('Не удалось снять бустер', 'Could not remove booster'));
       }
       return;
     }
     const count = toBoosterCount(progress.meta.boostersInventory[boosterId]);
     if (count <= 0) {
-      ctx.toast('Этот бустер закончился');
+      ctx.toast(tr('Этот бустер закончился', 'This booster has run out'));
       return;
     }
     if (progress.meta.equippedBoosters.length >= BOOSTER_SLOT_COUNT) {
-      ctx.toast(`Все ${BOOSTER_SLOT_COUNT} слота заняты — снимите другой бустер`);
+      ctx.toast(
+        tr(
+          `Все ${BOOSTER_SLOT_COUNT} слота заняты — снимите другой бустер`,
+          `All ${BOOSTER_SLOT_COUNT} slots are occupied — remove another booster`,
+        ),
+      );
       return;
     }
     const ok = ctx.store.toggleBoosterEquip(boosterId);
     if (!ok) {
-      ctx.toast('Не удалось надеть бустер');
+      ctx.toast(tr('Не удалось надеть бустер', 'Could not equip booster'));
     }
   }
 
@@ -713,7 +795,10 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
       popoverList.append(
         el('p', {
           className: 'tt-hub-boosters__empty',
-          text: 'Нет бустеров в инвентаре. Бустеры покупаются в магазине.',
+          text: tr(
+            'Нет бустеров в инвентаре. Бустеры покупаются в магазине.',
+            'No boosters in inventory. Boosters can be bought in the shop.',
+          ),
         }),
       );
       return;
@@ -740,9 +825,17 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
         el('span', { className: 'tt-hub-booster-row__count', text: `×${count}` }),
         el('span', {
           className: `tt-hub-booster-row__status${equipped ? ' is-equipped' : ''}`,
-          text: equipped ? 'НАДЕТ' : 'СНЯТ',
+          text: equipped
+            ? tr('НАДЕТ', 'EQUIPPED')
+            : tr('СНЯТ', 'REMOVED'),
         }),
       );
+      const toggleHintRu = equipped
+        ? 'Надет — нажмите, чтобы снять'
+        : 'Нажмите, чтобы надеть';
+      const toggleHintEn = equipped
+        ? 'Equipped — tap to remove'
+        : 'Tap to equip';
       const row = el(
         'button',
         {
@@ -751,9 +844,10 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
             type: 'button',
             'data-booster': def.id,
             'aria-pressed': String(equipped),
-            'aria-label': `${def.title}: ${def.description} Осталось ${count}. ${
-              equipped ? 'Надет — нажмите, чтобы снять' : 'Нажмите, чтобы надеть'
-            }`,
+            'aria-label': tr(
+              `${def.title}: ${def.description} Осталось ${count}. ${toggleHintRu}`,
+              `${def.title}: ${def.description} ${count} left. ${toggleHintEn}`,
+            ),
           },
           onClick: () => {
             handleToggleBooster(def.id);
@@ -788,15 +882,24 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
             attrs: {
               type: 'button',
               'data-booster': def.id,
-              'aria-label': `${def.title}: надет, осталось ${count}. Нажмите, чтобы снять`,
-              title: `${def.title} — ${def.description} Осталось: ${count}. Нажмите, чтобы снять.`,
+              'aria-label': tr(
+                `${def.title}: надет, осталось ${count}. Нажмите, чтобы снять`,
+                `${def.title}: equipped, ${count} left. Tap to remove`,
+              ),
+              title: tr(
+                `${def.title} — ${def.description} Осталось: ${count}. Нажмите, чтобы снять.`,
+                `${def.title} — ${def.description} Left: ${count}. Tap to remove.`,
+              ),
             },
             onClick: () => {
               handleUnequip(def.id);
             },
           },
           iconWrap,
-          el('span', { className: 'tt-hub-booster__name', text: visual.shortName }),
+          el('span', {
+            className: 'tt-hub-booster__name',
+            text: tr(visual.shortNameRu, visual.shortNameEn),
+          }),
           el('span', { className: 'tt-hub-booster__count', text: `×${count}` }),
         );
         slotRow.append(button);
@@ -808,10 +911,13 @@ export function mountBoosterSlots(slot: HTMLElement, ctx: ScreenContext): Screen
             attrs: {
               type: 'button',
               'data-booster-empty': String(index),
-              'aria-label': 'Пустой слот бустера. Выбрать бустер',
+              'aria-label': tr(
+                'Пустой слот бустера. Выбрать бустер',
+                'Empty booster slot. Choose a booster',
+              ),
               'aria-haspopup': 'dialog',
               'aria-expanded': String(popoverOpen && activeSlotIndex === index),
-              title: 'Добавить бустер',
+              title: tr('Добавить бустер', 'Add booster'),
             },
             onClick: () => {
               handleEmptySlotClick(index);
@@ -875,7 +981,7 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
   chestIconWrap.append(icon('chest', CHEST_ICON_SIZE));
   const chestLabelEl = el('span', {
     className: 'tt-hub-chest__label',
-    text: CHEST_LABEL_DEFAULT,
+    text: tr('СУНДУК', 'CHEST'),
   });
   const chestCountEl = el('span', {
     className: 'tt-hub-chest__count',
@@ -915,7 +1021,7 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
     'div',
     {
       className: 'tt-hub-streak',
-      attrs: { role: 'status', 'aria-label': 'Серия побед' },
+      attrs: { role: 'status', 'aria-label': tr('Серия побед', 'Win streak') },
     },
     streakIconWrap,
     streakValueEl,
@@ -936,7 +1042,12 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
       return;
     }
     const left = MAP_CHEST_WINS_REQUIRED - done;
-    ctx.toast(`Осталось ${left} ${winsWord(left)} до сундука`);
+    ctx.toast(
+      tr(
+        `Осталось ${left} ${winsWordRu(left)} до сундука`,
+        `${left} ${winsWordEn(left)} left until the chest`,
+      ),
+    );
   }
 
   function render(progress: GameProgress): void {
@@ -948,16 +1059,27 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
     chestCountEl.textContent = `${done}/${MAP_CHEST_WINS_REQUIRED}`;
     chestFill.style.width = `${percent.toFixed(1)}%`;
     chestButton.classList.toggle('is-ready', ready);
-    chestLabelEl.textContent = ready ? CHEST_LABEL_READY : CHEST_LABEL_DEFAULT;
+    chestLabelEl.textContent = ready
+      ? tr('ОТКРЫТЬ', 'OPEN')
+      : tr('СУНДУК', 'CHEST');
     chestButton.setAttribute(
       'aria-label',
       ready
-        ? `Сундук за победы готов: ${done}/${MAP_CHEST_WINS_REQUIRED}. Открыть`
-        : `Сундук за победы: ${done}/${MAP_CHEST_WINS_REQUIRED}. Осталось ${left} ${winsWord(left)} до сундука`,
+        ? tr(
+            `Сундук за победы готов: ${done}/${MAP_CHEST_WINS_REQUIRED}. Открыть`,
+            `Victory chest ready: ${done}/${MAP_CHEST_WINS_REQUIRED}. Open`,
+          )
+        : tr(
+            `Сундук за победы: ${done}/${MAP_CHEST_WINS_REQUIRED}. Осталось ${left} ${winsWordRu(left)} до сундука`,
+            `Victory chest: ${done}/${MAP_CHEST_WINS_REQUIRED}. ${left} ${winsWordEn(left)} left until the chest`,
+          ),
     );
     chestButton.title = ready
-      ? 'Сундук за победы готов — открыть!'
-      : `Сундук за победы: осталось ${left} ${winsWord(left)}`;
+      ? tr('Сундук за победы готов — открыть!', 'Victory chest ready — open it!')
+      : tr(
+          `Сундук за победы: осталось ${left} ${winsWordRu(left)}`,
+          `Victory chest: ${left} ${winsWordEn(left)} left`,
+        );
 
     const rawStreak = Number.isFinite(progress.winStreak)
       ? Math.floor(progress.winStreak)
@@ -970,13 +1092,22 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
       streakValueEl.textContent = `×${formatNumber(streak)}`;
       streakEl.title =
         multiplier > 1
-          ? `Серия побед: ${streak} · множитель монет ×${multiplier}`
-          : `Серия побед: ${streak}`;
-      streakEl.setAttribute('aria-label', `Серия побед: ${streak}`);
+          ? tr(
+              `Серия побед: ${streak} · множитель монет ×${multiplier}`,
+              `Win streak: ${streak} · coin multiplier ×${multiplier}`,
+            )
+          : tr(`Серия побед: ${streak}`, `Win streak: ${streak}`);
+      streakEl.setAttribute(
+        'aria-label',
+        tr(`Серия побед: ${streak}`, `Win streak: ${streak}`),
+      );
     } else {
       streakValueEl.textContent = '';
       streakEl.removeAttribute('title');
-      streakEl.setAttribute('aria-label', 'Серия побед отсутствует');
+      streakEl.setAttribute(
+        'aria-label',
+        tr('Серия побед отсутствует', 'No win streak'),
+      );
     }
   }
 

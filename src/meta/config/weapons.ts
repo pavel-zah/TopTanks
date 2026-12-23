@@ -1,6 +1,7 @@
 // Мета-конфиги оружия: названия, иконки, связь с боевыми пушками и рост статов 0..5.
 // Покрывает все уникальные id из WEAPON_IDS_BY_TANK (18 штук). Без Phaser/DOM.
 
+import { tr } from '../../i18n.ts';
 import { DAMAGE_SCALE } from './balance.ts';
 
 /** Максимальный уровень прокачки оружия (0 — базовый, 1..5 — ромбики). */
@@ -29,8 +30,15 @@ export interface MetaWeaponConfig {
 export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   bazooka: {
     id: 'bazooka',
-    name: 'Базука',
-    description: 'Классический реактивный снаряд с надёжным уроном и взрывом.',
+    get name() {
+      return tr('Базука', 'Bazooka');
+    },
+    get description() {
+      return tr(
+        'Классический реактивный снаряд с надёжным уроном и взрывом.',
+        'A classic rocket shell with reliable damage and blast.',
+      );
+    },
     icon: 'bazooka',
     battleWeaponId: 'bazooka',
     baseDamage: 45 * DAMAGE_SCALE,
@@ -41,8 +49,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   grenade: {
     id: 'grenade',
-    name: 'Граната',
-    description: 'Прыгучая граната с таймером взрыва — удобно стрелять из-за укрытий.',
+    get name() {
+      return tr('Граната', 'Grenade');
+    },
+    get description() {
+      return tr(
+        'Прыгучая граната с таймером взрыва — удобно стрелять из-за укрытий.',
+        'A bouncy timed grenade — handy for firing from cover.',
+      );
+    },
     icon: 'grenade',
     battleWeaponId: 'grenade',
     baseDamage: 38 * DAMAGE_SCALE,
@@ -53,8 +68,12 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   shotgun: {
     id: 'shotgun',
-    name: 'Дробовик',
-    description: 'Два быстрых выстрела на ближней дистанции.',
+    get name() {
+      return tr('Дробовик', 'Shotgun');
+    },
+    get description() {
+      return tr('Два быстрых выстрела на ближней дистанции.', 'Two quick shots at close range.');
+    },
     icon: 'shotgun',
     battleWeaponId: 'shotgun',
     baseDamage: 16 * DAMAGE_SCALE,
@@ -65,8 +84,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   airstrike: {
     id: 'airstrike',
-    name: 'Авиаудар',
-    description: 'Вызов авиационного удара по позиции врага.',
+    get name() {
+      return tr('Авиаудар', 'Airstrike');
+    },
+    get description() {
+      return tr(
+        'Вызов авиационного удара по позиции врага.',
+        'Calls an air strike on the enemy position.',
+      );
+    },
     icon: 'airstrike',
     baseDamage: 55 * DAMAGE_SCALE,
     baseRadius: 90,
@@ -76,8 +102,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   mortar: {
     id: 'mortar',
-    name: 'Миномёт',
-    description: 'Навесной залп по крутой траектории поверх укрытий.',
+    get name() {
+      return tr('Миномёт', 'Mortar');
+    },
+    get description() {
+      return tr(
+        'Навесной залп по крутой траектории поверх укрытий.',
+        'A high-arc volley over cover.',
+      );
+    },
     icon: 'mortar',
     baseDamage: 50 * DAMAGE_SCALE,
     baseRadius: 80,
@@ -87,8 +120,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   laser: {
     id: 'laser',
-    name: 'Лазер',
-    description: 'Точный энергетический луч, прожигающий броню.',
+    get name() {
+      return tr('Лазер', 'Laser');
+    },
+    get description() {
+      return tr(
+        'Точный энергетический луч, прожигающий броню.',
+        'A precise energy beam that burns through armor.',
+      );
+    },
     icon: 'laser',
     baseDamage: 42 * DAMAGE_SCALE,
     baseRadius: 20,
@@ -98,8 +138,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   ice_shell: {
     id: 'ice_shell',
-    name: 'Ледяной снаряд',
-    description: 'Замораживает врага и снижает его топливо на следующий ход.',
+    get name() {
+      return tr('Ледяной снаряд', 'Ice Shell');
+    },
+    get description() {
+      return tr(
+        'Замораживает врага и снижает его топливо на следующий ход.',
+        'Freezes the enemy and reduces their fuel on the next turn.',
+      );
+    },
     icon: 'ice',
     baseDamage: 44 * DAMAGE_SCALE,
     baseRadius: 68,
@@ -109,8 +156,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   frost_mine: {
     id: 'frost_mine',
-    name: 'Морозная мина',
-    description: 'Мина, покрывающая врага льдом при срабатывании.',
+    get name() {
+      return tr('Морозная мина', 'Frost Mine');
+    },
+    get description() {
+      return tr(
+        'Мина, покрывающая врага льдом при срабатывании.',
+        'A mine that encases the enemy in ice when triggered.',
+      );
+    },
     icon: 'mine',
     baseDamage: 40 * DAMAGE_SCALE,
     baseRadius: 80,
@@ -120,8 +174,12 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   blizzard: {
     id: 'blizzard',
-    name: 'Метель',
-    description: 'Ледяной шторм по широкой площади.',
+    get name() {
+      return tr('Метель', 'Blizzard');
+    },
+    get description() {
+      return tr('Ледяной шторм по широкой площади.', 'An icy storm across a wide area.');
+    },
     icon: 'blizzard',
     baseDamage: 58 * DAMAGE_SCALE,
     baseRadius: 110,
@@ -131,8 +189,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   napalm: {
     id: 'napalm',
-    name: 'Напалм',
-    description: 'Поджигает землю и выжигает врага на площади.',
+    get name() {
+      return tr('Напалм', 'Napalm');
+    },
+    get description() {
+      return tr(
+        'Поджигает землю и выжигает врага на площади.',
+        'Sets the ground on fire and scorches the enemy over an area.',
+      );
+    },
     icon: 'fire',
     baseDamage: 52 * DAMAGE_SCALE,
     baseRadius: 84,
@@ -142,8 +207,12 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   firestorm: {
     id: 'firestorm',
-    name: 'Огненный шторм',
-    description: 'Огненный вал накрывает широкую область.',
+    get name() {
+      return tr('Огненный шторм', 'Firestorm');
+    },
+    get description() {
+      return tr('Огненный вал накрывает широкую область.', 'A wave of fire covers a wide area.');
+    },
     icon: 'firestorm',
     baseDamage: 58 * DAMAGE_SCALE,
     baseRadius: 100,
@@ -153,8 +222,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   meteor: {
     id: 'meteor',
-    name: 'Метеор',
-    description: 'Падение раскалённого метеорита с огромным уроном.',
+    get name() {
+      return tr('Метеор', 'Meteor');
+    },
+    get description() {
+      return tr(
+        'Падение раскалённого метеорита с огромным уроном.',
+        'A blazing meteor impact with massive damage.',
+      );
+    },
     icon: 'meteor',
     baseDamage: 72 * DAMAGE_SCALE,
     baseRadius: 120,
@@ -164,8 +240,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   bunker_buster: {
     id: 'bunker_buster',
-    name: 'Бункер-бастер',
-    description: 'Тяжёлый снаряд, пробивающий укрытия и броню.',
+    get name() {
+      return tr('Бункер-бастер', 'Bunker Buster');
+    },
+    get description() {
+      return tr(
+        'Тяжёлый снаряд, пробивающий укрытия и броню.',
+        'A heavy shell that pierces cover and armor.',
+      );
+    },
     icon: 'bunker',
     baseDamage: 64 * DAMAGE_SCALE,
     baseRadius: 60,
@@ -175,8 +258,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   heavy_mine: {
     id: 'heavy_mine',
-    name: 'Тяжёлая мина',
-    description: 'Мощная мина с большим радиусом взрыва.',
+    get name() {
+      return tr('Тяжёлая мина', 'Heavy Mine');
+    },
+    get description() {
+      return tr(
+        'Мощная мина с большим радиусом взрыва.',
+        'A powerful mine with a large blast radius.',
+      );
+    },
     icon: 'mine',
     baseDamage: 60 * DAMAGE_SCALE,
     baseRadius: 110,
@@ -186,8 +276,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   earthquake: {
     id: 'earthquake',
-    name: 'Землетрясение',
-    description: 'Сотрясает землю, обрушивая позиции врага.',
+    get name() {
+      return tr('Землетрясение', 'Earthquake');
+    },
+    get description() {
+      return tr(
+        'Сотрясает землю, обрушивая позиции врага.',
+        'Shakes the ground, collapsing enemy positions.',
+      );
+    },
     icon: 'earthquake',
     baseDamage: 70 * DAMAGE_SCALE,
     baseRadius: 140,
@@ -197,8 +294,12 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   rocket_salvo: {
     id: 'rocket_salvo',
-    name: 'Залп из 3 ракет',
-    description: 'Три ракеты веером накрывают цель.',
+    get name() {
+      return tr('Залп из 3 ракет', '3-Rocket Salvo');
+    },
+    get description() {
+      return tr('Три ракеты веером накрывают цель.', 'Three rockets fan out to cover the target.');
+    },
     icon: 'rocket',
     baseDamage: 66 * DAMAGE_SCALE,
     baseRadius: 88,
@@ -208,8 +309,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   homing_rocket: {
     id: 'homing_rocket',
-    name: 'Самонаводящаяся ракета',
-    description: 'Ракета сама доводит цель после пуска.',
+    get name() {
+      return tr('Самонаводящаяся ракета', 'Homing Rocket');
+    },
+    get description() {
+      return tr(
+        'Ракета сама доводит цель после пуска.',
+        'The rocket guides itself to the target after launch.',
+      );
+    },
     icon: 'homing',
     baseDamage: 54 * DAMAGE_SCALE,
     baseRadius: 64,
@@ -219,8 +327,15 @@ export const META_WEAPONS: Readonly<Record<string, MetaWeaponConfig>> = {
   },
   barrage: {
     id: 'barrage',
-    name: 'Шквальный огонь',
-    description: 'Серия взрывов по выбранной области.',
+    get name() {
+      return tr('Шквальный огонь', 'Barrage');
+    },
+    get description() {
+      return tr(
+        'Серия взрывов по выбранной области.',
+        'A series of explosions across the chosen area.',
+      );
+    },
     icon: 'barrage',
     baseDamage: 74 * DAMAGE_SCALE,
     baseRadius: 120,

@@ -25,13 +25,16 @@ import {
   shouldShowSkillsBadge,
 } from '../../../meta/logic/selectors.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-s6c-side-columns-styles';
 const ICON_SIZE = 21;
 const TANK_PREVIEW_WIDTH = 30;
-const FALLBACK_TANK_NAME = 'Танк';
 const TIME_REFRESH_INTERVAL_MS = 30_000;
-const SHOP_FREE_BADGE = 'БЕСПЛАТНО';
+
+function fallbackTankName(): string {
+  return tr('Танк', 'Tank');
+}
 
 const SIDE_COLUMNS_CSS = `
 .tt-sidecol {
@@ -425,7 +428,7 @@ export function mountSideColumns(
   let destroyed = false;
   let lastProgress: GameProgress = ctx.store.getState().progress;
   let lastTankId: string | null = null;
-  let lastTankName = FALLBACK_TANK_NAME;
+  let lastTankName = fallbackTankName();
 
   const navigateTo = (screen: ScreenId): (() => void) => {
     return (): void => {
@@ -443,9 +446,9 @@ export function mountSideColumns(
     action: 'missions',
     variant: 'missions',
     iconNode: icon('star', ICON_SIZE),
-    labelText: 'Миссии',
-    subText: 'Ежедневные',
-    ariaLabel: 'Миссии',
+    labelText: tr('Миссии', 'Missions'),
+    subText: tr('Ежедневные', 'Daily'),
+    ariaLabel: tr('Миссии', 'Missions'),
     onClick: navigateTo('missions'),
   });
   missionsBtn.iconWrap.append(missionsDot.element);
@@ -456,9 +459,12 @@ export function mountSideColumns(
     action: 'calendar',
     variant: 'calendar',
     iconNode: icon('gift', ICON_SIZE),
-    labelText: 'Календарь',
-    subText: `${LOGIN_CALENDAR_DAYS} дней`,
-    ariaLabel: 'Календарь входа',
+    labelText: tr('Календарь', 'Calendar'),
+    subText: tr(
+      `${LOGIN_CALENDAR_DAYS} дней`,
+      `${LOGIN_CALENDAR_DAYS} days`,
+    ),
+    ariaLabel: tr('Календарь входа', 'Login calendar'),
     onClick: navigateTo('missions'),
   });
   calendarBtn.iconWrap.append(calendarDot.element);
@@ -467,9 +473,9 @@ export function mountSideColumns(
     action: 'league',
     variant: 'league',
     iconNode: icon('league', ICON_SIZE),
-    labelText: 'Лига',
-    subText: 'Рекрут • #1',
-    ariaLabel: 'Лига и рейтинг',
+    labelText: tr('Лига', 'League'),
+    subText: tr('Рекрут • #1', 'Recruit • #1'),
+    ariaLabel: tr('Лига и рейтинг', 'League and leaderboard'),
     onClick: navigateTo('league'),
   });
 
@@ -483,8 +489,8 @@ export function mountSideColumns(
     action: 'achievements',
     variant: 'achievements',
     iconNode: icon('achievement', ICON_SIZE),
-    labelText: 'Достижения',
-    ariaLabel: 'Достижения',
+    labelText: tr('Достижения', 'Achievements'),
+    ariaLabel: tr('Достижения', 'Achievements'),
     onClick: navigateTo('achievements'),
   });
   achievementsBtn.iconWrap.append(achievementsDot.element);
@@ -498,9 +504,9 @@ export function mountSideColumns(
     action: 'hangar',
     variant: 'hangar',
     iconNode: tankPreviewHost,
-    labelText: 'Ангар',
-    subText: FALLBACK_TANK_NAME,
-    ariaLabel: 'Ангар',
+    labelText: tr('Ангар', 'Hangar'),
+    subText: fallbackTankName(),
+    ariaLabel: tr('Ангар', 'Hangar'),
     onClick: navigateTo('hangar'),
   });
   hangarBtn.iconWrap.classList.add('tt-side-btn__icon--tank');
@@ -511,21 +517,27 @@ export function mountSideColumns(
     action: 'skills',
     variant: 'skills',
     iconNode: icon('weapon', ICON_SIZE),
-    labelText: 'Навыки',
-    subText: 'Бустеры и командиры',
-    ariaLabel: 'Навыки: бустеры и командиры',
+    labelText: tr('Навыки', 'Skills'),
+    subText: tr('Бустеры и командиры', 'Boosters and commanders'),
+    ariaLabel: tr(
+      'Навыки: бустеры и командиры',
+      'Skills: boosters and commanders',
+    ),
     onClick: navigateTo('skills'),
   });
   skillsBtn.iconWrap.append(skillsDot.element);
 
-  const shopBadge = el('span', { className: 'tt-side-btn__badge', text: SHOP_FREE_BADGE });
+  const shopBadge = el('span', {
+    className: 'tt-side-btn__badge',
+    text: tr('БЕСПЛАТНО', 'FREE'),
+  });
   shopBadge.hidden = true;
   const shopBtn = createSideButton({
     action: 'shop',
     variant: 'shop',
     iconNode: icon('shop', ICON_SIZE),
-    labelText: 'Магазин',
-    ariaLabel: 'Магазин',
+    labelText: tr('Магазин', 'Shop'),
+    ariaLabel: tr('Магазин', 'Shop'),
     onClick: navigateTo('shop'),
   });
   shopBtn.body.append(shopBadge);
@@ -558,8 +570,14 @@ export function mountSideColumns(
     missionsDot.setVisible(alert);
     missionsBtn.button.classList.toggle('is-ready', alert);
     const label = alert
-      ? `Миссии: выполнено ${completed} из ${total}, есть награда к получению`
-      : `Миссии: выполнено ${completed} из ${total}`;
+      ? tr(
+          `Миссии: выполнено ${completed} из ${total}, есть награда к получению`,
+          `Missions: ${completed} of ${total} completed, reward available`,
+        )
+      : tr(
+          `Миссии: выполнено ${completed} из ${total}`,
+          `Missions: ${completed} of ${total} completed`,
+        );
     setAriaLabel(missionsBtn.button, label);
     missionsBtn.button.title = label;
   }
@@ -569,8 +587,14 @@ export function mountSideColumns(
     calendarDot.setVisible(alert);
     calendarBtn.button.classList.toggle('is-attention', alert);
     const label = alert
-      ? `Календарь входа: ${LOGIN_CALENDAR_DAYS} дней, награда за сегодня не получена`
-      : `Календарь входа: ${LOGIN_CALENDAR_DAYS} дней`;
+      ? tr(
+          `Календарь входа: ${LOGIN_CALENDAR_DAYS} дней, награда за сегодня не получена`,
+          `Login calendar: ${LOGIN_CALENDAR_DAYS} days, today's reward not claimed`,
+        )
+      : tr(
+          `Календарь входа: ${LOGIN_CALENDAR_DAYS} дней`,
+          `Login calendar: ${LOGIN_CALENDAR_DAYS} days`,
+        );
     setAriaLabel(calendarBtn.button, label);
     calendarBtn.button.title = label;
   }
@@ -581,7 +605,10 @@ export function mountSideColumns(
       setText(leagueBtn.subEl, `${summary.league.name} • #${summary.rank}`);
     }
     leagueBtn.iconWrap.style.setProperty('--league-color', summary.league.color);
-    const label = `Лига: ${summary.league.name}, место ${summary.rank}, трофеев ${formatNumber(summary.trophies)}`;
+    const label = tr(
+      `Лига: ${summary.league.name}, место ${summary.rank}, трофеев ${formatNumber(summary.trophies)}`,
+      `League: ${summary.league.name}, rank ${summary.rank}, trophies ${formatNumber(summary.trophies)}`,
+    );
     setAriaLabel(leagueBtn.button, label);
     leagueBtn.button.title = label;
   }
@@ -593,8 +620,14 @@ export function mountSideColumns(
     setText(achievementsCountEl, String(claimable));
     achievementsDot.setVisible(alert);
     const label = alert
-      ? `Достижения: готово наград к получению ${claimable}`
-      : 'Достижения: нет готовых наград';
+      ? tr(
+          `Достижения: готово наград к получению ${claimable}`,
+          `Achievements: ${claimable} rewards ready to claim`,
+        )
+      : tr(
+          'Достижения: нет готовых наград',
+          'Achievements: no rewards ready to claim',
+        );
     setAriaLabel(achievementsBtn.button, label);
     achievementsBtn.button.title = label;
   }
@@ -605,7 +638,7 @@ export function mountSideColumns(
       lastTankId = tankId;
       clear(tankPreviewHost);
       tankPreviewHost.append(tankSvg(tankId, { width: TANK_PREVIEW_WIDTH }));
-      lastTankName = getTankConfig(tankId)?.name ?? FALLBACK_TANK_NAME;
+      lastTankName = getTankConfig(tankId)?.name ?? fallbackTankName();
       if (hangarBtn.subEl) {
         setText(hangarBtn.subEl, lastTankName);
       }
@@ -613,8 +646,11 @@ export function mountSideColumns(
     const alert = shouldShowHangarBadge(progress);
     hangarDot.setVisible(alert);
     const label = alert
-      ? `Ангар: ${lastTankName}. Доступно улучшение`
-      : `Ангар: ${lastTankName}`;
+      ? tr(
+          `Ангар: ${lastTankName}. Доступно улучшение`,
+          `Hangar: ${lastTankName}. Upgrade available`,
+        )
+      : tr(`Ангар: ${lastTankName}`, `Hangar: ${lastTankName}`);
     setAriaLabel(hangarBtn.button, label);
     hangarBtn.button.title = label;
   }
@@ -623,8 +659,11 @@ export function mountSideColumns(
     const alert = shouldShowSkillsBadge(progress);
     skillsDot.setVisible(alert);
     const label = alert
-      ? 'Навыки: бустеры и командиры. Доступно улучшение'
-      : 'Навыки: бустеры и командиры';
+      ? tr(
+          'Навыки: бустеры и командиры. Доступно улучшение',
+          'Skills: boosters and commanders. Upgrade available',
+        )
+      : tr('Навыки: бустеры и командиры', 'Skills: boosters and commanders');
     setAriaLabel(skillsBtn.button, label);
     skillsBtn.button.title = label;
   }
@@ -633,7 +672,9 @@ export function mountSideColumns(
     const freeReady = shouldShowShopBadge(progress, now);
     shopBadge.hidden = !freeReady;
     shopBtn.button.classList.toggle('is-free', freeReady);
-    const label = freeReady ? 'Магазин: доступен бесплатный сундук' : 'Магазин';
+    const label = freeReady
+      ? tr('Магазин: доступен бесплатный сундук', 'Shop: free chest available')
+      : tr('Магазин', 'Shop');
     setAriaLabel(shopBtn.button, label);
     shopBtn.button.title = label;
   }

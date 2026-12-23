@@ -38,6 +38,7 @@ import {
   shouldShowShopBadge,
 } from '../../../meta/logic/selectors.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 
 // --- Геометрия карты (px внутри скролл-контейнера) ---------------------------
 
@@ -61,7 +62,25 @@ const SURVIVAL_LEVELS_REQUIRED = 10;
 const TOURNAMENT_TANKS_REQUIRED = 2;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export const BIOME_LABELS: readonly string[] = ['Зелёная долина', 'Пустыня', 'Кислотные пустоши'];
+const BIOME_LABEL_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['Зелёная долина', 'Green Valley'],
+  ['Пустыня', 'Desert'],
+  ['Кислотные пустоши', 'Acid Wastelands'],
+];
+
+const BIOME_LABELS_RU: readonly string[] = BIOME_LABEL_PAIRS.map(([ru]) => ru);
+
+export const BIOME_LABELS: readonly string[] = new Proxy(BIOME_LABELS_RU, {
+  get(target, prop, receiver) {
+    if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+      const pair = BIOME_LABEL_PAIRS[Number(prop)];
+      if (pair) {
+        return tr(pair[0], pair[1]);
+      }
+    }
+    return Reflect.get(target, prop, receiver) as unknown;
+  },
+});
 
 const STYLE_ID = 'tt-r2-campaign-map-styles';
 
@@ -950,18 +969,18 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-play.tt-btn {
   width: 100%;
   min-height: 104px;
-  padding: 12px 14px;
+  padding: 12px clamp(1px, 0.4vw, 10px);
   border-radius: 12px;
-  gap: 10px;
+  gap: clamp(1px, 0.3vw, 8px);
   color: #ffffff;
-  font-size: 48px;
-  letter-spacing: 0.02em;
+  font-size: 62px;
+  letter-spacing: 0.01em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-map-play.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
 .tt-map-play .tt-btn__icon svg {
-  width: 42px;
-  height: 42px;
+  width: clamp(18px, 2.6vw, 44px);
+  height: clamp(18px, 2.6vw, 44px);
   filter: drop-shadow(0 2px 0 rgba(20, 46, 5, 0.5));
 }
 .tt-map-play .tt-btn__label {
@@ -969,10 +988,12 @@ const CAMPAIGN_MAP_CSS = `
   line-height: 1;
 }
 .tt-map-play.is-complete {
-  gap: 6px;
-  font-size: 20px;
-  letter-spacing: 0.01em;
+  gap: 0;
+  padding: 12px 2px;
+  font-size: clamp(18px, 2.5vw, 26px);
+  letter-spacing: 0;
 }
+.tt-map-play.is-complete .tt-btn__icon { display: none; }
 
 /* --- Нижние карточки-тизеры режимов ---------------------------------------- */
 
@@ -1185,13 +1206,19 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-streak__mult { font-size: 10px; }
   .tt-map-play.tt-btn {
     min-height: 72px;
-    padding: 8px 10px;
+    padding: 8px 4px;
     border-radius: 12px;
-    gap: 7px;
-    font-size: 36px;
+    gap: 3px;
+    font-size: 47px;
+    letter-spacing: 0.01em;
   }
-  .tt-map-play .tt-btn__icon svg { width: 30px; height: 30px; }
-  .tt-map-play.is-complete { font-size: 16px; gap: 5px; }
+  .tt-map-play .tt-btn__icon svg { width: 32px; height: 32px; }
+  .tt-map-play.is-complete {
+    gap: 0;
+    padding: 8px 2px;
+    font-size: clamp(17px, 2.49vw, 21px);
+    letter-spacing: 0;
+  }
 
   .tt-map-teasers {
     left: calc(var(--tt-map-rail-left) + 8px);
@@ -1282,6 +1309,19 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-chest__count { font-size: 20px; }
   .tt-map-chest__label { font-size: 13px; }
   .tt-map-reward__bar { height: 11px; }
+
+  /* Крупный номер уровня (62px) остаётся в узком рельсе даже двузначным. */
+  .tt-map-play.tt-btn {
+    padding: 10px 1px;
+    gap: 0;
+    font-size: 62px;
+    letter-spacing: 0;
+  }
+  .tt-map-play .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-play.is-complete {
+    padding: 10px 2px;
+    font-size: 18px;
+  }
 }
 
 /* --- Десктоп: крупнее акценты ---------------------------------------------- */
@@ -1341,11 +1381,21 @@ const CAMPAIGN_MAP_CSS = `
   .tt-xp-badge .tt-dot { width: 22px; height: 22px; }
   .tt-map-play.tt-btn {
     min-height: 124px;
-    font-size: 58px;
+    padding: 12px 8px;
+    gap: 6px;
+    font-size: 75px;
+    letter-spacing: 0.01em;
     border-radius: 12px;
   }
-  .tt-map-play .tt-btn__icon svg { width: 50px; height: 50px; }
-  .tt-map-play.is-complete { font-size: 24px; }
+  .tt-map-play .tt-btn__icon svg {
+    width: clamp(50px, 4.5vw, 62px);
+    height: clamp(50px, 4.5vw, 62px);
+  }
+  .tt-map-play.is-complete {
+    padding: 12px 2px;
+    font-size: clamp(24px, 2.35vw, 31px);
+    letter-spacing: 0;
+  }
   .tt-map-teaser { max-width: 310px; padding: 10px 14px 10px 11px; gap: 12px; }
   .tt-map-teaser__lock { width: 50px; height: 50px; }
   .tt-map-teaser__lock svg { width: 26px; height: 26px; }
@@ -1831,13 +1881,14 @@ function countUnlockedTanks(progress: GameProgress): number {
 function winsWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
+  let ruWord = 'побед';
   if (mod10 === 1 && mod100 !== 11) {
-    return 'победа';
+    ruWord = 'победа';
+  } else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    ruWord = 'победы';
   }
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return 'победы';
-  }
-  return 'побед';
+  const enWord = count === 1 ? 'win' : 'wins';
+  return tr(ruWord, enWord);
 }
 
 function resolveGoldenSkin(progress: GameProgress): boolean {
@@ -1881,8 +1932,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       }
     },
   });
-  settingsButton.element.setAttribute('aria-label', 'Настройки');
-  settingsButton.element.title = 'Настройки';
+  settingsButton.element.setAttribute('aria-label', tr('Настройки', 'Settings'));
+  settingsButton.element.title = tr('Настройки', 'Settings');
 
   const xpBadge = el('button', {
     className: 'tt-xp-badge tt-has-dot',
@@ -1913,8 +1964,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-map-plus',
       attrs: {
         type: 'button',
-        'aria-label': 'Пополнить кристаллы. Открыть магазин',
-        title: 'В магазин за кристаллами',
+        'aria-label': tr(
+          'Пополнить кристаллы. Открыть магазин',
+          'Top up crystals. Open shop',
+        ),
+        title: tr('В магазин за кристаллами', 'Get crystals in shop'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -1930,8 +1984,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-map-plus',
       attrs: {
         type: 'button',
-        'aria-label': 'Пополнить монеты. Открыть магазин',
-        title: 'В магазин за монетами',
+        'aria-label': tr('Пополнить монеты. Открыть магазин', 'Top up coins. Open shop'),
+        title: tr('В магазин за монетами', 'Get coins in shop'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -1974,8 +2028,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const dailyLabel = el(
     'span',
     { className: 'tt-map-tile__label' },
-    el('span', { text: 'Ежедневный' }),
-    el('span', { text: 'подарок' }),
+    el('span', { text: tr('Ежедневный', 'Daily') }),
+    el('span', { text: tr('подарок', 'gift') }),
   );
   const dailyButton = el(
     'button',
@@ -1983,8 +2037,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-map-side-btn tt-map-daily floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
-        'aria-label': 'Ежедневный подарок. Открыть календарь входа',
-        title: 'Ежедневный подарок',
+        'aria-label': tr(
+          'Ежедневный подарок. Открыть календарь входа',
+          'Daily gift. Open login calendar',
+        ),
+        title: tr('Ежедневный подарок', 'Daily gift'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -2010,8 +2067,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-map-side-btn tt-map-missions floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
-        'aria-label': 'Миссии',
-        title: 'Ежедневные миссии',
+        'aria-label': tr('Миссии', 'Missions'),
+        title: tr('Ежедневные миссии', 'Daily missions'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -2023,7 +2080,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     el(
       'span',
       { className: 'floating-prop-btn__plate' },
-      el('span', { className: 'tt-map-tile__label', text: 'Миссии' }),
+      el('span', { className: 'tt-map-tile__label', text: tr('Миссии', 'Missions') }),
       missionsCountEl,
     ),
   );
@@ -2041,8 +2098,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-map-side-btn tt-map-shop floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
-        'aria-label': 'Магазин. Открыть витрину карточек',
-        title: 'Магазин',
+        'aria-label': tr('Магазин. Открыть витрину карточек', 'Shop. Open card showcase'),
+        title: tr('Магазин', 'Shop'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -2054,7 +2111,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     el(
       'span',
       { className: 'floating-prop-btn__plate' },
-      el('span', { className: 'tt-map-tile__label tt-map-tile__label--big', text: 'Магазин' }),
+      el('span', {
+        className: 'tt-map-tile__label tt-map-tile__label--big',
+        text: tr('Магазин', 'Shop'),
+      }),
     ),
   );
 
@@ -2068,7 +2128,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     'aside',
     {
       className: 'tt-map-left',
-      attrs: { 'aria-label': 'Ежедневные активности и магазин' },
+      attrs: { 'aria-label': tr('Ежедневные активности и магазин', 'Daily activities and shop') },
     },
     leftGroup,
     shopButton,
@@ -2087,7 +2147,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   });
   chestArt.append(chestBar);
   const chestCountEl = el('span', { className: 'tt-map-chest__count', text: '0/4' });
-  const chestLabelEl = el('span', { className: 'tt-map-chest__label', text: 'Награда!' });
+  const chestLabelEl = el('span', {
+    className: 'tt-map-chest__label',
+    text: tr('Награда!', 'Reward!'),
+  });
   const chestButton = el(
     'button',
     {
@@ -2113,8 +2176,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-map-hangar-btn floating-prop-btn tt-has-dot',
       attrs: {
         type: 'button',
-        'aria-label': 'Ангар: прокачка танка',
-        title: 'Ангар: прокачка танка',
+        'aria-label': tr('Ангар: прокачка танка', 'Hangar: tank upgrades'),
+        title: tr('Ангар: прокачка танка', 'Hangar: tank upgrades'),
       },
       onClick: () => {
         if (!destroyed) {
@@ -2126,7 +2189,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     el(
       'span',
       { className: 'floating-prop-btn__plate' },
-      el('span', { className: 'tt-map-tile__label tt-map-tile__label--big', text: 'Ангар' }),
+      el('span', {
+        className: 'tt-map-tile__label tt-map-tile__label--big',
+        text: tr('Ангар', 'Hangar'),
+      }),
     ),
   );
 
@@ -2139,7 +2205,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const streakMultEl = el('span', { className: 'tt-map-streak__mult' });
   const streakEl = el(
     'div',
-    { className: 'tt-map-streak', attrs: { 'aria-label': 'Серия побед' } },
+    { className: 'tt-map-streak', attrs: { 'aria-label': tr('Серия побед', 'Win streak') } },
     streakIconWrap,
     streakCountEl,
     streakMultEl,
@@ -2166,7 +2232,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     'aside',
     {
       className: 'tt-map-right',
-      attrs: { 'aria-label': 'Награды, ангар и запуск боя' },
+      attrs: {
+        'aria-label': tr('Награды, ангар и запуск боя', 'Rewards, hangar and battle start'),
+      },
     },
     rightGroup,
     playWrap,
@@ -2182,7 +2250,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   const viewport = el('div', {
     className: 'tt-map-viewport',
-    attrs: { 'aria-label': 'Карта кампании' },
+    attrs: { 'aria-label': tr('Карта кампании', 'Campaign map') },
   });
   const canvas = el('div', {
     className: 'tt-map-canvas',
@@ -2248,8 +2316,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     return { element, countEl, fillEl };
   }
 
-  const survivalTeaser = createTeaser('Бои', 'Выживание', 'tt-progress--gold');
-  const tournamentTeaser = createTeaser('Танки', 'Турниры', '');
+  const survivalTeaser = createTeaser(
+    tr('Бои', 'Battles'),
+    tr('Выживание', 'Survival'),
+    'tt-progress--gold',
+  );
+  const tournamentTeaser = createTeaser(tr('Танки', 'Tanks'), tr('Турниры', 'Tournaments'), '');
   const teasersEl = el(
     'div',
     { className: 'tt-map-teasers' },
@@ -2299,7 +2371,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }
     const current = resolveCampaignView(ctx.store.getState().progress);
     if (current.allCompleted) {
-      showHint(`Кампания пройдена! Все ${CAMPAIGN_TOTAL_LEVELS} уровней покорены.`);
+      showHint(
+        tr(
+          `Кампания пройдена! Все ${CAMPAIGN_TOTAL_LEVELS} уровней покорены.`,
+          `Campaign complete! All ${CAMPAIGN_TOTAL_LEVELS} levels conquered.`,
+        ),
+      );
       return;
     }
     ctx.startBattle();
@@ -2316,7 +2393,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
     const left = MAP_CHEST_WINS_REQUIRED - done;
-    showHint(`Сундук за победы: осталось ${left} ${winsWord(left)}.`);
+    const word = winsWord(left);
+    showHint(
+      tr(
+        `Сундук за победы: осталось ${left} ${word}.`,
+        `Wins chest: ${left} ${word} left.`,
+      ),
+    );
   }
 
   function handleNodeClick(level: number): void {
@@ -2327,7 +2410,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const current = resolveCampaignView(progress);
     if (level === current.currentLevel) {
       if (current.allCompleted) {
-        showHint(`Кампания пройдена! Все ${CAMPAIGN_TOTAL_LEVELS} уровней покорены.`);
+        showHint(
+          tr(
+            `Кампания пройдена! Все ${CAMPAIGN_TOTAL_LEVELS} уровней покорены.`,
+            `Campaign complete! All ${CAMPAIGN_TOTAL_LEVELS} levels conquered.`,
+          ),
+        );
         return;
       }
       ctx.startBattle();
@@ -2337,12 +2425,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       const record = progress.records[`level_${level}`] ?? 0;
       showHint(
         record > 0
-          ? `Уровень ${level} пройден. Рекорд урона: ${formatNumber(record)}`
-          : `Уровень ${level} уже пройден.`,
+          ? tr(
+              `Уровень ${level} пройден. Рекорд урона: ${formatNumber(record)}`,
+              `Level ${level} completed. Damage record: ${formatNumber(record)}`,
+            )
+          : tr(`Уровень ${level} уже пройден.`, `Level ${level} already completed.`),
       );
       return;
     }
-    showHint(`Уровень ${level} закрыт. Сначала пройдите уровень ${current.currentLevel}.`);
+    showHint(
+      tr(
+        `Уровень ${level} закрыт. Сначала пройдите уровень ${current.currentLevel}.`,
+        `Level ${level} locked. Complete level ${current.currentLevel} first.`,
+      ),
+    );
   }
 
   function describeNode(
@@ -2352,17 +2448,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   ): string {
     if (level === current.currentLevel) {
       if (current.allCompleted) {
-        return `Уровень ${level}: кампания пройдена`;
+        return tr(`Уровень ${level}: кампания пройдена`, `Level ${level}: campaign complete`);
       }
       if (isBossLevel(level)) {
-        return `Уровень ${level} (босс) - начать бой`;
+        return tr(
+          `Уровень ${level} (босс) - начать бой`,
+          `Level ${level} (boss) - start battle`,
+        );
       }
-      return `Уровень ${level} - начать бой`;
+      return tr(`Уровень ${level} - начать бой`, `Level ${level} - start battle`);
     }
     if (level <= progress.maxCompletedLevel) {
-      return `Уровень ${level} пройден`;
+      return tr(`Уровень ${level} пройден`, `Level ${level} completed`);
     }
-    return `Уровень ${level} закрыт`;
+    return tr(`Уровень ${level} закрыт`, `Level ${level} locked`);
   }
 
   function updateTopbar(progress: GameProgress): void {
@@ -2371,10 +2470,16 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       levelInfo.xpForNext > 0 ? clamp((levelInfo.xp / levelInfo.xpForNext) * 100, 0, 100) : 0;
     xpLevelEl.textContent = String(levelInfo.level);
     xpFill.style.width = `${percent.toFixed(1)}%`;
-    xpBadge.title = `Шкала прогресса - опыт ${formatNumber(levelInfo.xp)} / ${formatNumber(levelInfo.xpForNext)}`;
+    xpBadge.title = tr(
+      `Шкала прогресса - опыт ${formatNumber(levelInfo.xp)} / ${formatNumber(levelInfo.xpForNext)}`,
+      `Progress bar - XP ${formatNumber(levelInfo.xp)} / ${formatNumber(levelInfo.xpForNext)}`,
+    );
     xpBadge.setAttribute(
       'aria-label',
-      `Уровень игрока ${levelInfo.level}. Открыть шкалу прогресса`,
+      tr(
+        `Уровень игрока ${levelInfo.level}. Открыть шкалу прогресса`,
+        `Player level ${levelInfo.level}. Open progress bar`,
+      ),
     );
     progressDot.setVisible(shouldShowProgressBadge(progress));
     gemsPill.setValue(progress.gems);
@@ -2387,7 +2492,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     shopButton.classList.toggle('is-ready', shopReady);
     shopButton.setAttribute(
       'aria-label',
-      shopReady ? 'Магазин. Готов бесплатный сундук - открыть' : 'Магазин. Открыть витрину карточек',
+      shopReady
+        ? tr('Магазин. Готов бесплатный сундук - открыть', 'Shop. Free chest ready - open')
+        : tr('Магазин. Открыть витрину карточек', 'Shop. Open card showcase'),
     );
 
     const calendarReady = shouldShowCalendarBadge(progress, now);
@@ -2396,8 +2503,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     dailyButton.setAttribute(
       'aria-label',
       calendarReady
-        ? 'Ежедневный подарок готов. Открыть календарь входа'
-        : 'Ежедневный подарок. Открыть календарь входа',
+        ? tr(
+            'Ежедневный подарок готов. Открыть календарь входа',
+            'Daily gift ready. Open login calendar',
+          )
+        : tr(
+            'Ежедневный подарок. Открыть календарь входа',
+            'Daily gift. Open login calendar',
+          ),
     );
 
     const summary = getDailyMissionsSummary(progress);
@@ -2407,7 +2520,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     missionsCountEl.textContent = `${missionsCompleted}/${missionsTotal}`;
     missionsDot.setVisible(missionsReady);
     missionsButton.classList.toggle('is-ready', missionsReady);
-    const missionsLabel = `Миссии: выполнено ${missionsCompleted} из ${missionsTotal}${missionsReady ? '. Есть награды к получению' : ''}`;
+    const missionsLabel = tr(
+      `Миссии: выполнено ${missionsCompleted} из ${missionsTotal}${missionsReady ? '. Есть награды к получению' : ''}`,
+      `Missions: ${missionsCompleted} of ${missionsTotal} completed${missionsReady ? '. Rewards available' : ''}`,
+    );
     missionsButton.setAttribute('aria-label', missionsLabel);
     missionsButton.title = missionsLabel;
 
@@ -2420,9 +2536,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     survivalTeaser.fillEl.style.width = `${((survivalDone / SURVIVAL_LEVELS_REQUIRED) * 100).toFixed(1)}%`;
     survivalTeaser.element.setAttribute(
       'aria-label',
-      `Режим Выживание закрыт: бои ${survivalDone} из ${SURVIVAL_LEVELS_REQUIRED}`,
+      tr(
+        `Режим Выживание закрыт: бои ${survivalDone} из ${SURVIVAL_LEVELS_REQUIRED}`,
+        `Survival mode locked: ${survivalDone} of ${SURVIVAL_LEVELS_REQUIRED} battles`,
+      ),
     );
-    survivalTeaser.element.title = `Выживание откроется позже: ${survivalDone}/${SURVIVAL_LEVELS_REQUIRED}`;
+    survivalTeaser.element.title = tr(
+      `Выживание откроется позже: ${survivalDone}/${SURVIVAL_LEVELS_REQUIRED}`,
+      `Survival unlocks later: ${survivalDone}/${SURVIVAL_LEVELS_REQUIRED}`,
+    );
 
     const unlockedTanks = countUnlockedTanks(progress);
     const tournamentDone = Math.min(unlockedTanks, TOURNAMENT_TANKS_REQUIRED);
@@ -2430,9 +2552,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     tournamentTeaser.fillEl.style.width = `${((tournamentDone / TOURNAMENT_TANKS_REQUIRED) * 100).toFixed(1)}%`;
     tournamentTeaser.element.setAttribute(
       'aria-label',
-      `Режим Турниры закрыт: танки ${unlockedTanks} из ${TOURNAMENT_TANKS_REQUIRED}`,
+      tr(
+        `Режим Турниры закрыт: танки ${unlockedTanks} из ${TOURNAMENT_TANKS_REQUIRED}`,
+        `Tournaments mode locked: ${unlockedTanks} of ${TOURNAMENT_TANKS_REQUIRED} tanks`,
+      ),
     );
-    tournamentTeaser.element.title = `Турниры откроются позже: ${tournamentDone}/${TOURNAMENT_TANKS_REQUIRED}`;
+    tournamentTeaser.element.title = tr(
+      `Турниры откроются позже: ${tournamentDone}/${TOURNAMENT_TANKS_REQUIRED}`,
+      `Tournaments unlock later: ${tournamentDone}/${TOURNAMENT_TANKS_REQUIRED}`,
+    );
   }
 
   function updateSide(progress: GameProgress): void {
@@ -2449,34 +2577,49 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     chestButton.setAttribute(
       'aria-label',
       chestReady
-        ? `Сундук за победы готов: ${chestDone}/${MAP_CHEST_WINS_REQUIRED}. Открыть`
-        : `Сундук за победы: ${chestDone}/${MAP_CHEST_WINS_REQUIRED}`,
+        ? tr(
+            `Сундук за победы готов: ${chestDone}/${MAP_CHEST_WINS_REQUIRED}. Открыть`,
+            `Wins chest ready: ${chestDone}/${MAP_CHEST_WINS_REQUIRED}. Open`,
+          )
+        : tr(
+            `Сундук за победы: ${chestDone}/${MAP_CHEST_WINS_REQUIRED}`,
+            `Wins chest: ${chestDone}/${MAP_CHEST_WINS_REQUIRED}`,
+          ),
     );
     chestButton.title = chestReady
-      ? 'Сундук за победы готов - открыть!'
-      : `Сундук за победы: выиграйте ${MAP_CHEST_WINS_REQUIRED} боя`;
+      ? tr('Сундук за победы готов - открыть!', 'Wins chest ready - open!')
+      : tr(
+          `Сундук за победы: выиграйте ${MAP_CHEST_WINS_REQUIRED} боя`,
+          `Wins chest: win ${MAP_CHEST_WINS_REQUIRED} battles`,
+        );
 
     const hangarReady = shouldShowHangarBadge(progress);
     hangarDot.setVisible(hangarReady);
     hangarButton.setAttribute(
       'aria-label',
-      hangarReady ? 'Ангар: есть доступное улучшение' : 'Ангар: прокачка танка',
+      hangarReady
+        ? tr('Ангар: есть доступное улучшение', 'Hangar: upgrade available')
+        : tr('Ангар: прокачка танка', 'Hangar: tank upgrades'),
     );
 
     if (view.allCompleted) {
       playButton.setDisabled(true);
-      playButton.setLabel('Пройдено');
+      playButton.setLabel(tr('Пройдено', 'Completed'));
       playButton.element.classList.add('is-complete');
       playButton.element.classList.remove('btn-sheen');
-      playButton.element.title = 'Кампания пройдена';
-      playButton.element.setAttribute('aria-label', 'Кампания пройдена');
+      playButton.element.title = tr('Кампания пройдена', 'Campaign complete');
+      playButton.element.setAttribute('aria-label', tr('Кампания пройдена', 'Campaign complete'));
     } else {
       playButton.setDisabled(false);
       playButton.setLabel(String(view.currentLevel));
       playButton.element.classList.remove('is-complete');
       playButton.element.classList.add('btn-sheen');
-      playButton.element.title = `Начать бой: уровень ${view.currentLevel}`;
-      playButton.element.setAttribute('aria-label', `Начать бой: уровень ${view.currentLevel}`);
+      const playTitle = tr(
+        `Начать бой: уровень ${view.currentLevel}`,
+        `Start battle: level ${view.currentLevel}`,
+      );
+      playButton.element.title = playTitle;
+      playButton.element.setAttribute('aria-label', playTitle);
     }
 
     const streak = Math.max(0, Math.floor(progress.winStreak));
@@ -2488,8 +2631,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       streakMultEl.hidden = multiplier <= 1;
       const streakTitle =
         multiplier > 1
-          ? `Серия побед: ${streak}, множитель монет x${multiplier}`
-          : `Серия побед: ${streak}`;
+          ? tr(
+              `Серия побед: ${streak}, множитель монет x${multiplier}`,
+              `Win streak: ${streak}, coin multiplier x${multiplier}`,
+            )
+          : tr(`Серия побед: ${streak}`, `Win streak: ${streak}`);
       streakEl.title = streakTitle;
       streakEl.setAttribute('aria-label', streakTitle);
     }

@@ -3,6 +3,7 @@
 
 import { el } from '../dom';
 import { icon } from '../icons';
+import { tr } from '../../../i18n.ts';
 
 export interface ModalOptions {
   title?: string;
@@ -98,14 +99,14 @@ export function createModal(opts: ModalOptions): ModalHandle {
     if (dismissible) {
       closeButton = el('button', {
         className: 'tt-modal__close',
-        attrs: { type: 'button', 'aria-label': 'Закрыть' },
+        attrs: { type: 'button', 'aria-label': tr('Закрыть', 'Close') },
       });
       closeButton.append(icon('close', CLOSE_ICON_SIZE));
       header.append(closeButton);
     }
     dialog.append(header);
   } else {
-    dialog.setAttribute('aria-label', 'Окно');
+    dialog.setAttribute('aria-label', tr('Окно', 'Window'));
   }
 
   const body = el('div', { className: 'tt-modal__body' });

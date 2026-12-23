@@ -1,6 +1,7 @@
 // Конфиги 6 глобальных навыков (уровни 0..5) и кривая их стоимости (extra.md §3.2).
 // Навыки действуют на все танки сразу; стоимость — монеты + шестерёнки.
 
+import { tr } from '../../i18n.ts';
 import type { SkillId } from '../types.ts';
 
 /** Максимальный уровень любого навыка. */
@@ -31,38 +32,74 @@ export interface SkillDef {
 export const SKILL_DEFS: readonly SkillDef[] = [
   {
     id: 'engineer',
-    title: 'Инженер',
-    description: '+5% к урону всех взрывов за уровень.',
+    get title() {
+      return tr('Инженер', 'Engineer');
+    },
+    get description() {
+      return tr('+5% к урону всех взрывов за уровень.', '+5% explosion damage per level.');
+    },
     valuePerLevel: ENGINEER_EXPLOSION_DAMAGE_PER_LEVEL,
   },
   {
     id: 'mechanic',
-    title: 'Механик',
-    description: '+5% к броне всех танков за уровень.',
+    get title() {
+      return tr('Механик', 'Mechanic');
+    },
+    get description() {
+      return tr('+5% к броне всех танков за уровень.', '+5% armor for all tanks per level.');
+    },
     valuePerLevel: MECHANIC_ARMOR_PER_LEVEL,
   },
   {
     id: 'scout',
-    title: 'Разведчик',
-    description: '+6% к длине пунктирной траектории прицела за уровень.',
+    get title() {
+      return tr('Разведчик', 'Scout');
+    },
+    get description() {
+      return tr(
+        '+6% к длине пунктирной траектории прицела за уровень.',
+        '+6% aiming trajectory line length per level.',
+      );
+    },
     valuePerLevel: SCOUT_AIM_LENGTH_PER_LEVEL,
   },
   {
     id: 'marauder',
-    title: 'Мародёр',
-    description: '+10% к количеству монет за каждый бой за уровень.',
+    get title() {
+      return tr('Мародёр', 'Marauder');
+    },
+    get description() {
+      return tr(
+        '+10% к количеству монет за каждый бой за уровень.',
+        '+10% coins per battle per level.',
+      );
+    },
     valuePerLevel: MARAUDER_COIN_REWARD_PER_LEVEL,
   },
   {
     id: 'pyro',
-    title: 'Пиротехник',
-    description: '+8% к радиусу взрыва бочек и отбрасыванию врагов за уровень.',
+    get title() {
+      return tr('Пиротехник', 'Pyro');
+    },
+    get description() {
+      return tr(
+        '+8% к радиусу взрыва бочек и отбрасыванию врагов за уровень.',
+        '+8% barrel blast radius and enemy knockback per level.',
+      );
+    },
     valuePerLevel: PYRO_BARREL_BLAST_PER_LEVEL,
   },
   {
     id: 'lucky',
-    title: 'Везунчик',
-    description: '+5% к шансу критического выстрела (×1.35 урона) за уровень.',
+    get title() {
+      return tr('Везунчик', 'Lucky');
+    },
+    get description() {
+      return tr(
+        '+5% к шансу критического выстрела (×1.35 урона) за уровень.',
+        '+5% critical shot chance (×1.35 damage) per level.',
+      );
+    },
     valuePerLevel: LUCKY_CRIT_CHANCE_PER_LEVEL,
   },
 ];

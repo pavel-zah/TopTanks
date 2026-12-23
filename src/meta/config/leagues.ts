@@ -2,6 +2,8 @@
 // цвета/иконки, награды за переход и правила начисления трофеев.
 // Чистые данные без Phaser/DOM.
 
+import { createLocalizedList, tr } from '../../i18n.ts';
+
 export type LeagueDivisionId = 'recruit' | 'bronze' | 'silver' | 'gold' | 'platinum' | 'legend';
 
 export interface LeagueDivisionConfig {
@@ -22,52 +24,80 @@ export const LEAGUE_DIVISIONS: readonly LeagueDivisionConfig[] = [
   {
     id: 'recruit',
     index: 0,
-    name: 'Рекрут',
+    get name() {
+      return tr('Рекрут', 'Recruit');
+    },
     minTrophies: 0,
     color: '#64748b',
     icon: 'shield-recruit',
-    promotionReward: 'Героический сундук + 10 кристаллов',
+    get promotionReward() {
+      return tr(
+        'Героический сундук + 10 кристаллов',
+        'Heroic Chest + 10 Gems',
+      );
+    },
   },
   {
     id: 'bronze',
     index: 1,
-    name: 'Бронза',
+    get name() {
+      return tr('Бронза', 'Bronze');
+    },
     minTrophies: 100,
     color: '#b45309',
     icon: 'shield-bronze',
-    promotionReward: 'Героический сундук + 20 кристаллов',
+    get promotionReward() {
+      return tr(
+        'Героический сундук + 20 кристаллов',
+        'Heroic Chest + 20 Gems',
+      );
+    },
   },
   {
     id: 'silver',
     index: 2,
-    name: 'Серебро',
+    get name() {
+      return tr('Серебро', 'Silver');
+    },
     minTrophies: 250,
     color: '#94a3b8',
     icon: 'shield-silver',
-    promotionReward: 'Эпический сундук + 25 кристаллов',
+    get promotionReward() {
+      return tr('Эпический сундук + 25 кристаллов', 'Epic Chest + 25 Gems');
+    },
   },
   {
     id: 'gold',
     index: 3,
-    name: 'Золото',
+    get name() {
+      return tr('Золото', 'Gold');
+    },
     minTrophies: 500,
     color: '#fbbf24',
     icon: 'shield-gold',
-    promotionReward: 'Эпический сундук + 40 кристаллов',
+    get promotionReward() {
+      return tr('Эпический сундук + 40 кристаллов', 'Epic Chest + 40 Gems');
+    },
   },
   {
     id: 'platinum',
     index: 4,
-    name: 'Платина',
+    get name() {
+      return tr('Платина', 'Platinum');
+    },
     minTrophies: 900,
     color: '#22d3ee',
     icon: 'shield-platinum',
-    promotionReward: 'Эпический сундук + 60 кристаллов',
+    get promotionReward() {
+      return tr('Эпический сундук + 60 кристаллов', 'Epic Chest + 60 Gems');
+    },
   },
   {
     id: 'legend',
     index: 5,
-    name: 'Легенда',
+    get name() {
+      return tr('Легенда', 'Legend');
+    },
     minTrophies: 1400,
     color: '#ef4444',
     icon: 'shield-legend',
@@ -98,8 +128,8 @@ export const TROPHY_LOSS_PENALTY = 10;
 /** Дивизионы, где поражение не отнимает трофеи: Рекрут (0) и Бронза (1). */
 export const TROPHY_LOSS_PROTECTED_LEAGUE_INDEXES: readonly number[] = [0, 1];
 
-/** Пул русских ников ботов для таблицы лиги (берётся 19 уникальных на дивизион). */
-export const LEAGUE_BOT_NAMES: readonly string[] = [
+/** Пул ников ботов для таблицы лиги (берётся 19 уникальных на дивизион). */
+const LEAGUE_BOT_NAMES_RU = [
   'Стальной Лис',
   'Капитан Порох',
   'Бронебой',
@@ -124,7 +154,39 @@ export const LEAGUE_BOT_NAMES: readonly string[] = [
   'Сержант Взрыв',
   'Ночной Рейдер',
   'Король Рикошета',
-];
+] as const;
+
+const LEAGUE_BOT_NAMES_EN = [
+  'Steel Fox',
+  'Captain Gunpowder',
+  'Armor Piercer',
+  'Major Thunder',
+  'Tanker228',
+  'Shell Shadow',
+  'Iron Wolf',
+  'Ice Wind',
+  'General Blizzard',
+  'Admiral Storm',
+  'Desert Fox',
+  'Sharpshooter',
+  'Armor Knight',
+  'Fire Storm',
+  'Snowstorm Sniper',
+  'Combat Hammer',
+  'Armored Train',
+  'Stormtrooper',
+  'Steel Titan',
+  'Phoenix Pilot',
+  'Doctor Cryo',
+  'Sergeant Blast',
+  'Night Raider',
+  'Ricochet King',
+] as const;
+
+export const LEAGUE_BOT_NAMES: readonly string[] = createLocalizedList(
+  LEAGUE_BOT_NAMES_RU,
+  LEAGUE_BOT_NAMES_EN,
+);
 
 /** Приводит индекс дивизиона к целому 0..5 (битые значения → 0). */
 export function normalizeLeagueIndex(index: number): number {

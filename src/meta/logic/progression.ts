@@ -2,6 +2,7 @@
 // звёзды из карточек, мастерство оружия, мощь, XP/уровни, награды шкалы прогресса,
 // достижения, лига и боевые модификаторы. Без Phaser/DOM; вход не мутируется.
 
+import { tr } from '../../i18n.ts';
 import {
   ACHIEVEMENT_DEFS,
   DEFAULT_BATTLE_MODIFIERS,
@@ -807,7 +808,7 @@ export function getLeagueTable(progress: GameProgress): LeagueRow[] {
   }));
   rows.push({
     id: 'player',
-    name: PLAYER_LEAGUE_NAME,
+    name: tr('Вы', 'You'),
     campaignLevel: Math.max(0, Math.floor(finiteOr(progress.maxCompletedLevel, 0))),
     power,
     score: getLeagueScore(progress.maxCompletedLevel, power),

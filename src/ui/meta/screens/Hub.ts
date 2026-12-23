@@ -19,6 +19,7 @@ import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app
 import { getCampaignBiomeIndex, getTankConfig } from '../../../meta/config/index.ts';
 import { getBattleModifiers } from '../../../meta/logic/progression.ts';
 import type { GameProgress } from '../../../meta/types.ts';
+import { tr } from '../../../i18n.ts';
 import {
   mountBattleExtras,
   mountBoosterSlots,
@@ -37,11 +38,16 @@ const FLY_ICON_COUNT_MAX = 8;
 const FLY_ICON_DELTA_STEP = 150;
 const CURRENCY_KINDS: readonly CurrencyKind[] = ['coins', 'parts', 'gems'];
 
-const CURRENCY_LABELS: Readonly<Record<CurrencyKind, string>> = {
-  coins: 'Монеты',
-  parts: 'Шестерёнки',
-  gems: 'Кристаллы',
+const CURRENCY_LABELS: Readonly<Record<CurrencyKind, { ru: string; en: string }>> = {
+  coins: { ru: 'Монеты', en: 'Coins' },
+  parts: { ru: 'Шестерёнки', en: 'Gears' },
+  gems: { ru: 'Кристаллы', en: 'Gems' },
 };
+
+function getCurrencyLabel(kind: CurrencyKind): string {
+  const label = CURRENCY_LABELS[kind];
+  return tr(label.ru, label.en);
+}
 
 function normalizeCurrency(value: number): number {
   return Number.isFinite(value) ? value : 0;
@@ -187,7 +193,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   const settingsButton = el('button', {
     className: 'tt-hub__settings',
-    attrs: { type: 'button', 'aria-label': 'Настройки', title: 'Настройки' },
+    attrs: {
+      type: 'button',
+      'aria-label': tr('Настройки', 'Settings'),
+      title: tr('Настройки', 'Settings'),
+    },
     onClick: () => {
       if (!destroyed) {
         ctx.openSettings();
@@ -198,13 +208,19 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   function createCurrencyControl(kind: CurrencyKind, initialValue: number): CurrencyControl {
     const pill = createCurrencyPill({ kind, value: initialValue });
-    const label = CURRENCY_LABELS[kind];
+    const label = getCurrencyLabel(kind);
     const plusButton = el('button', {
       className: 'tt-hub__plus',
       attrs: {
         type: 'button',
-        'aria-label': `Пополнить: ${label}. Открыть магазин`,
-        title: `В магазин за ${label.toLowerCase()}`,
+        'aria-label': tr(
+          `Пополнить: ${label}. Открыть магазин`,
+          `Top up: ${label}. Open the shop`,
+        ),
+        title: tr(
+          `В магазин за ${label.toLowerCase()}`,
+          `Go to the shop for ${label.toLowerCase()}`,
+        ),
       },
       onClick: () => {
         if (!destroyed) {
@@ -319,7 +335,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   const leftColumn = el('aside', {
     className: 'tt-hub__left',
-    attrs: { 'aria-label': 'Активности и цели' },
+    attrs: { 'aria-label': tr('Активности и цели', 'Activities and goals') },
   });
   const rightSlot = el('div', {
     className: 'tt-hub__right-slot',
@@ -330,7 +346,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     attrs: { 'data-hub-slot': 'battle-extras' },
   });
   const battleButton = createButton3D({
-    label: 'В БОЙ',
+    label: tr('В БОЙ', 'TO BATTLE'),
     scheme: 'green',
     size: 'lg',
     icon: 'play',
@@ -349,7 +365,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   );
   const rightColumn = el(
     'aside',
-    { className: 'tt-hub__right', attrs: { 'aria-label': 'Прокачка и магазин' } },
+    {
+      className: 'tt-hub__right',
+      attrs: { 'aria-label': tr('Прокачка и магазин', 'Upgrades and shop') },
+    },
     rightSlot,
     battleBlock,
   );
@@ -374,9 +393,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     tankIdle.append(
       tankSvg(progress.selectedTankId, { width: HUB_TANK_SVG_WIDTH, golden }),
     );
-    const tankName = getTankConfig(progress.selectedTankId)?.name ?? 'Танк';
-    tankButton.setAttribute('aria-label', `${tankName}: нажмите, чтобы выстрелить`);
-    tankButton.title = `${tankName} — нажмите для выстрела`;
+    const tankName = getTankConfig(progress.selectedTankId)?.name ?? tr('Танк', 'Tank');
+    tankButton.setAttribute(
+      'aria-label',
+      tr(`${tankName}: нажмите, чтобы выстрелить`, `${tankName}: tap to fire`),
+    );
+    tankButton.title = tr(
+      `${tankName} — нажмите для выстрела`,
+      `${tankName} — tap to fire`,
+    );
     tankButton.dataset.tank = progress.selectedTankId;
   }
 
@@ -414,7 +439,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
     const delta = next - previous;
-    const label = CURRENCY_LABELS[kind];
+    const label = getCurrencyLabel(kind);
     // Итоговое значение для скринридера доступно сразу, число «накручивается» визуально.
     control.pill.element.setAttribute('aria-label', `${label}: ${formatNumber(next)}`);
     countUpCancels[kind] = animateCountUp(
