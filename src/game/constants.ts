@@ -1,5 +1,6 @@
 // Все игровые числа TopTanks собраны здесь, чтобы правила было легко менять.
 
+import { BASE_BOT_HP, DAMAGE_SCALE, FLAT_HEAL_SCALE } from '../meta/config/balance.ts';
 import type { BotArchetype } from './configs/types.ts';
 
 export const GAME = {
@@ -7,6 +8,15 @@ export const GAME = {
   height: 640,
   title: 'TopTanks',
 } as const;
+
+// Логический мир боя шире дизайн-сетки 960×640: камера показывает окно шириной
+// CAMERA_VIEW.width и скроллится по WORLD_WIDTH с ограничением по краям карты.
+export const WORLD_WIDTH = 2400;
+export const CAMERA_VIEW = {
+  width: 1280,
+  height: GAME.height,
+} as const;
+export const VIEW_WIDTH = CAMERA_VIEW.width;
 
 export const COLORS = {
   sky: 0x8fd6d0,
@@ -78,18 +88,18 @@ export const TERRAIN = {
   // Ниже rockTopY — неразрушаемый камень, ниже acidTopY — смертельная зона кислоты.
   rockTopY: 596,
   acidTopY: 616,
-  // Форма стартового ландшафта: левый/правый холмы, центральная возвышенность и волна.
-  leftHillX: 150,
+  // Форма стартового ландшафта на всю ширину мира: холмы под танками, центральная возвышенность и волна.
+  leftHillX: 240,
   leftHillHeight: 86,
-  leftHillWidth: 135,
-  rightHillX: 810,
+  leftHillWidth: 190,
+  rightHillX: 2160,
   rightHillHeight: 84,
-  rightHillWidth: 145,
-  middleBumpX: 480,
+  rightHillWidth: 200,
+  middleBumpX: 1200,
   middleBumpHeight: 34,
-  middleBumpWidth: 95,
+  middleBumpWidth: 220,
   waveAmplitude: 7,
-  waveLength: 70,
+  waveLength: 140,
 } as const;
 
 // Параметры отрисовки 2D-рельефа (используются только во view/TerrainRenderer.ts).
@@ -103,9 +113,11 @@ export const TERRAIN_RENDER = {
 } as const;
 
 export const TANK = {
-  playerX: 150,
-  enemyX: 810,
-  maxHp: 100,
+  // Стартовые позиции разведены под ширину мира: дистанция ~1920 px.
+  playerX: 240,
+  enemyX: WORLD_WIDTH - 240,
+  // Базовое HP ботов/legacy (8.md §5): согласовано с танками и уроном (TTK 4–6).
+  maxHp: BASE_BOT_HP,
   turretPivotY: 30,
   barrelLength: 46,
   // Смещение дула за конец ствола (используется сценой и планировщиком ИИ).
@@ -127,10 +139,12 @@ export const AIM = {
   powerSpeed: 48,
 } as const;
 
+// Максимальная дальность при maxSpeed и gravity 520 — ~2680 px (с запасом на ветер
+// и рельеф покрывает дистанцию между стартовыми танками ~1900 px и край карты 2400 px).
 export const PROJECTILE = {
   gravity: 520,
-  minSpeed: 360,
-  maxSpeed: 760,
+  minSpeed: 420,
+  maxSpeed: 1200,
   radius: 6,
 } as const;
 
@@ -144,9 +158,13 @@ export const WEAPON_FX = {
   // Трассер выстрела дробовика: толщина линии и время жизни в мс.
   tracerWidth: 2,
   tracerDurationMs: 140,
-  // Предпросмотр траектории: шаг по времени (с) и число точек.
-  previewStep: 0.065,
-  previewSteps: 30,
+  // Предпросмотр траектории: шаг полной симуляции (с), видимая доля полёта
+  // (начальная дуга) и предел с Разведчиком/Лазерным баллистиком.
+  previewStep: 0.05,
+  previewSteps: 15,
+  previewBaseFraction: 0.3,
+  previewMaxFraction: 0.45,
+  previewMaxSteps: 240,
   // Предпросмотр хитскана: точка каждые N шагов луча.
   hitscanPreviewDotEvery: 10,
 } as const;
@@ -181,7 +199,7 @@ export const MOVEMENT = {
   speed: 110,
   fuelPerPixel: 1,
   minX: 36,
-  maxX: GAME.width - 36,
+  maxX: WORLD_WIDTH - 36,
 } as const;
 
 // Предпочтения оружия по архетипам ботов (ГДД §8.2, срез 8).
@@ -363,21 +381,23 @@ export const SETTINGS_UI = {
   hintFontSize: 14,
 } as const;
 
-// Физика взрывов (ГДД §3.2): гравитация и импульс отбрасывания танков.
-// Скорость импульса = knockbackForce * velocityScale * затухание (1 в центре → 0 на краю).
+// Физика взрывов (ГДД §3.2) и аркадный отброс (combat_juice.md §3.1):
+// радиальная скорость = knockbackForce * velocityScale * затухание (1 в центре → 0 на краю),
+// плюс гарантированный подброс вверх (minLift + knockbackForce * liftForceScale) * затухание.
 export const KNOCKBACK = {
   gravity: 1000,
   velocityScale: 0.9,
-  liftScale: 0.5,
-  maxSpeed: 520,
+  minLift: 160,
+  liftForceScale: 0.65,
+  maxSpeed: 800,
 } as const;
 
 // Урон от падения: до порога minDistance (включительно) — 0, выше — пропорционально пути.
 export const FALL_DAMAGE = {
   minDistance: 90,
-  damagePerPixel: 0.15,
-  minDamage: 5,
-  maxDamage: 40,
+  damagePerPixel: 0.15 * DAMAGE_SCALE,
+  minDamage: 5 * DAMAGE_SCALE,
+  maxDamage: 40 * DAMAGE_SCALE,
 } as const;
 
 // Взрывные бочки (ГДД §3.3, этап 2): позиции на рельефе и профиль взрыва бочки.
@@ -386,16 +406,16 @@ export const BARREL = {
   width: 24,
   height: 32,
   positions: [
-    { x: 330 },
-    { x: 390 },
-    { x: 690 },
+    { x: 820 },
+    { x: 910 },
+    { x: 2040 },
   ],
   blastRadius: 100,
-  damage: 55,
-  splashMaxDamage: 40,
-  splashMinDamage: 10,
-  craterRadius: 54,
-  knockbackForce: 380,
+  damage: 55 * DAMAGE_SCALE,
+  splashMaxDamage: 40 * DAMAGE_SCALE,
+  splashMinDamage: 10 * DAMAGE_SCALE,
+  craterRadius: 80,
+  knockbackForce: 1140,
 } as const;
 
 // Парашютные ящики и утилиты (ГДД §7, срез 7):
@@ -410,16 +430,16 @@ export const CRATE = {
   // Снос ветром: при ветре ±10 — ±45 px/s.
   windDriftPerWind: 4.5,
   minX: 70,
-  maxX: 890,
+  maxX: WORLD_WIDTH - 70,
   spawnMinX: 120,
-  spawnMaxX: 840,
+  spawnMaxX: WORLD_WIDTH - 120,
   pickupRadius: 36,
   // Каждый ход игрока: ходы 1, 3, 5, ...; не больше maxActive живых ящиков.
   firstSpawnTurn: 1,
   spawnIntervalTurns: 2,
   maxActive: 2,
   kindWeights: { medkit: 1, weapon: 1, utility: 1 },
-  medkitHeal: 25,
+  medkitHeal: 25 * FLAT_HEAL_SCALE,
   // Пул наград оружейного ящика (расширяемый; новых оружий в срезе 7 нет).
   weaponRewards: [{ weaponId: 'shotgun', ammo: 2 }],
   utilityIds: ['damage_x2', 'laser_sight', 'low_gravity'],
@@ -429,11 +449,11 @@ export const CRATE = {
   },
   // Профиль взрыва ящика (ExplosionProfile из core/weapons.ts).
   blastRadius: 64,
-  damage: 25,
-  splashMaxDamage: 20,
-  splashMinDamage: 5,
-  craterRadius: 30,
-  knockbackForce: 200,
+  damage: 25 * DAMAGE_SCALE,
+  splashMaxDamage: 20 * DAMAGE_SCALE,
+  splashMinDamage: 5 * DAMAGE_SCALE,
+  craterRadius: 52,
+  knockbackForce: 600,
 } as const;
 
 // Визуальные параметры ящиков/утилит (используются только в GameScene).
@@ -460,9 +480,10 @@ export const CRATE_TEXT_COLORS = {
 
 // Поведение ИИ (срез 8): параметры симуляции выстрела, движения по архетипам.
 export const AI_BEHAVIOR = {
-  // Шаг и предел времени симуляции полёта (≈5.6 с покрывает таймер гранаты 3 с).
-  simStepSec: 0.04,
-  simMaxSteps: 140,
+  // Шаг и предел времени симуляции полёта (≈5.7 с покрывает дальний полёт нового мира,
+  // таймер гранаты 3 с и высокую дугу).
+  simStepSec: 0.03,
+  simMaxSteps: 190,
   // Хитскан не зависит от силы — фиксируем силу для сетки и ошибки прицела.
   hitscanPower: AIM.defaultPower,
   // Сканирование позиций для снайпера и допуск «танк стоит на земле».
@@ -511,7 +532,7 @@ export const WEAPON_MECHANICS = {
   // Шаг между точками падения бомб = радиус взрыва × фактор.
   bombSpreadFactor: 0.75,
   bombTargetMinX: 48,
-  bombTargetMaxX: GAME.width - 48,
+  bombTargetMaxX: WORLD_WIDTH - 48,
   // Симуляция прицела для поиска точки падения авиаудара.
   bombAimStepSec: 0.04,
   bombAimMaxSteps: 220,
@@ -529,7 +550,7 @@ export const WEAPON_MECHANICS = {
   // Горящая зона на земле.
   fireZoneRadiusFactor: 0.8,
   fireZoneDamageFactor: 0.32,
-  fireZoneMinDamage: 4,
+  fireZoneMinDamage: 4 * DAMAGE_SCALE,
   fireZoneFlameSpread: 0.85,
   fireZoneFlameCount: 7,
   // Мины (тяжёлая и морозная).
@@ -555,4 +576,79 @@ export const WEAPON_MECHANICS = {
   // Навесной миномёт: круче дуга, меньше горизонтальная скорость.
   mortarLiftMultiplier: 1.38,
   mortarForwardMultiplier: 0.78,
+} as const;
+
+// Hitstop (combat_juice.md §1): микро-пауза физики/анимаций/партиклов в момент удара.
+// Диапазоны по методичке: земля 0–20 мс, прямое/бочка 45 мс, крит/супер/убийство 70–90 мс.
+export const HITSTOP = {
+  groundMs: 15,
+  directMs: 45,
+  superWeaponMs: 70,
+  critMs: 75,
+  lethalMs: 80,
+} as const;
+
+// Лёгкое замедление времени при победном выстреле (убийство врага): 0.35 на 250 мс.
+export const SLOW_MOTION = {
+  scale: 0.35,
+  durationMs: 250,
+} as const;
+
+// Каскад цепных реакций (combat_juice.md §5.3): пауза между звеньями цепочки, мс.
+export const CHAIN_REACTION = {
+  delayMs: 150,
+} as const;
+
+// Импульс зума камеры при сильном взрыве (combat_juice.md §5.4): 1.0 → 1.04 → 1.0 за 240 мс.
+export const CAMERA_ZOOM_IMPULSE = {
+  peakScale: 1.04,
+  durationMs: 240,
+  // Доля длительности на подъём к пику, остальное — плавный возврат к базовому зуму.
+  riseFraction: 0.35,
+  // Порог «сильного» взрыва по радиусу (бочка 100, тяжёлые калибры 80+).
+  minBlastRadius: 80,
+} as const;
+
+// Тряска камеры по калибру взрыва (combat_juice.md §5.4): три ступени.
+// Порог по радиусу: < standardMinRadius — мелкий выстрел, < heavyMinRadius — стандарт,
+// иначе тяжёлый калибр/бочка.
+export const CAMERA_SHAKE = {
+  standardMinRadius: 46,
+  heavyMinRadius: 76,
+  light: { intensity: 0.004, durationMs: 120 },
+  standard: { intensity: 0.01, durationMs: 200 },
+  heavy: { intensity: 0.018, durationMs: 300 },
+} as const;
+
+// Умная динамическая камера (ТЗ §1, Спринт 2): тайминги переездов, задержек и зум-обзора,
+// скорости мягкого слежения и параметры жестов панорамы.
+export const CAMERA_CONTROL = {
+  // Плавный переезд к активному танку (начало хода, возврат после взрыва/отступления), мс.
+  focusMoveMs: 600,
+  // Мягкий возврат к танку при начале прицеливания после ручной панорамы, мс.
+  aimReturnMs: 260,
+  // Задержка камеры в точке взрыва перед возвратом к танку, мс.
+  impactHoldMs: 700,
+  // Зум-обзор «вся карта» (ширина WORLD_WIDTH): отъезд, удержание, возврат, мс.
+  overviewZoomMs: 300,
+  overviewHoldMs: 1000,
+  // Экспоненциальное слежение (1/с): за танком, за снарядом и доводка в точке взрыва.
+  tankFollowLerpPerSec: 6,
+  projectileFollowLerpPerSec: 7.5,
+  holdFocusLerpPerSec: 14,
+  // Мёртвая зона слежения за снарядом (мир. px): камера не дёргается на мелких отскоках.
+  projectileDeadZonePx: 64,
+  // Ручная панорама: порог начала жеста (CSS px) и скорость кнопок-стрелок (мир. px/с).
+  panDragThresholdCssPx: 6,
+  panButtonSpeedPxPerSec: 720,
+} as const;
+
+// Hit Flash (combat_juice.md §5.2): белая вспышка танка при получении урона, мс.
+export const HIT_FLASH = {
+  durationMs: 85,
+} as const;
+
+// «Хвост» полученного урона в HP-баре (combat_juice.md §5.2): сгорает за 350 мс.
+export const HP_LAG = {
+  durationMs: 350,
 } as const;

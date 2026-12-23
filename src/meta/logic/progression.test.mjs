@@ -63,7 +63,7 @@ function freeze(value) {
 
 test('calculateTankStats и мощь: база Авангарда 318, уровень/звёзды повышают статы', () => {
   let p = freeze(createDefaultProgress());
-  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 600, damage: 150, fuel: 200 });
+  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 3000, damage: 150, fuel: 200 });
   assert.equal(getPowerRating('avanguard', p), 318);
   assert.deepEqual(calculateTankStats('unknown', p), { hp: 0, damage: 0, fuel: 0 });
   assert.equal(getPowerRating('unknown', p), 0);
@@ -72,15 +72,16 @@ test('calculateTankStats и мощь: база Авангарда 318, уров�
     ...p,
     tanks: { ...p.tanks, avanguard: { ...p.tanks.avanguard, level: 2 } },
   });
-  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 615, damage: 155, fuel: 205 });
+  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 3075, damage: 155, fuel: 205 });
   const lvl2Power = getPowerRating('avanguard', p);
+  assert.equal(lvl2Power, 326, 'рейтинг мощи не раздувается масштабом HP');
   assert.ok(lvl2Power > 318, 'апгрейд должен повышать мощь');
 
   p = freeze({
     ...p,
     tanks: { ...p.tanks, avanguard: { ...p.tanks.avanguard, level: 1, stars: 2 } },
   });
-  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 660, damage: 165, fuel: 220 });
+  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 3300, damage: 165, fuel: 220 });
   assert.ok(getPowerRating('avanguard', p) > 318, 'звезда должна повышать мощь');
 });
 
@@ -111,14 +112,14 @@ test('мастерство: 0/30, пороги 5..30, аддитивные бо�
   assert.equal(getMasteryUpgradeCount('avanguard', p), 5);
   assert.deepEqual(getMasteryBonuses('avanguard', p).map((b) => b.threshold), [5]);
   assert.equal(calculateTankStats('avanguard', p).fuel, 230);
-  assert.equal(calculateTankStats('avanguard', p).hp, 600);
+  assert.equal(calculateTankStats('avanguard', p).hp, 3000);
   assert.equal(getBattleModifiers(p).aimLengthMultiplier, 1);
 
   // 10 → +15% HP
   p = withCount([5, 5]);
   assert.equal(getMasteryUpgradeCount('avanguard', p), 10);
   assert.deepEqual(getMasteryBonuses('avanguard', p).map((b) => b.threshold), [5, 10]);
-  assert.equal(calculateTankStats('avanguard', p).hp, 690);
+  assert.equal(calculateTankStats('avanguard', p).hp, 3450);
 
   // 15 → +20% к длине прицела
   p = withCount([5, 5, 5]);
@@ -129,13 +130,13 @@ test('мастерство: 0/30, пороги 5..30, аддитивные бо�
   // 20 → +15% урона
   p = withCount([5, 5, 5, 5]);
   assert.equal(calculateTankStats('avanguard', p).damage, 172.5);
-  assert.equal(calculateTankStats('avanguard', p).hp, 690);
+  assert.equal(calculateTankStats('avanguard', p).hp, 3450);
   assert.equal(getBattleModifiers(p).damageMultiplier, 1.15);
 
   // 25 → +10% ко всем
   p = withCount([5, 5, 5, 5, 5]);
   assert.equal(getMasteryUpgradeCount('avanguard', p), 25);
-  assert.equal(calculateTankStats('avanguard', p).hp, 750);
+  assert.equal(calculateTankStats('avanguard', p).hp, 3750);
   assert.equal(calculateTankStats('avanguard', p).damage, 187.5);
   assert.equal(calculateTankStats('avanguard', p).fuel, 250);
   assert.equal(getBattleModifiers(p).aimLengthMultiplier, 1.3);
@@ -147,13 +148,35 @@ test('мастерство: 0/30, пороги 5..30, аддитивные бо�
   const bonuses = getMasteryBonuses('avanguard', p);
   assert.deepEqual(bonuses.map((b) => b.threshold), [5, 10, 15, 20, 25, 30]);
   assert.equal(bonuses[5].goldenSkin, true);
-  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 840, damage: 210, fuel: 280 });
+  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 4200, damage: 210, fuel: 280 });
   const mods = getBattleModifiers(p);
   assert.equal(mods.hpMultiplier, 1.4);
   assert.equal(mods.damageMultiplier, 1.4);
   assert.equal(mods.fuelMultiplier, 1.4);
   assert.equal(mods.aimLengthMultiplier, 1.45);
   assert.equal(mods.goldenSkin, true);
+
+  // Прокачанный танк (20 ур. + 5★ + мастерство 30) выходит за 6000 HP.
+  const maxed = freeze({
+    ...createDefaultProgress(),
+    tanks: {
+      ...createDefaultProgress().tanks,
+      avanguard: {
+        ...createDefaultProgress().tanks.avanguard,
+        level: 20,
+        stars: 5,
+        weaponLevels: {
+          bazooka: 5,
+          grenade: 5,
+          airstrike: 5,
+          shotgun: 5,
+          mortar: 5,
+          laser: 5,
+        },
+      },
+    },
+  });
+  assert.ok(calculateTankStats('avanguard', maxed).hp >= 6000);
 
   // значения выше 5 не раздувают счётчик мастерства
   p = withCount([99, 0, 0, 0, 0, 0]);
@@ -213,8 +236,8 @@ test('апгрейд танка: превью, списание монет, не
   const preview = getTankUpgradePreview('avanguard', p);
   assert.ok(preview);
   assert.equal(preview.cost, TANK_UPGRADE_COSTS[0]);
-  assert.deepEqual(preview.next, { hp: 615, damage: 155, fuel: 205 });
-  assert.deepEqual(preview.deltas, { hp: 15, damage: 5, fuel: 5 });
+  assert.deepEqual(preview.next, { hp: 3075, damage: 155, fuel: 205 });
+  assert.deepEqual(preview.deltas, { hp: 75, damage: 5, fuel: 5 });
 
   p = freeze({ ...p, coins: TANK_UPGRADE_COSTS[0] });
   const res = applyTankUpgrade(p, 'avanguard');

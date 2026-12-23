@@ -4,7 +4,7 @@
 // Без Phaser/DOM/таймеров — проверяется через `node --test`
 // (см. weaponMechanics.test.mjs). Импорты с `.ts`, чтобы Node 24 запускал модуль без сборки.
 
-import { GAME, PROJECTILE, WEAPON_MECHANICS } from '../constants.ts';
+import { GAME, PROJECTILE, WEAPON_MECHANICS, WORLD_WIDTH } from '../constants.ts';
 import type { WeaponBehavior } from '../configs/types.ts';
 import type { ProjectileMotion } from './ballistics.ts';
 import { computeLaunchVelocity, stepProjectile } from './ballistics.ts';
@@ -147,9 +147,9 @@ export function predictImpact(
 
   for (let i = 0; i < maxSteps; i += 1) {
     stepProjectile(motion, stepSec, modifiers);
-    if (motion.x < 0 || motion.x > GAME.width || motion.y > GAME.height) {
+    if (motion.x < 0 || motion.x > WORLD_WIDTH || motion.y > GAME.height) {
       return {
-        x: clamp(motion.x, 0, GAME.width),
+        x: clamp(motion.x, 0, WORLD_WIDTH),
         y: clamp(motion.y, 0, GAME.height),
         hit: false,
       };
@@ -159,7 +159,7 @@ export function predictImpact(
     }
   }
   return {
-    x: clamp(motion.x, 0, GAME.width),
+    x: clamp(motion.x, 0, WORLD_WIDTH),
     y: clamp(motion.y, 0, GAME.height),
     hit: false,
   };
@@ -375,12 +375,12 @@ export function tickFireZone(
 /** X позиции языков пламени, равномерно распределённых по ширине зоны. */
 export function getFireZoneFlameXs(centerX: number, radius: number, count: number): number[] {
   const safeCount = Math.max(1, Math.floor(Number.isFinite(count) ? count : 1));
-  if (!(radius > 0)) return [clamp(centerX, 0, GAME.width)];
+  if (!(radius > 0)) return [clamp(centerX, 0, WORLD_WIDTH)];
   const span = radius * WEAPON_MECHANICS.fireZoneFlameSpread;
   const xs: number[] = [];
   for (let i = 0; i < safeCount; i += 1) {
     const t = safeCount === 1 ? 0.5 : i / (safeCount - 1);
-    xs.push(clamp(centerX - span + span * 2 * t, 0, GAME.width));
+    xs.push(clamp(centerX - span + span * 2 * t, 0, WORLD_WIDTH));
   }
   return xs;
 }
@@ -442,7 +442,7 @@ export function computePiercePoint(
   solidAt?: (px: number, py: number) => boolean,
   bounds: PierceBounds = {
     minX: 0,
-    maxX: GAME.width,
+    maxX: WORLD_WIDTH,
     minY: 0,
     maxY: GAME.height,
   },
@@ -508,7 +508,7 @@ export function computeQuakeCollapse(centerX: number, blastRadius: number): Quak
   const points: QuakeCollapsePoint[] = [];
   for (const offset of WEAPON_MECHANICS.earthquakeCollapseOffsets) {
     const x = centerX + offset * blastRadius;
-    if (x < 0 || x > GAME.width) continue;
+    if (x < 0 || x > WORLD_WIDTH) continue;
     points.push({ x, radius });
   }
   return points;

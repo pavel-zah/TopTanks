@@ -2,8 +2,19 @@
 // 6 лёгких (A), 6 средних (B), 6 сложных (C) и награды строго по категориям.
 // Чистые данные и хелперы без Phaser/DOM.
 
+import { DAMAGE_SCALE } from './config/balance.ts';
 import { MISSION_IDS } from './types.ts';
 import type { MissionId } from './types.ts';
+
+/** Суммарный урон миссии dmg800: было 800 до масштаба больших цифр (×DAMAGE_SCALE). */
+const TOTAL_DAMAGE_TARGET = 800 * DAMAGE_SCALE;
+/** Порог одного выстрела миссии oneshot180: было 180 до ×DAMAGE_SCALE (строго больше). */
+const ONESHOT_DAMAGE_THRESHOLD = 180 * DAMAGE_SCALE;
+
+/** Число с пробелами разрядов для читаемых целей миссий (8 000, 1 800). */
+function formatMissionTarget(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
 
 /** Категория сложности ежедневной миссии: A — лёгкая, B — средняя, C — сложная. */
 export type MissionCategory = 'A' | 'B' | 'C';
@@ -42,7 +53,8 @@ export const MISSION_CATEGORY_REWARDS: Readonly<Record<MissionCategory, MissionR
 
 /**
  * Пул из 18 ежедневных миссий строго по порядку MISSION_IDS.
- * target для oneshot180 равен 181: это явно кодирует строгое условие «более 180 урона».
+ * Короткие id dmg800/oneshot180 сохранены ради совместимости сохранений;
+ * их цели пересчитаны под шкалу больших цифр (8000 урона и строго >1800 за выстрел).
  */
 export const DAILY_MISSION_TEMPLATES: readonly DailyMissionTemplate[] = [
   // Категория A — лёгкие
@@ -107,9 +119,9 @@ export const DAILY_MISSION_TEMPLATES: readonly DailyMissionTemplate[] = [
   {
     id: 'dmg800',
     category: 'B',
-    title: 'Нанести суммарно 800 урона',
-    description: 'Нанесите суммарно 800 урона врагам.',
-    target: 800,
+    title: `Нанести суммарно ${formatMissionTarget(TOTAL_DAMAGE_TARGET)} урона`,
+    description: `Нанесите суммарно ${formatMissionTarget(TOTAL_DAMAGE_TARGET)} урона врагам.`,
+    target: TOTAL_DAMAGE_TARGET,
     reward: { ...MISSION_CATEGORY_REWARDS.B },
   },
   {
@@ -173,9 +185,9 @@ export const DAILY_MISSION_TEMPLATES: readonly DailyMissionTemplate[] = [
   {
     id: 'oneshot180',
     category: 'C',
-    title: 'Нанести более 180 урона одним выстрелом',
-    description: 'Нанесите более 180 урона одним выстрелом (бочкой, критом или x2).',
-    target: 181,
+    title: `Нанести более ${formatMissionTarget(ONESHOT_DAMAGE_THRESHOLD)} урона одним выстрелом`,
+    description: `Нанесите более ${formatMissionTarget(ONESHOT_DAMAGE_THRESHOLD)} урона одним выстрелом (бочкой, критом или x2).`,
+    target: ONESHOT_DAMAGE_THRESHOLD + 1,
     reward: { ...MISSION_CATEGORY_REWARDS.C },
   },
   {

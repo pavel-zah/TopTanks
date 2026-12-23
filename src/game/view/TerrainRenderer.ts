@@ -7,19 +7,56 @@ import { TERRAIN_RENDER } from '../constants';
 import { TERRAIN_CELL } from '../core/terrainMask';
 import type { DirtyCells, TerrainCell, TerrainMask } from '../core/terrainMask';
 import { DEPTH, THEME } from '../../ui/theme';
+import type { BiomeTerrainPalette } from '../biomesConfig';
+import type { ExplosionElement } from '../core/combatJuice';
+import {
+  buildDripPoints,
+  createCraterDripPlan,
+  dripFrameAt,
+  getDripPlanBounds,
+  pointAlongDrip,
+  resolveDripCoreColor,
+  resolveDripEdgeColor,
+  resolveDripPalette,
+  stripeProgressAt,
+  trimDripPoints,
+} from '../core/terrainDrips';
+import type {
+  CraterDripPlan,
+  DripBounds,
+  DripPalette,
+  DripPoint,
+  DripStripe,
+} from '../core/terrainDrips';
 
 /** Визуальный кратер, накладываемый поверх перерисованной области рельефа. */
 export interface CraterVisual {
   x: number;
   y: number;
   radius: number;
+  /** Стихия взрыва; по умолчанию standard (тёмный обгар биома + трещины). */
+  element?: ExplosionElement;
 }
 
-/** Все визуальные параметры рельефа (цвета берутся из THEME). */
+/** Максимум хранимых decal-записей подтёков (старые вытесняются, память не растёт). */
+const MAX_TERRAIN_DECALS = 48;
+/** Плотность стихийной кромки кратера (standard использует плотный обгар биома). */
+const CRATER_ELEMENT_RIM_ALPHA = 0.82;
+
+interface TerrainDecal {
+  readonly plan: CraterDripPlan;
+  readonly palette: DripPalette;
+  elapsedMs: number;
+  /** Последний отрисованный шаг анимации 0..plan.steps. */
+  frame: number;
+  animating: boolean;
+}
+
+/** Все визуальные параметры рельефа (цвета приходят из палитры биома). */
 const TERRAIN_ART = {
   // Паттерн грунта: крупные скруглённые пласты без попиксельного шума.
   groundSeed: 0x51a7c0de,
-  groundPatchCount: 112,
+  groundPatchCount: 280,
   groundPatchMinWidth: 40,
   groundPatchMaxWidth: 140,
   groundPatchMinHeight: 16,
@@ -29,7 +66,7 @@ const TERRAIN_ART = {
   groundPatchMinAlpha: 0.88,
   groundPatchMaxAlpha: 1,
   groundDarkChance: 0.52,
-  groundSoftSpotCount: 36,
+  groundSoftSpotCount: 90,
   groundSoftSpotMinRadius: 2.5,
   groundSoftSpotMaxRadius: 7,
   groundSoftSpotMinAlpha: 0.1,
@@ -37,7 +74,7 @@ const TERRAIN_ART = {
   // Паттерн камня: угловатые грани, трещины и прожилки.
   rockSeed: 0x2f6b1a93,
   rockTileHeight: 64,
-  rockFacetCount: 46,
+  rockFacetCount: 115,
   rockFacetMinWidth: 26,
   rockFacetMaxWidth: 86,
   rockFacetMinHeight: 10,
@@ -45,7 +82,7 @@ const TERRAIN_ART = {
   rockFacetMinAlpha: 0.72,
   rockFacetMaxAlpha: 1,
   rockFacetLightChance: 0.56,
-  rockCrackCount: 26,
+  rockCrackCount: 65,
   rockCrackMinLength: 10,
   rockCrackMaxLength: 30,
   rockCrackMinWidth: 1,
@@ -61,12 +98,13 @@ const TERRAIN_ART = {
   // Dirty-регион: запас на перерисовку кромки и обгорелую зону кратера.
   dirtyCellMargin: 1,
   dirtyPixelMargin: 12,
-  // Кратер: обгорелая кромка и неровный вырез.
-  craterScorchExtra: 7,
-  craterEdgeBumps: 3,
+  // Кратер: обгорелая кромка 12 px и неровный вырез из 4 бугорков 25–35% радиуса.
+  craterScorchExtra: 12,
+  craterEdgeBumps: 4,
   craterBumpOffsetRatio: 0.94,
-  craterBumpRadiusRatio: 0.14,
-  craterBumpMaxRadius: 6,
+  craterBumpRadiusRatio: 0.3,
+  craterBumpScaleMin: 0.84,
+  craterBumpScaleMax: 1.16,
   craterRegionExtra: 2,
 } as const;
 
@@ -75,18 +113,37 @@ const SMOOTH_WEIGHTS = [1, 2, 3, 2, 1] as const;
 const SMOOTH_RADIUS = (SMOOTH_WEIGHTS.length - 1) / 2;
 const TAU = Math.PI * 2;
 
-const TERRAIN_COLORS = {
-  groundBase: THEME.colors.terrain.base,
-  patchDark: THEME.colors.terrain.patchDark,
-  patchLight: THEME.colors.terrain.patchLight,
-  surface: THEME.colors.terrain.surface,
-  highlight: THEME.colors.terrain.highlight,
-  rock: THEME.colors.terrain.rock,
-  rockLight: THEME.colors.terrain.rockLight,
-  rockDark: THEME.colors.terrain.rockDark,
-  scorchedOpaque: rgba(THEME.colors.terrain.scorched, 1),
-  scorchedClear: rgba(THEME.colors.terrain.scorched, 0),
-} as const;
+interface TerrainColors {
+  readonly groundBase: string;
+  readonly patchDark: string;
+  readonly patchLight: string;
+  readonly surface: string;
+  readonly highlight: string;
+  readonly rock: string;
+  readonly rockLight: string;
+  readonly rockDark: string;
+  readonly scorched: string;
+  readonly scorchedOpaque: string;
+  readonly scorchedClear: string;
+}
+
+/** Приводит hex-палитру биома к цветам отрисовки; без биома — палитра THEME. */
+function createTerrainColors(palette?: BiomeTerrainPalette): TerrainColors {
+  const source = palette ?? THEME.colors.terrain;
+  return {
+    groundBase: source.base,
+    patchDark: source.patchDark,
+    patchLight: source.patchLight,
+    surface: source.surface,
+    highlight: source.highlight,
+    rock: source.rock,
+    rockLight: source.rockLight,
+    rockDark: source.rockDark,
+    scorched: source.scorched,
+    scorchedOpaque: rgba(source.scorched, 1),
+    scorchedClear: rgba(source.scorched, 0),
+  };
+}
 
 interface TerrainRun {
   start: number;
@@ -107,7 +164,7 @@ interface PixelRect {
 }
 
 /**
- * Рисует рельеф в CanvasTexture размером с карту (960×640).
+ * Рисует рельеф в CanvasTexture размером с карту (WORLD_WIDTH×GAME.height).
  * При взрыве перерисовывает только расширенный dirty-регион и накладывает кратер
  * через source-atop / destination-out, не трогая остальную текстуру.
  */
@@ -119,10 +176,18 @@ export class TerrainRenderer {
   private readonly image: Phaser.GameObjects.Image;
   private readonly groundPattern: CanvasPattern | null;
   private readonly rockPattern: CanvasPattern | null;
+  private readonly colors: TerrainColors;
+  private readonly decals: TerrainDecal[] = [];
+  private destroyed = false;
 
-  constructor(scene: Phaser.Scene, mask: TerrainMask) {
+  constructor(
+    scene: Phaser.Scene,
+    mask: TerrainMask,
+    palette?: BiomeTerrainPalette,
+  ) {
     this.scene = scene;
     this.mask = mask;
+    this.colors = createTerrainColors(palette);
 
     const key = TERRAIN_RENDER.textureKey;
     if (scene.textures.exists(key)) {
@@ -162,14 +227,47 @@ export class TerrainRenderer {
     if (!region) return;
 
     this.drawRegion(region);
+    // Сначала возвращаем ранее оставленные следы в перерисованную область,
+    // затем накладываем новый кратер (его вырез и кромка перекрывают старые подтёки).
+    this.replayDecals(region);
     if (crater) {
       this.applyCrater(crater, region);
     }
     this.texture.refresh();
   }
 
-  /** Освобождает объект и текстуру при рестарте/остановке сцены. */
+  /**
+   * Продвигает анимации подтёков (drips) и обновляет CanvasTexture только на смене
+   * шага (10–15 обновлений на кратер). Во время hitstop/паузы не вызывается — замирает.
+   */
+  update(deltaMs: number): void {
+    if (this.destroyed || this.decals.length === 0) return;
+    if (!(deltaMs > 0) || !Number.isFinite(deltaMs)) return;
+    let textureDirty = false;
+    for (const decal of this.decals) {
+      if (!decal.animating) continue;
+      const duration = decal.plan.durationMs;
+      const nextElapsed = Math.min(duration, decal.elapsedMs + deltaMs);
+      const frame = dripFrameAt(decal.plan, nextElapsed);
+      const frameChanged = frame.step !== decal.frame || frame.complete;
+      decal.elapsedMs = nextElapsed;
+      if (frame.complete) {
+        decal.elapsedMs = duration;
+        decal.animating = false;
+      }
+      if (!frameChanged) continue;
+      decal.frame = frame.step;
+      this.redrawDecal(decal);
+      textureDirty = true;
+    }
+    if (textureDirty) this.texture.refresh();
+  }
+
+  /** Освобождает объект, активные подтёки и текстуру при рестарте/остановке сцены. */
   destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.decals.length = 0;
     this.image.destroy();
     if (this.scene.textures.exists(TERRAIN_RENDER.textureKey)) {
       this.scene.textures.remove(TERRAIN_RENDER.textureKey);
@@ -203,9 +301,13 @@ export class TerrainRenderer {
     }
 
     if (crater) {
+      const radius = Math.max(0, crater.radius);
+      const bumpReach =
+        radius *
+        (TERRAIN_ART.craterBumpOffsetRatio +
+          TERRAIN_ART.craterBumpRadiusRatio * TERRAIN_ART.craterBumpScaleMax);
       const reach =
-        Math.max(0, crater.radius) +
-        TERRAIN_ART.craterScorchExtra +
+        Math.max(radius + TERRAIN_ART.craterScorchExtra, bumpReach) +
         TERRAIN_ART.craterRegionExtra;
       left = Math.min(left, crater.x - reach);
       top = Math.min(top, crater.y - reach);
@@ -252,7 +354,7 @@ export class TerrainRenderer {
     );
 
     // Заливка грунта паттерном: область между сглаженным верхом и rockTopY.
-    ctx.fillStyle = this.groundPattern ?? TERRAIN_COLORS.groundBase;
+    ctx.fillStyle = this.groundPattern ?? this.colors.groundBase;
     for (let i = 0; i < surface.runs.length; i += 1) {
       const run = surface.runs[i];
       if (run.end < firstCol || run.start > lastCol) continue;
@@ -275,13 +377,13 @@ export class TerrainRenderer {
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        ctx.strokeStyle = TERRAIN_COLORS.surface;
+        ctx.strokeStyle = this.colors.surface;
         ctx.lineWidth = TERRAIN_ART.surfaceBrushWidth;
         ctx.beginPath();
         this.traceTopCurve(ctx, surface.heights, run.start, run.end, brushOffset);
         ctx.stroke();
 
-        ctx.strokeStyle = TERRAIN_COLORS.highlight;
+        ctx.strokeStyle = this.colors.highlight;
         ctx.lineWidth = TERRAIN_ART.surfaceHighlightWidth;
         ctx.beginPath();
         this.traceTopCurve(ctx, surface.heights, run.start, run.end, highlightOffset);
@@ -304,7 +406,7 @@ export class TerrainRenderer {
     const y1 = Math.min(region.y + region.height, bandBottom);
     if (y1 <= y0) return;
     const ctx = this.context;
-    ctx.fillStyle = this.rockPattern ?? TERRAIN_COLORS.rock;
+    ctx.fillStyle = this.rockPattern ?? this.colors.rock;
     ctx.fillRect(region.x, y0, region.width, y1 - y0);
   }
 
@@ -413,14 +515,25 @@ export class TerrainRenderer {
 
   /**
    * Кратер поверх уже перерисованного региона:
-   * 1) source-atop — обгорелая кромка radius + 7 с мягким затуханием (только по грунту);
-   * 2) destination-out — ровный вырез radius + 3 смещённых кружка для неровности;
-   * 3) возврат каменного пояса, так как физически камень не разрушается.
+   * 1) source-atop — стихийная кромка radius + 12 с мягким затуханием (только по грунту);
+   * 2) destination-out — ровный вырез radius + 4 смещённых кружка для неровности;
+   * 3) возврат каменного пояса, так как физически камень не разрушается;
+   * 4) запуск анимированных подтёков (decal-запись живёт до destroy/вытеснения).
    */
   private applyCrater(crater: CraterVisual, region: PixelRect): void {
     const ctx = this.context;
     const radius = Math.max(0, crater.radius);
+    const element: ExplosionElement = crater.element ?? 'standard';
+    const palette = resolveDripPalette(element, this.colors.scorched);
     const scorchRadius = radius + TERRAIN_ART.craterScorchExtra;
+    const plan = createCraterDripPlan({ x: crater.x, y: crater.y, radius, element });
+    const decal: TerrainDecal = {
+      plan,
+      palette,
+      elapsedMs: 0,
+      frame: 0,
+      animating: true,
+    };
 
     ctx.save();
     try {
@@ -429,24 +542,7 @@ export class TerrainRenderer {
       ctx.clip();
 
       ctx.globalCompositeOperation = 'source-atop';
-      const gradientOuter = Math.max(1, scorchRadius);
-      const gradient = ctx.createRadialGradient(
-        crater.x,
-        crater.y,
-        0,
-        crater.x,
-        crater.y,
-        gradientOuter,
-      );
-      // Плотная обгорелая кромка до края выреза и мягкое затухание на последних 7 px.
-      const solidStop = clamp(radius / gradientOuter, 0.02, 0.95);
-      gradient.addColorStop(0, TERRAIN_COLORS.scorchedOpaque);
-      gradient.addColorStop(solidStop, TERRAIN_COLORS.scorchedOpaque);
-      gradient.addColorStop(1, TERRAIN_COLORS.scorchedClear);
-      ctx.fillStyle = gradient;
-      ctx.beginPath();
-      ctx.arc(crater.x, crater.y, scorchRadius, 0, TAU);
-      ctx.fill();
+      this.drawCraterRim(ctx, crater.x, crater.y, radius, scorchRadius, element, palette);
 
       if (radius > 0) {
         ctx.globalCompositeOperation = 'destination-out';
@@ -469,18 +565,261 @@ export class TerrainRenderer {
     } finally {
       ctx.restore();
     }
+
+    // Полоски начнут стекать с первого update(); кромка уже нарисована.
+    this.addDecal(decal);
   }
 
-  /** 2–3 маленьких кружка у края кратера для естественной неровности выреза. */
+  /** Кромка кратера: обгар биома для standard или цвет стихии (source-atop). */
+  private drawCraterRim(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    radius: number,
+    scorchRadius: number,
+    element: ExplosionElement,
+    palette: DripPalette,
+  ): void {
+    const gradientOuter = Math.max(1, scorchRadius);
+    const gradient = ctx.createRadialGradient(x, y, 0, x, y, gradientOuter);
+    // Плотная кромка до края выреза и мягкое затухание на последних 12 px.
+    const solidStop = clamp(radius / gradientOuter, 0.02, 0.95);
+    const innerColor =
+      element === 'standard'
+        ? this.colors.scorchedOpaque
+        : rgba(palette.rim, CRATER_ELEMENT_RIM_ALPHA);
+    const outerColor =
+      element === 'standard' ? this.colors.scorchedClear : rgba(palette.rim, 0);
+    gradient.addColorStop(0, innerColor);
+    gradient.addColorStop(solidStop, innerColor);
+    gradient.addColorStop(1, outerColor);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(x, y, gradientOuter, 0, TAU);
+    ctx.fill();
+  }
+
+  /** Добавляет decal-запись подтёка, вытесняя самые старые при переполнении. */
+  private addDecal(decal: TerrainDecal): void {
+    this.decals.push(decal);
+    while (this.decals.length > MAX_TERRAIN_DECALS) {
+      let removeIndex = this.decals.findIndex((item) => !item.animating);
+      if (removeIndex < 0) removeIndex = 0;
+      this.decals.splice(removeIndex, 1);
+    }
+  }
+
+  /** Восстанавливает ранее оставленные подтёки в перерисованной области (клип по region). */
+  private replayDecals(region: PixelRect): void {
+    for (const decal of this.decals) {
+      const bounds = getDripPlanBounds(decal.plan, TERRAIN_ART.craterScorchExtra);
+      if (!rectsIntersect(bounds, region)) continue;
+      this.drawDecal(decal, region);
+    }
+  }
+
+  /** Полная перерисовка decal-записи (кромка + подтёки до текущего прогресса) в clip. */
+  private drawDecal(decal: TerrainDecal, clip: PixelRect): void {
+    const ctx = this.context;
+    const mask = this.mask;
+    const bounds = getDripPlanBounds(decal.plan, TERRAIN_ART.craterScorchExtra);
+    const x0 = Math.max(clip.x, Math.floor(bounds.x), 0);
+    const y0 = Math.max(clip.y, Math.floor(bounds.y), 0);
+    const x1 = Math.min(clip.x + clip.width, Math.ceil(bounds.x + bounds.width), mask.width);
+    const y1 = Math.min(
+      clip.y + clip.height,
+      Math.ceil(bounds.y + bounds.height),
+      mask.height,
+      mask.rockTopY,
+    );
+    if (x1 <= x0 || y1 <= y0) return;
+
+    const local: PixelRect = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(local.x, local.y, local.width, local.height);
+      ctx.clip();
+      ctx.globalCompositeOperation = 'source-atop';
+      const radius = Math.max(0, decal.plan.radius);
+      this.drawCraterRim(
+        ctx,
+        decal.plan.x,
+        decal.plan.y,
+        radius,
+        radius + TERRAIN_ART.craterScorchExtra,
+        decal.plan.element,
+        decal.palette,
+      );
+      this.drawDecalStripes(decal, local);
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  /** Перерисовывает полоски активного подтёка в его декоре-регионе (без всей карты). */
+  private redrawDecal(decal: TerrainDecal): void {
+    const bounds = getDripPlanBounds(decal.plan, TERRAIN_ART.craterScorchExtra);
+    const mask = this.mask;
+    const x0 = clamp(Math.floor(bounds.x), 0, mask.width);
+    const y0 = clamp(Math.floor(bounds.y), 0, mask.height);
+    const x1 = clamp(Math.ceil(bounds.x + bounds.width), 0, mask.width);
+    const y1 = clamp(
+      Math.ceil(bounds.y + bounds.height),
+      0,
+      Math.min(mask.height, mask.rockTopY),
+    );
+    if (x1 <= x0 || y1 <= y0) return;
+    this.drawDecalStripes(decal, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+  }
+
+  /** Рисует полоски/пузырьки подтёка только по существующему грунту (source-atop). */
+  private drawDecalStripes(decal: TerrainDecal, region: PixelRect): void {
+    const ctx = this.context;
+    const plan = decal.plan;
+    const timeProgress =
+      plan.durationMs > 0 ? clamp(decal.elapsedMs / plan.durationMs, 0, 1) : 1;
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(region.x, region.y, region.width, region.height);
+      ctx.clip();
+      ctx.globalCompositeOperation = 'source-atop';
+      for (const stripe of plan.stripes) {
+        const progress = stripeProgressAt(stripe, decal.elapsedMs, plan.durationMs);
+        if (progress <= 0) continue;
+        this.drawStripe(ctx, plan, stripe, decal.palette, progress, timeProgress);
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  /** Одна полоска подтёка: лёд-сосулька, огонь/кислота/трещина или зигзаг-разряд. */
+  private drawStripe(
+    ctx: CanvasRenderingContext2D,
+    plan: CraterDripPlan,
+    stripe: DripStripe,
+    palette: DripPalette,
+    progress: number,
+    timeProgress: number,
+  ): void {
+    const startX = plan.x + stripe.offsetX;
+    const startY = plan.y + stripe.startY;
+    const points = buildDripPoints(stripe, startX, startY);
+    const visible = trimDripPoints(points, progress);
+    if (visible.length < 2) return;
+    const edgeColor = resolveDripEdgeColor(plan.element, palette, timeProgress);
+    const coreColor = resolveDripCoreColor(plan.element, palette, timeProgress);
+
+    if (plan.element === 'cryo') {
+      this.drawIcicleStripe(ctx, stripe, visible, edgeColor, coreColor);
+    } else {
+      this.drawStrokeStripe(ctx, plan.element, stripe, visible, edgeColor, coreColor);
+    }
+
+    if (plan.element === 'acid' && stripe.bubbles.length > 0) {
+      this.drawAcidBubbles(ctx, stripe, points, palette, coreColor, progress);
+    }
+  }
+
+  /** Крио: сужающаяся ледяная сосулька с бело-голубым бликом. */
+  private drawIcicleStripe(
+    ctx: CanvasRenderingContext2D,
+    stripe: DripStripe,
+    visible: readonly DripPoint[],
+    edgeColor: string,
+    coreColor: string,
+  ): void {
+    const base = visible[0];
+    const tip = visible[visible.length - 1];
+    const dx = tip.x - base.x;
+    const dy = tip.y - base.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = dy / length;
+    const ny = -dx / length;
+    const baseHalf = stripe.width / 2;
+    const tipHalf = Math.max(0.8, stripe.width * 0.08);
+
+    ctx.fillStyle = edgeColor;
+    ctx.beginPath();
+    ctx.moveTo(base.x + nx * baseHalf, base.y + ny * baseHalf);
+    ctx.lineTo(base.x - nx * baseHalf, base.y - ny * baseHalf);
+    ctx.lineTo(tip.x - nx * tipHalf, tip.y - ny * tipHalf);
+    ctx.lineTo(tip.x + nx * tipHalf, tip.y + ny * tipHalf);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = coreColor;
+    ctx.lineWidth = Math.max(1.2, stripe.width * 0.3);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    traceVisiblePath(ctx, visible);
+    ctx.stroke();
+  }
+
+  /** Огонь/кислота/трещины/молния: основной штрих + яркая или тёмная сердцевина. */
+  private drawStrokeStripe(
+    ctx: CanvasRenderingContext2D,
+    element: ExplosionElement,
+    stripe: DripStripe,
+    visible: readonly DripPoint[],
+    edgeColor: string,
+    coreColor: string,
+  ): void {
+    const isElectric = element === 'electric';
+    const sharp = isElectric || element === 'standard';
+
+    ctx.lineCap = isElectric ? 'butt' : 'round';
+    ctx.lineJoin = sharp ? 'miter' : 'round';
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = stripe.width;
+    traceVisiblePath(ctx, visible);
+    ctx.stroke();
+
+    ctx.strokeStyle = coreColor;
+    ctx.lineWidth = Math.max(
+      1.2,
+      stripe.width * (element === 'fire' ? 0.42 : element === 'acid' ? 0.34 : 0.32),
+    );
+    traceVisiblePath(ctx, visible);
+    ctx.stroke();
+  }
+
+  /** Кислота: неоновые пузырьки, всплывающие вдоль полоски по мере стекания. */
+  private drawAcidBubbles(
+    ctx: CanvasRenderingContext2D,
+    stripe: DripStripe,
+    points: readonly DripPoint[],
+    palette: DripPalette,
+    coreColor: string,
+    progress: number,
+  ): void {
+    for (const bubble of stripe.bubbles) {
+      if (progress < bubble.at) continue;
+      const position = pointAlongDrip(points, bubble.at);
+      const grow = clamp((progress - bubble.at) / 0.12, 0, 1);
+      const radius = bubble.radius * (0.55 + 0.45 * grow);
+      const cx = position.x + bubble.side * stripe.width * 0.75;
+      const cy = position.y;
+      ctx.fillStyle = palette.bubble;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(cx - radius * 0.3, cy - radius * 0.3, Math.max(0.6, radius * 0.35), 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  /** 3–4 маленьких кружка у края кратера (25–35% радиуса) для неровности выреза. */
   private cutCraterEdgeBumps(
     ctx: CanvasRenderingContext2D,
     crater: CraterVisual,
     radius: number,
   ): void {
-    const bumpRadius = Math.min(
-      TERRAIN_ART.craterBumpMaxRadius,
-      radius * TERRAIN_ART.craterBumpRadiusRatio,
-    );
+    const bumpRadius = radius * TERRAIN_ART.craterBumpRadiusRatio;
     if (bumpRadius <= 0.5) return;
 
     const rand = createSeededRandom(hashCrater(crater.x, crater.y, radius));
@@ -493,7 +832,9 @@ export class TerrainRenderer {
       const angle = baseAngle + (i / bumps) * TAU + (rand() - 0.5) * 0.8;
       const bx = crater.x + Math.cos(angle) * offset;
       const by = crater.y + Math.sin(angle) * offset;
-      const r = bumpRadius * (0.75 + rand() * 0.5);
+      const r =
+        bumpRadius *
+        randRange(rand, TERRAIN_ART.craterBumpScaleMin, TERRAIN_ART.craterBumpScaleMax);
       ctx.moveTo(bx + r, by);
       ctx.arc(bx, by, r, 0, TAU);
     }
@@ -512,7 +853,7 @@ export class TerrainRenderer {
       throw new Error('Не удалось получить 2D-контекст для паттерна грунта.');
     }
 
-    ctx.fillStyle = TERRAIN_COLORS.groundBase;
+    ctx.fillStyle = this.colors.groundBase;
     ctx.fillRect(0, 0, width, height);
 
     const rand = createSeededRandom(TERRAIN_ART.groundSeed);
@@ -541,8 +882,8 @@ export class TerrainRenderer {
       );
       ctx.fillStyle =
         rand() < TERRAIN_ART.groundDarkChance
-          ? TERRAIN_COLORS.patchDark
-          : TERRAIN_COLORS.patchLight;
+          ? this.colors.patchDark
+          : this.colors.patchLight;
       fillRoundedRect(ctx, x, y, patchWidth, patchHeight, radius);
     }
 
@@ -561,8 +902,8 @@ export class TerrainRenderer {
         TERRAIN_ART.groundSoftSpotMaxAlpha,
       );
       const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      gradient.addColorStop(0, rgba(TERRAIN_COLORS.patchLight, alpha));
-      gradient.addColorStop(1, rgba(TERRAIN_COLORS.patchLight, 0));
+      gradient.addColorStop(0, rgba(this.colors.patchLight, alpha));
+      gradient.addColorStop(1, rgba(this.colors.patchLight, 0));
       ctx.fillStyle = gradient;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, TAU);
@@ -584,7 +925,7 @@ export class TerrainRenderer {
       throw new Error('Не удалось получить 2D-контекст для паттерна камня.');
     }
 
-    ctx.fillStyle = TERRAIN_COLORS.rock;
+    ctx.fillStyle = this.colors.rock;
     ctx.fillRect(0, 0, width, tileHeight);
 
     const rand = createSeededRandom(TERRAIN_ART.rockSeed);
@@ -625,8 +966,8 @@ export class TerrainRenderer {
       );
       ctx.fillStyle =
         rand() < TERRAIN_ART.rockFacetLightChance
-          ? TERRAIN_COLORS.rockLight
-          : TERRAIN_COLORS.rockDark;
+          ? this.colors.rockLight
+          : this.colors.rockDark;
       ctx.fill();
     }
 
@@ -644,7 +985,7 @@ export class TerrainRenderer {
       ) / segments;
       const isLight = rand() < TERRAIN_ART.rockCrackLightChance;
 
-      ctx.strokeStyle = isLight ? TERRAIN_COLORS.rockLight : TERRAIN_COLORS.rockDark;
+      ctx.strokeStyle = isLight ? this.colors.rockLight : this.colors.rockDark;
       ctx.globalAlpha = isLight ? 0.72 : 0.9;
       ctx.lineWidth = randRange(
         rand,
@@ -721,6 +1062,29 @@ function fillRoundedRect(
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
   ctx.fill();
+}
+
+/** Обводит полилинию полоски в текущем пути контекста (без beginPath). */
+function traceVisiblePath(
+  ctx: CanvasRenderingContext2D,
+  points: readonly DripPoint[],
+): void {
+  if (points.length === 0) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i += 1) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
+}
+
+/** Пересекаются ли bounds decal-записи с dirty-регионом redraw. */
+function rectsIntersect(bounds: DripBounds, region: PixelRect): boolean {
+  return (
+    bounds.x < region.x + region.width &&
+    bounds.x + bounds.width > region.x &&
+    bounds.y < region.y + region.height &&
+    bounds.y + bounds.height > region.y
+  );
 }
 
 /** Детерминированный seed кратера из его координат и радиуса. */

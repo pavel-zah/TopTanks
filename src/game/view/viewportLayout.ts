@@ -1,8 +1,8 @@
-// Чистый расчёт адаптивной раскладки боя: камера (фиксированный мир 960×640),
-// боевой HUD по CSS-якорям с учётом safe-area и сцена оверлеев.
+// Чистый расчёт адаптивной раскладки боя: камера (видимое окно CAMERA_VIEW.width
+// внутри мира WORLD_WIDTH×GAME.height), боевой HUD по CSS-якорям с учётом safe-area и сцена оверлеев.
 // Модуль не зависит от Phaser/DOM, чтобы его можно было проверить в node --test.
 
-import { GAME } from '../constants.ts';
+import { CAMERA_VIEW, GAME, WORLD_WIDTH } from '../constants.ts';
 
 /** Отступы safe-area в CSS-пикселях (на десктопе — нули). */
 export interface SafeAreaInsets {
@@ -32,6 +32,16 @@ export interface ViewportMetrics {
   /** Перевод CSS-пикселей экрана в логические единицы мира (по осям). */
   worldUnitsPerCssX: number;
   worldUnitsPerCssY: number;
+}
+
+/** Видимая область мира (прямоугольник камеры в логических координатах). */
+export interface CameraViewRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
 }
 
 /** Полная раскладка боевого HUD в CSS-пикселях (локальные координаты HUD-слоя). */
@@ -99,6 +109,20 @@ export interface HudLayout {
   pauseHeight: number;
   pauseRadius: number;
   pauseFontSize: number;
+  // Камера: кнопка «Обзор» и мини-стрелки панорамы под паузой (не перекрывают HUD).
+  viewButtonX: number;
+  viewButtonY: number;
+  viewButtonWidth: number;
+  viewButtonHeight: number;
+  viewButtonRadius: number;
+  viewButtonFontSize: number;
+  panLeftX: number;
+  panRightX: number;
+  panY: number;
+  panWidth: number;
+  panHeight: number;
+  panRadius: number;
+  panFontSize: number;
   // Таблетки УГОЛ/СИЛА и шкала силы.
   anglePillX: number;
   powerPillX: number;
@@ -132,40 +156,56 @@ export interface HudLayout {
   fuelLabelSize: number;
   fuelBarMarginX: number;
   fuelBarHeight: number;
-  // Карточка оружия и кнопка «ОГОНЬ!».
-  cardX: number;
-  cardY: number;
-  cardSize: number;
-  cardRadius: number;
-  cardIconSize: number;
-  cardIconOffsetY: number;
-  cardBadgeRadius: number;
-  cardBadgeInset: number;
-  cardBadgeFontSize: number;
-  cardBorderWidth: number;
+  // Кнопка выбора оружия (Dark Scrim + стрелки + квадратная иконка) и кнопка «ОГОНЬ!».
+  weaponToggleX: number;
+  weaponToggleY: number;
+  weaponToggleWidth: number;
+  weaponToggleHeight: number;
+  weaponToggleRadius: number;
+  weaponToggleIconSize: number;
+  weaponToggleIconRadius: number;
+  weaponToggleIconOffsetX: number;
+  weaponToggleIconOffsetY: number;
+  weaponToggleArrowSize: number;
+  weaponToggleArrowOffsetX: number;
+  weaponToggleArrowOffsetY: number;
+  weaponToggleBadgeSize: number;
+  weaponToggleBadgeOffsetX: number;
+  weaponToggleBadgeOffsetY: number;
+  weaponToggleBadgeRadius: number;
+  weaponToggleBadgeFontSize: number;
   fireX: number;
   fireY: number;
   fireWidth: number;
   fireHeight: number;
   fireRadius: number;
   fireFontSize: number;
-  // Селектор оружия.
+  // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ».
   selectorX: number;
+  /** Центр панели за правым краем экрана (закрытое состояние). */
+  selectorClosedX: number;
   selectorY: number;
   selectorWidth: number;
   selectorHeight: number;
+  selectorRadius: number;
+  selectorPadding: number;
+  selectorHeaderHeight: number;
+  selectorTitleX: number;
+  selectorTitleY: number;
+  selectorTitleSize: number;
+  selectorRowWidth: number;
   selectorRowHeight: number;
   selectorRowGap: number;
-  selectorPadding: number;
-  selectorRowWidth: number;
-  selectorRadius: number;
   selectorRowRadius: number;
+  selectorRowPadding: number;
   selectorIconSize: number;
-  selectorIconInset: number;
+  selectorIconRadius: number;
   selectorTextGap: number;
-  selectorStatusInset: number;
   selectorNameSize: number;
+  selectorStarSize: number;
+  selectorStarGap: number;
   selectorStatusSize: number;
+  selectorStatusInset: number;
   /** Нижняя граница зоны, где клик/драг не должен вращать прицел. */
   aimExclusionTopY: number;
 }
@@ -244,6 +284,13 @@ const HUD_DESIGN = {
   pauseHeight: 30,
   pauseFontSize: 12,
   pauseGapAbove: 8,
+  viewWidth: 84,
+  viewHeight: 28,
+  viewGapBelowPause: 6,
+  viewFontSize: 11,
+  panWidth: 30,
+  panGap: 6,
+  panFontSize: 14,
   aimPillWidth: 86,
   aimPillHeight: 50,
   aimPillRadius: 10,
@@ -274,34 +321,49 @@ const HUD_DESIGN = {
   fuelBarMarginX: 10,
   fuelBarHeight: 10,
   minFuelWidth: 96,
-  cardSize: 62,
-  cardRadius: 12,
-  cardIconSize: 38,
-  cardBadgeRadius: 10,
-  cardBadgeInset: 3,
-  cardBadgeFontSize: 13,
-  cardBorderWidth: 2,
-  fireWidth: 160,
-  fireHeight: 60,
-  fireRadius: 12,
-  fireFontSize: 28,
-  cardFireGap: 14,
+  // Кнопка выбора оружия: Dark Scrim с выступом влево (стрелки) и квадратной иконкой 58×58.
+  weaponToggleIconSize: 58,
+  weaponToggleIconRadius: 8,
+  weaponToggleArrowSize: 24,
+  weaponTogglePadTop: 6,
+  weaponTogglePadRight: 6,
+  weaponTogglePadBottom: 6,
+  weaponTogglePadLeft: 12,
+  weaponToggleArrowGap: 6,
+  weaponToggleRadius: 10,
+  weaponToggleBadgeSize: 22,
+  weaponToggleBadgeRadius: 6,
+  weaponToggleBadgeFontSize: 11,
+  weaponToggleBadgeInset: 2,
+  // Кнопка «ОГОНЬ!»: компактный прямоугольник 130×64 со скруглением 10.
+  fireWidth: 130,
+  fireHeight: 64,
+  fireRadius: 10,
+  fireFontSize: 26,
+  toggleFireGap: 10,
+  groupCenterOffset: 32,
   bottomMargin: 14,
   touchCenterShift: 16,
-  selectorWidth: 336,
-  selectorRowHeight: 42,
-  selectorRowGap: 4,
-  selectorPadding: 8,
-  selectorGap: 12,
-  selectorRadius: 14,
+  // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ» (CSS px, не масштабируется controlScale).
+  selectorWidth: 300,
+  selectorClosedMargin: 16,
+  selectorRadius: 10,
+  selectorPadding: 14,
+  selectorHeaderHeight: 44,
+  selectorTitleSize: 17,
+  selectorRowHeight: 72,
+  selectorRowGap: 8,
   selectorRowRadius: 10,
-  selectorIconSize: 28,
-  selectorIconInset: 16,
+  selectorRowPadding: 8,
+  selectorIconSize: 56,
+  selectorIconRadius: 8,
   selectorTextGap: 10,
-  selectorStatusInset: 14,
-  selectorNameSize: 14,
-  selectorStatusSize: 13,
-  selectorSideMargin: 8,
+  selectorNameSize: 15,
+  selectorStarSize: 13,
+  selectorStarGap: 3,
+  selectorStatusSize: 12,
+  selectorStatusInset: 8,
+  selectorMinRowScale: 0.25,
 } as const;
 
 const EMPTY_SAFE_AREA: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -334,16 +396,59 @@ export function normalizeSafeArea(insets: Partial<SafeAreaInsets> | undefined): 
   };
 }
 
+/** Левый край окна камеры по X: окно шириной viewWidth центрируется на focusX и прижимается к [0, worldWidth]. */
+export function clampCameraLeft(
+  focusX: number,
+  viewWidth: number = CAMERA_VIEW.width,
+  worldWidth: number = WORLD_WIDTH,
+): number {
+  const safeWorld =
+    Number.isFinite(worldWidth) && worldWidth > 0 ? worldWidth : WORLD_WIDTH;
+  const rawView =
+    Number.isFinite(viewWidth) && viewWidth > 0 ? viewWidth : CAMERA_VIEW.width;
+  const safeView = Math.min(rawView, safeWorld);
+  const maxLeft = Math.max(0, safeWorld - safeView);
+  const safeFocus = Number.isFinite(focusX) ? focusX : safeView / 2;
+  return clamp(safeFocus - safeView / 2, 0, maxLeft);
+}
+
+/** Видимый прямоугольник мира по параметрам Phaser-камеры (учитывает zoom и scroll). */
+export function computeCameraViewRect(
+  cameraWidth: number,
+  cameraHeight: number,
+  zoom: number,
+  scrollX: number,
+  scrollY: number,
+): CameraViewRect {
+  const safeWidth = Math.max(1, Number.isFinite(cameraWidth) ? cameraWidth : 1);
+  const safeHeight = Math.max(1, Number.isFinite(cameraHeight) ? cameraHeight : 1);
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const viewWidth = safeWidth / safeZoom;
+  const viewHeight = safeHeight / safeZoom;
+  const safeScrollX = Number.isFinite(scrollX) ? scrollX : 0;
+  const safeScrollY = Number.isFinite(scrollY) ? scrollY : 0;
+  const left = safeScrollX + safeWidth / 2 - viewWidth / 2;
+  const top = safeScrollY + safeHeight / 2 - viewHeight / 2;
+  return {
+    left,
+    top,
+    right: left + viewWidth,
+    bottom: top + viewHeight,
+    width: viewWidth,
+    height: viewHeight,
+  };
+}
+
 /**
- * Камера «по ширине»: мир 960×640 всегда виден целиком по X (оба танка на экране),
- * canvas заполняет окно без чёрных полос. Если экран шире 3:2, лишняя высота
- * обрезается сверху (там только небо), если уже — мир центрируется по вертикали,
- * а поля сверху/снизу закрываются фоном (небо/кислота).
+ * Камера «по ширине»: показывает окно CAMERA_VIEW.width логических px, ограниченное [0, WORLD_WIDTH].
+ * canvas заполняет окно без чёрных полос. Если видимая высота меньше мира, режется только небо,
+ * если больше — мир центрируется по вертикали, а поля закрываются фоном (небо/кислота).
  */
 export function computeViewportMetrics(
   cssWidth: number,
   cssHeight: number,
   devicePixelRatio: number,
+  focusX: number = 0,
 ): ViewportMetrics {
   const safeCssWidth = Math.max(1, cssWidth);
   const safeCssHeight = Math.max(1, cssHeight);
@@ -355,6 +460,7 @@ export function computeViewportMetrics(
     safeCssHeight,
     pixelWidth,
     pixelHeight,
+    focusX,
   );
 }
 
@@ -364,12 +470,16 @@ export function computeViewportMetricsFromPixels(
   cssHeight: number,
   pixelWidth: number,
   pixelHeight: number,
+  focusX: number = 0,
 ): ViewportMetrics {
   const safeCssWidth = Math.max(1, cssWidth);
   const safeCssHeight = Math.max(1, cssHeight);
   const safePixelWidth = Math.max(1, pixelWidth);
   const safePixelHeight = Math.max(1, pixelHeight);
-  const zoom = safePixelWidth / GAME.width;
+  const zoom = safePixelWidth / CAMERA_VIEW.width;
+  const visibleWorldWidth = Math.min(CAMERA_VIEW.width, WORLD_WIDTH);
+  const worldLeft = clampCameraLeft(focusX, visibleWorldWidth, WORLD_WIDTH);
+  const worldRight = worldLeft + visibleWorldWidth;
   const visibleWorldHeight = safePixelHeight / zoom;
   let worldTop: number;
   let worldBottom: number;
@@ -395,11 +505,11 @@ export function computeViewportMetricsFromPixels(
     pixelWidth: safePixelWidth,
     pixelHeight: safePixelHeight,
     zoom,
-    worldLeft: 0,
+    worldLeft,
     worldTop,
-    worldRight: GAME.width,
+    worldRight,
     worldBottom,
-    worldUnitsPerCssX: GAME.width / safeCssWidth,
+    worldUnitsPerCssX: (worldRight - worldLeft) / safeCssWidth,
     worldUnitsPerCssY: visibleWorldHeight / safeCssHeight,
   };
 }
@@ -485,16 +595,25 @@ export function computeHudLayout(input: {
   const pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, controlScale);
   const pauseRadius = Math.min(10 * scale, 14, pauseHeight / 2);
 
-  const topHudBottom =
-    Math.max(
-      hpBarY + hpBarHeight,
-      hpLabelY + hpLabelSize * 1.4,
-      utilityY + utilitySize * 1.4,
-      windTextY + windTextSize * 1.4,
-      timerY + timerHeight,
-      pauseY + pauseHeight / 2,
-    ) +
-    HUD_DESIGN.pauseGapAbove * scale;
+  // Кнопка «Обзор» и стрелки панорамы: колонка под паузой, выровненная по её правому краю.
+  const viewButtonWidth = HUD_DESIGN.viewWidth * controlScale;
+  const viewButtonHeight = HUD_DESIGN.viewHeight * controlScale;
+  const viewButtonX = pauseRight - viewButtonWidth / 2;
+  const viewButtonY =
+    pauseY +
+    pauseHeight / 2 +
+    HUD_DESIGN.viewGapBelowPause * scale +
+    viewButtonHeight / 2;
+  const viewButtonRadius = Math.min(10 * controlScale, 14, viewButtonHeight / 2);
+  const viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, controlScale);
+  const panWidth = HUD_DESIGN.panWidth * controlScale;
+  const panHeight = viewButtonHeight;
+  const panGap = HUD_DESIGN.panGap * controlScale;
+  const panRightX = viewButtonX - viewButtonWidth / 2 - panGap - panWidth / 2;
+  const panLeftX = panRightX - panWidth - panGap;
+  const panY = viewButtonY;
+  const panRadius = Math.min(10 * controlScale, 14, panHeight / 2);
+  const panFontSize = fontSize(HUD_DESIGN.panFontSize, controlScale);
 
   // --- Нижняя панель (кнопки движения + топливо) ---
   const c = controlScale;
@@ -512,21 +631,30 @@ export function computeHudLayout(input: {
   const fuelBarMarginX = HUD_DESIGN.fuelBarMarginX * c;
   const fuelBarHeight = Math.max(3, HUD_DESIGN.fuelBarHeight * c);
 
-  // --- Карточка оружия и «ОГОНЬ!» ---
-  const cardSize = HUD_DESIGN.cardSize * c;
+  // --- Кнопка выбора оружия и «ОГОНЬ!» (внизу по центру-справа) ---
+  const toggleIconSize = HUD_DESIGN.weaponToggleIconSize * c;
+  const toggleArrowSize = HUD_DESIGN.weaponToggleArrowSize * c;
+  const togglePadLeft = HUD_DESIGN.weaponTogglePadLeft * c;
+  const togglePadRight = HUD_DESIGN.weaponTogglePadRight * c;
+  const togglePadTop = HUD_DESIGN.weaponTogglePadTop * c;
+  const togglePadBottom = HUD_DESIGN.weaponTogglePadBottom * c;
+  const toggleArrowGap = HUD_DESIGN.weaponToggleArrowGap * c;
+  const weaponToggleWidth =
+    togglePadLeft + toggleArrowSize + toggleArrowGap + toggleIconSize + togglePadRight;
+  const weaponToggleHeight = togglePadTop + toggleIconSize + togglePadBottom;
   const fireWidth = HUD_DESIGN.fireWidth * c;
   const fireHeight = HUD_DESIGN.fireHeight * c;
-  const cardFireGap = HUD_DESIGN.cardFireGap * c;
-  const groupWidth = cardSize + cardFireGap + fireWidth;
+  const toggleFireGap = HUD_DESIGN.toggleFireGap * c;
+  const groupWidth = weaponToggleWidth + toggleFireGap + fireWidth;
   const touchShift = input.touch ? HUD_DESIGN.touchCenterShift * c : 0;
-  const baseGroupCenterX = safe.left + innerW / 2 + touchShift;
+  const baseGroupCenterX =
+    safe.left + innerW / 2 + HUD_DESIGN.groupCenterOffset * c + touchShift;
   const minGroupCenterX = safe.left + groupWidth / 2 + 8 * c;
   const maxGroupCenterX = cssWidth - safe.right - groupWidth / 2 - 8 * c;
   let groupCenterX = clamp(baseGroupCenterX, minGroupCenterX, maxGroupCenterX);
-  const groupY =
-    cssHeight - safe.bottom - HUD_DESIGN.bottomMargin * c - fireHeight / 2;
+  const groupBottom = cssHeight - safe.bottom - HUD_DESIGN.bottomMargin * c;
 
-  // Топливо ужимается, если на узком экране упирается в центральную группу.
+  // Топливо ужимается, если на узком экране упирается в левую кнопку группы.
   let fuelPillWidth = HUD_DESIGN.fuelWidth * c;
   const minFuelWidth = HUD_DESIGN.minFuelWidth * c;
   const fuelGapToGroup = 8 * c;
@@ -543,10 +671,38 @@ export function computeHudLayout(input: {
   const fuelPillX = fuelStartX + fuelPillWidth / 2;
   const fuelLabelY = moveY + fuelLabelOffsetY;
   const groupLeft = groupCenterX - groupWidth / 2;
-  const cardX = groupLeft + cardSize / 2;
-  const cardY = groupY;
-  const fireX = groupLeft + cardSize + cardFireGap + fireWidth / 2;
-  const fireY = groupY;
+  const weaponToggleX = groupLeft + weaponToggleWidth / 2;
+  const weaponToggleY = groupBottom - weaponToggleHeight / 2;
+  const fireX = groupLeft + weaponToggleWidth + toggleFireGap + fireWidth / 2;
+  const fireY = groupBottom - fireHeight / 2;
+
+  const toggleIconOffsetX =
+    weaponToggleWidth / 2 - togglePadRight - toggleIconSize / 2;
+  const toggleIconOffsetY =
+    -weaponToggleHeight / 2 + togglePadTop + toggleIconSize / 2;
+  const toggleArrowOffsetX =
+    -weaponToggleWidth / 2 + togglePadLeft + toggleArrowSize / 2;
+  const toggleArrowOffsetY = toggleIconOffsetY;
+  const toggleBadgeSize = Math.max(
+    12,
+    Math.min(toggleIconSize * 0.55, HUD_DESIGN.weaponToggleBadgeSize * c),
+  );
+  const toggleBadgeInset = HUD_DESIGN.weaponToggleBadgeInset * c;
+  const toggleBadgeOffsetX =
+    toggleIconOffsetX + toggleIconSize / 2 - toggleBadgeSize / 2 - toggleBadgeInset;
+  const toggleBadgeOffsetY =
+    toggleIconOffsetY - toggleIconSize / 2 + toggleBadgeSize / 2 + toggleBadgeInset;
+  const toggleBadgeRadius = Math.min(
+    HUD_DESIGN.weaponToggleBadgeRadius * c,
+    toggleBadgeSize / 2,
+  );
+  const toggleBadgeFontSize = Math.max(
+    8,
+    Math.min(
+      Math.round(HUD_DESIGN.weaponToggleBadgeFontSize * c),
+      Math.round(toggleBadgeSize * 0.7),
+    ),
+  );
 
   // --- Таблетки УГОЛ/СИЛА и шкала силы ---
   const aimPillWidth = HUD_DESIGN.aimPillWidth * c;
@@ -567,62 +723,58 @@ export function computeHudLayout(input: {
   const powerScaleTickWidth = Math.max(2, HUD_DESIGN.powerScaleTickWidth * c);
   const powerScaleTickOverhang = HUD_DESIGN.powerScaleTickOverhang * c;
 
-  // --- Селектор оружия ---
+  // --- Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ» ---
   const rows = Math.max(1, Math.floor(input.weaponRows));
-  const sideMargin = HUD_DESIGN.selectorSideMargin * c;
-  const selectorWidth = Math.min(
-    HUD_DESIGN.selectorWidth * c,
-    Math.max(120 * c, innerW - sideMargin * 2),
+  const selectorWidth = Math.min(HUD_DESIGN.selectorWidth, innerW);
+  const selectorHeight = innerH;
+  const selectorX = cssWidth - safe.right - selectorWidth / 2;
+  const selectorClosedX =
+    cssWidth + selectorWidth / 2 + HUD_DESIGN.selectorClosedMargin;
+  const selectorY = safe.top + innerH / 2;
+  const selectorRadius = HUD_DESIGN.selectorRadius;
+  const selectorPadding = Math.min(
+    HUD_DESIGN.selectorPadding,
+    Math.max(8, (selectorHeight - HUD_DESIGN.selectorHeaderHeight) * 0.06),
   );
-  const selectorX = clamp(
-    groupCenterX,
-    safe.left + selectorWidth / 2 + sideMargin,
-    cssWidth - safe.right - selectorWidth / 2 - sideMargin,
-  );
-  const selectorBottom = groupY - cardSize / 2 - HUD_DESIGN.selectorGap * c;
-  const selectorAvailableHeight = Math.max(
-    12 * c,
-    selectorBottom - topHudBottom,
-  );
-  let selectorRowHeight = HUD_DESIGN.selectorRowHeight * c;
-  let selectorRowGap = HUD_DESIGN.selectorRowGap * c;
-  let selectorPadding = HUD_DESIGN.selectorPadding * c;
-  const desiredHeight =
-    selectorPadding * 2 +
-    rows * selectorRowHeight +
-    Math.max(0, rows - 1) * selectorRowGap;
-  if (desiredHeight > selectorAvailableHeight && desiredHeight > 0) {
-    const factor = clamp(
-      selectorAvailableHeight / desiredHeight,
-      0.2,
-      1,
-    );
-    selectorRowHeight *= factor;
-    selectorRowGap *= factor;
-    selectorPadding *= factor;
-  }
-  const selectorHeight =
-    selectorPadding * 2 +
-    rows * selectorRowHeight +
-    Math.max(0, rows - 1) * selectorRowGap;
-  const selectorY = selectorBottom - selectorHeight / 2;
-  const rowScale = clamp(
-    selectorRowHeight / Math.max(0.0001, HUD_DESIGN.selectorRowHeight * c),
-    0.2,
-    1,
-  );
+  const selectorHeaderHeight = HUD_DESIGN.selectorHeaderHeight;
+  const selectorTitleSize = fontSize(HUD_DESIGN.selectorTitleSize, 1);
+  const selectorTitleX = selectorX - selectorWidth / 2 + selectorPadding;
+  const selectorTitleY =
+    selectorY - selectorHeight / 2 + selectorPadding + selectorHeaderHeight / 2;
   const selectorRowWidth = Math.max(1, selectorWidth - selectorPadding * 2);
-  const selectorIconSize = Math.min(
-    HUD_DESIGN.selectorIconSize * c * rowScale,
-    selectorRowHeight * 0.72,
+  const rowsAvailableHeight = Math.max(
+    1,
+    selectorHeight - selectorPadding * 2 - selectorHeaderHeight,
   );
-  const selectorIconInset = HUD_DESIGN.selectorIconInset * c * rowScale;
-  const selectorTextGap = HUD_DESIGN.selectorTextGap * c * rowScale;
-  const selectorStatusInset = HUD_DESIGN.selectorStatusInset * c * rowScale;
-  const selectorRadius = HUD_DESIGN.selectorRadius * c * rowScale;
-  const selectorRowRadius = HUD_DESIGN.selectorRowRadius * c * rowScale;
-  const selectorNameSize = fontSize(HUD_DESIGN.selectorNameSize * c * rowScale, 1);
-  const selectorStatusSize = fontSize(HUD_DESIGN.selectorStatusSize * c * rowScale, 1);
+  let selectorRowHeight = HUD_DESIGN.selectorRowHeight;
+  let selectorRowGap = HUD_DESIGN.selectorRowGap;
+  const desiredRowsHeight =
+    rows * selectorRowHeight + Math.max(0, rows - 1) * selectorRowGap;
+  const rowScale =
+    desiredRowsHeight > rowsAvailableHeight && desiredRowsHeight > 0
+      ? clamp(rowsAvailableHeight / desiredRowsHeight, HUD_DESIGN.selectorMinRowScale, 1)
+      : 1;
+  selectorRowHeight *= rowScale;
+  selectorRowGap *= rowScale;
+  const selectorRowRadius = Math.min(
+    HUD_DESIGN.selectorRowRadius,
+    selectorRowHeight / 2,
+  );
+  const selectorRowPadding = HUD_DESIGN.selectorRowPadding * rowScale;
+  const selectorIconSize = Math.min(
+    HUD_DESIGN.selectorIconSize * rowScale,
+    Math.max(1, selectorRowHeight - selectorRowPadding * 2),
+  );
+  const selectorIconRadius = Math.min(
+    HUD_DESIGN.selectorIconRadius,
+    selectorIconSize / 2,
+  );
+  const selectorTextGap = HUD_DESIGN.selectorTextGap * rowScale;
+  const selectorNameSize = fontSize(HUD_DESIGN.selectorNameSize * rowScale, 1);
+  const selectorStarSize = Math.max(6, HUD_DESIGN.selectorStarSize * rowScale);
+  const selectorStarGap = Math.max(2, HUD_DESIGN.selectorStarGap * rowScale);
+  const selectorStatusSize = fontSize(HUD_DESIGN.selectorStatusSize * rowScale, 1);
+  const selectorStatusInset = HUD_DESIGN.selectorStatusInset;
 
   return {
     cssWidth,
@@ -681,6 +833,19 @@ export function computeHudLayout(input: {
     pauseHeight,
     pauseRadius,
     pauseFontSize,
+    viewButtonX,
+    viewButtonY,
+    viewButtonWidth,
+    viewButtonHeight,
+    viewButtonRadius,
+    viewButtonFontSize,
+    panLeftX,
+    panRightX,
+    panY,
+    panWidth,
+    panHeight,
+    panRadius,
+    panFontSize,
     anglePillX,
     powerPillX,
     aimPillY,
@@ -712,16 +877,23 @@ export function computeHudLayout(input: {
     fuelLabelSize,
     fuelBarMarginX,
     fuelBarHeight,
-    cardX,
-    cardY,
-    cardSize,
-    cardRadius: HUD_DESIGN.cardRadius * c,
-    cardIconSize: HUD_DESIGN.cardIconSize * c,
-    cardIconOffsetY: -2 * c,
-    cardBadgeRadius: HUD_DESIGN.cardBadgeRadius * c,
-    cardBadgeInset: HUD_DESIGN.cardBadgeInset * c,
-    cardBadgeFontSize: fontSize(HUD_DESIGN.cardBadgeFontSize, c),
-    cardBorderWidth: Math.max(1, HUD_DESIGN.cardBorderWidth * c),
+    weaponToggleX,
+    weaponToggleY,
+    weaponToggleWidth,
+    weaponToggleHeight,
+    weaponToggleRadius: HUD_DESIGN.weaponToggleRadius * c,
+    weaponToggleIconSize: toggleIconSize,
+    weaponToggleIconRadius: HUD_DESIGN.weaponToggleIconRadius * c,
+    weaponToggleIconOffsetX: toggleIconOffsetX,
+    weaponToggleIconOffsetY: toggleIconOffsetY,
+    weaponToggleArrowSize: toggleArrowSize,
+    weaponToggleArrowOffsetX: toggleArrowOffsetX,
+    weaponToggleArrowOffsetY: toggleArrowOffsetY,
+    weaponToggleBadgeSize: toggleBadgeSize,
+    weaponToggleBadgeOffsetX: toggleBadgeOffsetX,
+    weaponToggleBadgeOffsetY: toggleBadgeOffsetY,
+    weaponToggleBadgeRadius: toggleBadgeRadius,
+    weaponToggleBadgeFontSize: toggleBadgeFontSize,
     fireX,
     fireY,
     fireWidth,
@@ -729,21 +901,29 @@ export function computeHudLayout(input: {
     fireRadius: HUD_DESIGN.fireRadius * c,
     fireFontSize: fontSize(HUD_DESIGN.fireFontSize, c),
     selectorX,
+    selectorClosedX,
     selectorY,
     selectorWidth,
     selectorHeight,
+    selectorRadius,
+    selectorPadding,
+    selectorHeaderHeight,
+    selectorTitleX,
+    selectorTitleY,
+    selectorTitleSize,
+    selectorRowWidth,
     selectorRowHeight,
     selectorRowGap,
-    selectorPadding,
-    selectorRowWidth,
-    selectorRadius,
     selectorRowRadius,
+    selectorRowPadding,
     selectorIconSize,
-    selectorIconInset,
+    selectorIconRadius,
     selectorTextGap,
-    selectorStatusInset,
     selectorNameSize,
+    selectorStarSize,
+    selectorStarGap,
     selectorStatusSize,
+    selectorStatusInset,
     aimExclusionTopY: cssHeight - 140 * c,
   };
 }

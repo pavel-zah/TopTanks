@@ -37,8 +37,20 @@ import { SKILL_IDS, TANK_IDS } from '../meta/types.ts';
 export const FALLBACK_TANK_ID = 'avanguard';
 /** Оружие по умолчанию, если выбранное недоступно/не принадлежит танку. */
 export const FALLBACK_WEAPON_ID = 'bazooka';
-/** Базовая длина линии траектории прицела (в шагах предпросмотра). */
+/** Базовая длина линии траектории прицела (в опорных шагах предпросмотра). */
 export const BASE_AIM_TRAJECTORY_LENGTH = WEAPON_FX.previewSteps;
+/** Видимая доля полёта в линии прицела: базовая и ограниченная бустерами/навыками. */
+export function computeAimPreviewFraction(aimLengthMultiplier: number): number {
+  const safeMultiplier = Math.max(
+    1,
+    Number.isFinite(aimLengthMultiplier) ? aimLengthMultiplier : 1,
+  );
+  const fraction = Math.min(
+    WEAPON_FX.previewMaxFraction,
+    WEAPON_FX.previewBaseFraction * safeMultiplier,
+  );
+  return Math.round(Math.max(WEAPON_FX.previewBaseFraction, fraction) * 1e4) / 1e4;
+}
 /** Множитель критического урона по умолчанию (навык «Везунчик», ×1.35). */
 export const DEFAULT_CRIT_MULTIPLIER_VALUE = 1.35;
 
@@ -103,8 +115,10 @@ export interface BattleLoadoutStats {
   maxFuelPerTurn: number;
   baseAimTrajectoryLength: number;
   aimLengthMultiplier: number;
-  /** Итоговая длина линии траектории прицела (шаги предпросмотра). */
+  /** Итоговая опорная длина линии траектории прицела (шаги предпросмотра). */
   aimTrajectoryLength: number;
+  /** Доля полной траектории, видимая в пунктире прицела (0.3…0.45). */
+  aimPreviewFraction: number;
   /** «Везунчик»: шанс крита 0..1. */
   critChance: number;
   critMultiplier: number;
@@ -369,6 +383,7 @@ export function buildBattleLoadout(
 
   const aimLengthMultiplier = Math.max(1, positiveOr(modifiers.aimLengthMultiplier, 1));
   const aimTrajectoryLength = roundTo(BASE_AIM_TRAJECTORY_LENGTH * aimLengthMultiplier, 2);
+  const aimPreviewFraction = computeAimPreviewFraction(aimLengthMultiplier);
   const critChance = clamp(finiteOr(modifiers.critChance, 0), 0, 1);
   const critMultiplier = positiveOr(modifiers.critMultiplier, DEFAULT_CRIT_MULTIPLIER_VALUE);
 
@@ -383,6 +398,7 @@ export function buildBattleLoadout(
     baseAimTrajectoryLength: BASE_AIM_TRAJECTORY_LENGTH,
     aimLengthMultiplier,
     aimTrajectoryLength,
+    aimPreviewFraction,
     critChance,
     critMultiplier,
     incomingDamageMultiplier,

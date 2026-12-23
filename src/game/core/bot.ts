@@ -16,6 +16,7 @@ import {
   PROJECTILE,
   TANK,
   WEAPON_FX,
+  WORLD_WIDTH,
 } from '../constants.ts';
 import type { BotProfile, WeaponConfig } from '../configs/types.ts';
 import type { ProjectileMotion } from './ballistics.ts';
@@ -582,7 +583,7 @@ function simulateProjectileShot(ctx: ShotContext, angle: number, power: number):
       return;
     }
 
-    if (motion.x < -40 || motion.x > GAME.width + 40 || motion.y > GAME.height + 200) {
+    if (motion.x < -40 || motion.x > WORLD_WIDTH + 40 || motion.y > GAME.height + 200) {
       outcome.impactX = motion.x;
       outcome.impactY = motion.y;
       return;
@@ -688,7 +689,7 @@ function simulateHitscanShot(
     WEAPON_FX.shotgunSpreadDeg,
   );
   const step = WEAPON_FX.hitscanStep;
-  const maxSteps = Math.ceil(Math.hypot(GAME.width, GAME.height) / step);
+  const maxSteps = Math.ceil(Math.hypot(WORLD_WIDTH, GAME.height) / step);
   const hitRadiusSq = TANK.hitRadius * TANK.hitRadius;
 
   outcome.damageToTank = 0;
@@ -708,7 +709,7 @@ function simulateHitscanShot(
       x += dirX * step;
       y += dirY * step;
 
-      if (x < 0 || x > GAME.width || y < 0 || y > GAME.height) {
+      if (x < 0 || x > WORLD_WIDTH || y < 0 || y > GAME.height) {
         if (!hasImpact) {
           outcome.impactX = x;
           outcome.impactY = y;

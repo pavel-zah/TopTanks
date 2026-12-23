@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BATTLE_WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
-import { WEAPON_MECHANICS } from '../constants.ts';
+import { WEAPON_MECHANICS, WORLD_WIDTH } from '../constants.ts';
 import { computeLaunchVelocity } from './ballistics.ts';
 import {
   applyFreezeTurns,
@@ -157,14 +157,14 @@ test('predictImpact: баллистика без ветра находит то�
   assert.ok(high.x > low.x, 'сильнее выстрел — дальше падение');
   assert.ok(predictImpactX(100, 100, 'player', 30, 40, terrain) > 100);
 
-  const enemy = predictImpact(860, 100, 'enemy', 30, 35, terrain);
+  const enemy = predictImpact(WORLD_WIDTH - 100, 100, 'enemy', 30, 35, terrain);
   assert.equal(enemy.hit, true);
-  assert.ok(enemy.x < 860, 'выстрел врага летит влево');
+  assert.ok(enemy.x > 0 && enemy.x < WORLD_WIDTH - 100, 'выстрел врага летит влево');
 
-  // Слишком сильный выстрел улетает за карту — не зависает, hit=false.
-  const overshoot = predictImpact(100, 100, 'player', 30, 80, terrain);
+  // Слишком сильный выстрел улетает за карту — не зависает, hit=false и клип по WORLD_WIDTH.
+  const overshoot = predictImpact(100, 100, 'player', 30, 100, terrain);
   assert.equal(overshoot.hit, false);
-  assert.equal(overshoot.x, 960);
+  assert.equal(overshoot.x, WORLD_WIDTH);
 
   // Симуляция не улетает в бесконечность даже при малом числе шагов.
   const capped = predictImpact(100, 100, 'player', 45, 100, terrain, { maxSteps: 2 });
@@ -187,6 +187,10 @@ test('computeBombDropXs: бомбы раскладываются вокруг ц
 
   const custom = computeBombDropXs(950, 3, 200, 10, 900);
   assert.deepEqual(custom, [800, 900, 900]);
+
+  const nearRightEdge = computeBombDropXs(WORLD_WIDTH - 60, 3, 100);
+  assert.equal(nearRightEdge[2], WEAPON_MECHANICS.bombTargetMaxX);
+  assert.ok(nearRightEdge.every((x) => x <= WORLD_WIDTH));
 });
 
 test('потолок пещер: findCeilingBottomY и getBombImpactY', () => {
@@ -267,7 +271,8 @@ test('isHomingActive: самонаводка включается после з�
 test('огненная зона: радиус, урон за тик, попадание и срок жизни', () => {
   assert.equal(computeFireZoneRadius(100), 80);
   assert.equal(computeFireZoneRadius(0), 0);
-  assert.equal(computeFireZoneDamage({ splashMaxDamage: 38 }), 12);
+  assert.equal(WEAPON_MECHANICS.fireZoneMinDamage, 40);
+  assert.equal(computeFireZoneDamage({ splashMaxDamage: 380 }), 122);
   assert.equal(computeFireZoneDamage({ splashMaxDamage: 1 }), WEAPON_MECHANICS.fireZoneMinDamage);
 
   const zone = { x: 300, y: 500, radius: 80 };
@@ -295,6 +300,9 @@ test('getFireZoneFlameXs: языки пламени распределены п�
   }
   const nearEdge = getFireZoneFlameXs(10, 60, 5);
   assert.ok(nearEdge.every((x) => x >= 0));
+  const nearRight = getFireZoneFlameXs(WORLD_WIDTH - 10, 60, 5);
+  assert.ok(nearRight.every((x) => x <= WORLD_WIDTH));
+  assert.equal(nearRight[nearRight.length - 1], WORLD_WIDTH);
   assert.equal(getFireZoneFlameXs(480, 0, 3).length, 1);
 });
 
@@ -385,5 +393,8 @@ test('множители кратера, withCraterMultiplier и обрушен�
   const edge = computeQuakeCollapse(20, 120);
   assert.ok(edge.every((p) => p.x >= 0));
   assert.ok(edge.length < points.length, 'за краем карты обрушений нет');
+  const rightEdge = computeQuakeCollapse(WORLD_WIDTH - 20, 120);
+  assert.ok(rightEdge.every((p) => p.x <= WORLD_WIDTH));
+  assert.ok(rightEdge.length < points.length, 'за правым краем карты обрушений нет');
   assert.deepEqual(computeQuakeCollapse(300, 0), []);
 });

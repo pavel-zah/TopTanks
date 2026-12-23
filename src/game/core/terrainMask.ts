@@ -1,7 +1,7 @@
 // 2D-маска рельефа TopTanks: грунт, неразрушаемый камень и зона кислоты.
 // Чистая логика без Phaser/DOM — проверяется через `node --test` (см. terrainMask.test.mjs).
 
-import { GAME, TERRAIN } from '../constants.ts';
+import { GAME, TERRAIN, WORLD_WIDTH } from '../constants.ts';
 
 /**
  * Типы ячеек 2D-маски.
@@ -45,7 +45,7 @@ export class TerrainMask {
 
   constructor() {
     this.cellSize = TERRAIN.cellSize;
-    this.width = GAME.width;
+    this.width = WORLD_WIDTH;
     this.height = GAME.height;
     this.columns = Math.ceil(this.width / this.cellSize);
     this.rows = Math.ceil(this.height / this.cellSize);

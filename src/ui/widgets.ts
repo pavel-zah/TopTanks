@@ -4,7 +4,13 @@ import { THEME, textStyle, toPhaserColor } from './theme';
 // Переиспользуемые Phaser-примитивы HUD: скруглённая 3D-кнопка, тёмная
 // полупрозрачная scrim-подложка и хелперы мобильного масштаба.
 
-export type Button3DScheme = 'fire' | 'secondary' | 'green' | 'danger' | 'gold';
+export type Button3DScheme =
+  | 'fire'
+  | 'fireAction'
+  | 'secondary'
+  | 'green'
+  | 'danger'
+  | 'gold';
 
 export interface Button3DOptions {
   /** Центр кнопки по X в координатах сцены. */
@@ -15,7 +21,7 @@ export interface Button3DOptions {
   height: number;
   label?: string;
   fontSize?: number;
-  /** Цветовая схема; по умолчанию 'fire' (главная салатовая кнопка). */
+  /** Цветовая схема; по умолчанию 'fire' (главная зелёная кнопка). */
   scheme?: Button3DScheme;
   /** Радиус скругления; по умолчанию 12, ограничивается шкалой 6–14. */
   radius?: number;
@@ -68,6 +74,8 @@ interface ButtonSchemeColors {
   edge: string;
   highlight: string;
   text: string;
+  /** Тёмная обводка подписи для читаемости на светлой заливке (например, жёлтой «ОГОНЬ!»). */
+  textStroke?: string;
 }
 
 // Геометрия и поведение 3D-кнопки.
@@ -105,12 +113,22 @@ const ACTORS = THEME.colors.actors;
 
 // Оттенки схем кнопок: светлый верх -> основной цвет -> тёмная нижняя грань.
 const BUTTON_SCHEMES: Record<Button3DScheme, ButtonSchemeColors> = {
+  // Основная зелёная схема меню/паузы/результата.
   fire: {
     top: UI.green,
     bottom: ACTORS.acid.mid,
     edge: ACTORS.acid.dark,
     highlight: '#ffffff',
     text: UI.textLight,
+  },
+  // Боевая кнопка «ОГОНЬ!» в HUD: сочный жёлтый градиент THEME.ui.fire* и тёмная обводка текста.
+  fireAction: {
+    top: UI.fireTop,
+    bottom: UI.fireBottom,
+    edge: UI.fireEdge,
+    highlight: '#fff7d6',
+    text: UI.fireText,
+    textStroke: '#7c2d12',
   },
   secondary: {
     top: UI.panelLight,
@@ -285,6 +303,9 @@ export function create3DButton(scene: Phaser.Scene, opts: Button3DOptions): Butt
   const label = scene.add
     .text(0, 0, opts.label ?? '', textStyle(fontSize, scheme.text))
     .setOrigin(0.5, 0.5);
+  if (scheme.textStroke) {
+    label.setStroke(scheme.textStroke, Math.max(2, Math.round(fontSize * 0.16)));
+  }
   visual.add(label);
 
   let icon: Phaser.GameObjects.Image | null = null;

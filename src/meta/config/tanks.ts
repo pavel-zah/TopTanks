@@ -1,6 +1,7 @@
 // Конфиги 5 танков мета-игры: статы, рост, цвета, звёзды, цены и списки пушек.
 // Чистые данные без Phaser/DOM. Числа из ТЗ — main-menu.md §4 и §4.4 спринтов.
 
+import { TANK_HP_SCALE } from './balance.ts';
 import { TANK_IDS, WEAPON_IDS_BY_TANK } from '../types.ts';
 import type { TankId } from '../types.ts';
 
@@ -48,8 +49,8 @@ export const TANK_CONFIGS: Readonly<Record<string, TankConfig>> = {
     tier: 1,
     rarity: 'common',
     colors: { primary: '#fbbf24', secondary: '#b45309', accent: '#fef3c7' },
-    baseStats: { hp: 600, damage: 150, fuel: 200 },
-    statGrowth: { hp: 15, damage: 5, fuel: 5 },
+    baseStats: { hp: 600 * TANK_HP_SCALE, damage: 150, fuel: 200 },
+    statGrowth: { hp: 15 * TANK_HP_SCALE, damage: 5, fuel: 5 },
     maxLevel: TANK_MAX_LEVEL,
     starCards: [5, 10, 15, 25],
     unlock: { type: 'free' },
@@ -66,8 +67,8 @@ export const TANK_CONFIGS: Readonly<Record<string, TankConfig>> = {
     tier: 1,
     rarity: 'rare',
     colors: { primary: '#38bdf8', secondary: '#0369a1', accent: '#e0f2fe' },
-    baseStats: { hp: 750, damage: 135, fuel: 190 },
-    statGrowth: { hp: 20, damage: 4, fuel: 4 },
+    baseStats: { hp: 750 * TANK_HP_SCALE, damage: 135, fuel: 190 },
+    statGrowth: { hp: 20 * TANK_HP_SCALE, damage: 4, fuel: 4 },
     maxLevel: TANK_MAX_LEVEL,
     starCards: [6, 12, 18, 30],
     unlock: { type: 'coins', amount: 1000 },
@@ -84,8 +85,8 @@ export const TANK_CONFIGS: Readonly<Record<string, TankConfig>> = {
     tier: 1,
     rarity: 'epic',
     colors: { primary: '#f97316', secondary: '#b91c1c', accent: '#fde68a' },
-    baseStats: { hp: 560, damage: 190, fuel: 210 },
-    statGrowth: { hp: 13, damage: 7, fuel: 5 },
+    baseStats: { hp: 560 * TANK_HP_SCALE, damage: 190, fuel: 210 },
+    statGrowth: { hp: 13 * TANK_HP_SCALE, damage: 7, fuel: 5 },
     maxLevel: TANK_MAX_LEVEL,
     starCards: [8, 15, 25, 40],
     unlock: { type: 'coins', amount: 2500 },
@@ -102,8 +103,8 @@ export const TANK_CONFIGS: Readonly<Record<string, TankConfig>> = {
     tier: 1,
     rarity: 'epic',
     colors: { primary: '#8a9a4b', secondary: '#6b4f2a', accent: '#e7d7a8' },
-    baseStats: { hp: 950, damage: 160, fuel: 130 },
-    statGrowth: { hp: 25, damage: 5, fuel: 3 },
+    baseStats: { hp: 950 * TANK_HP_SCALE, damage: 160, fuel: 130 },
+    statGrowth: { hp: 25 * TANK_HP_SCALE, damage: 5, fuel: 3 },
     maxLevel: TANK_MAX_LEVEL,
     starCards: [10, 20, 30, 50],
     // 25 кристаллов или бесплатно на 3-м уровне игрока.
@@ -121,8 +122,8 @@ export const TANK_CONFIGS: Readonly<Record<string, TankConfig>> = {
     tier: 2,
     rarity: 'legendary',
     colors: { primary: '#facc15', secondary: '#7c3aed', accent: '#ede9fe' },
-    baseStats: { hp: 680, damage: 205, fuel: 215 },
-    statGrowth: { hp: 18, damage: 8, fuel: 6 },
+    baseStats: { hp: 680 * TANK_HP_SCALE, damage: 205, fuel: 215 },
+    statGrowth: { hp: 18 * TANK_HP_SCALE, damage: 8, fuel: 6 },
     maxLevel: TANK_MAX_LEVEL,
     starCards: [12, 24, 36, 60],
     // Элитный танк Тира II: покупка за кристаллы после открытия Тира II (3-й уровень игрока).

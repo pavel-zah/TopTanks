@@ -132,8 +132,15 @@ test('missionsConfig: 18 шаблонов в порядке MISSION_IDS, кат�
   assert.deepEqual(MISSION_CATEGORY_REWARDS.B, { coins: 250, parts: 10, xp: 35 });
   assert.deepEqual(MISSION_CATEGORY_REWARDS.C, { coins: 350, gems: 5, xp: 50 });
 
-  // oneshot180 строго «более 180»: target 181.
-  assert.equal(getDailyMissionTemplate('oneshot180').target, 181);
+  // Пороги пересчитаны под большие цифры: суммарно 8 000, одним выстрелом строго >1 800.
+  const dmgTemplate = getDailyMissionTemplate('dmg800');
+  assert.equal(dmgTemplate.target, 8000);
+  assert.match(dmgTemplate.title, /8 000/);
+  assert.match(dmgTemplate.description, /8 000/);
+  const oneshotTemplate = getDailyMissionTemplate('oneshot180');
+  assert.equal(oneshotTemplate.target, 1801);
+  assert.match(oneshotTemplate.title, /1 800/);
+  assert.match(oneshotTemplate.description, /1 800/);
   assert.equal(getDailyMissionTemplate('unknown'), undefined);
 
   for (const id of MISSION_IDS) {
@@ -435,40 +442,40 @@ test('applyBattleProgressEvent: shots/crates/fuel/barrels/ringout и completed �
   assert.deepEqual(ring.completed.map((m) => m.id), ['ringout1']);
 });
 
-test('applyBattleProgressEvent: damage_dealt (dmg800 + grenade3 по source) и direct_hit max', () => {
+test('applyBattleProgressEvent: damage_dealt (dmg800 на 8000 + grenade3 по source) и direct_hit max', () => {
   let progress = freeze(makeProgressWithMissions(['dmg800', 'grenade3', 'hitstreak4']));
 
   let result = applyBattleProgressEvent(progress, {
     type: 'damage_dealt',
-    amount: 300,
+    amount: 3000,
     source: 'other',
   });
-  assert.equal(missionById(result.progress, 'dmg800').progress, 300);
+  assert.equal(missionById(result.progress, 'dmg800').progress, 3000);
   assert.equal(missionById(result.progress, 'grenade3').progress, 0);
   assert.deepEqual(result.completed, []);
 
   result = applyBattleProgressEvent(result.progress, {
     type: 'damage_dealt',
-    amount: 200,
+    amount: 2000,
     source: 'grenade',
   });
-  assert.equal(missionById(result.progress, 'dmg800').progress, 500);
+  assert.equal(missionById(result.progress, 'dmg800').progress, 5000);
   assert.equal(missionById(result.progress, 'grenade3').progress, 1);
 
   result = applyBattleProgressEvent(result.progress, {
     type: 'damage_dealt',
-    amount: 100,
+    amount: 1000,
     source: 'ricochet',
   });
-  assert.equal(missionById(result.progress, 'dmg800').progress, 600);
+  assert.equal(missionById(result.progress, 'dmg800').progress, 6000);
   assert.equal(missionById(result.progress, 'grenade3').progress, 2);
 
   result = applyBattleProgressEvent(result.progress, {
     type: 'damage_dealt',
-    amount: 200,
+    amount: 2000,
     source: 'grenade',
   });
-  assert.equal(missionById(result.progress, 'dmg800').progress, 800);
+  assert.equal(missionById(result.progress, 'dmg800').progress, 8000);
   assert.equal(missionById(result.progress, 'grenade3').progress, 3);
   assert.deepEqual(result.completed.map((m) => m.id).sort(), ['dmg800', 'grenade3']);
 
@@ -604,24 +611,24 @@ test('applyBattleStatsToMissions: weapons2 и hitstreak4 — max, без рег�
   assert.deepEqual(afterBattle.completed, []);
 });
 
-test('applyBattleStatsToMissions: oneshot180 строго >180, win_shots5 и sudden_win', () => {
+test('applyBattleStatsToMissions: oneshot180 строго >1800, win_shots5 и sudden_win', () => {
   let progress = freeze(makeProgressWithMissions(['oneshot180', 'win_shots5', 'sudden_win']));
 
-  // 180 ровно — не засчитывается; 181 — засчитывается.
-  let result = applyBattleStatsToMissions(progress, makeStats({ maxSingleShotDamage: 180 }));
-  assert.equal(missionById(result.progress, 'oneshot180').progress, 180);
+  // 1800 ровно — не засчитывается; 1801 — засчитывается.
+  let result = applyBattleStatsToMissions(progress, makeStats({ maxSingleShotDamage: 1800 }));
+  assert.equal(missionById(result.progress, 'oneshot180').progress, 1800);
   assert.equal(missionById(result.progress, 'oneshot180').claimed, false);
   assert.deepEqual(result.completed, []);
 
-  result = applyBattleStatsToMissions(result.progress, makeStats({ maxSingleShotDamage: 181 }));
-  assert.equal(missionById(result.progress, 'oneshot180').progress, 181);
+  result = applyBattleStatsToMissions(result.progress, makeStats({ maxSingleShotDamage: 1801 }));
+  assert.equal(missionById(result.progress, 'oneshot180').progress, 1801);
   assert.deepEqual(result.completed.map((m) => m.id), ['oneshot180']);
 
   const fractional = applyBattleStatsToMissions(
     freeze(makeProgressWithMissions(['oneshot180', 'win_shots5', 'sudden_win'])),
-    makeStats({ maxSingleShotDamage: 180.5 }),
+    makeStats({ maxSingleShotDamage: 1800.5 }),
   );
-  assert.equal(missionById(fractional.progress, 'oneshot180').progress, 181);
+  assert.equal(missionById(fractional.progress, 'oneshot180').progress, 1801);
   assert.deepEqual(fractional.completed.map((m) => m.id), ['oneshot180']);
 
   // win_shots5: только победа и <=5 выстрелов.

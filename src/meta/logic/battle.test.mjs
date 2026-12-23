@@ -203,5 +203,5 @@ test('buildBattleRequest: навыки и активный командир до
     meta: { ...progress.meta, unlockedCaptains: ['sergeant', 'cryo', 'titan'] },
   });
   assert.equal(buildBattleRequest({ ...cryo, meta: { ...cryo.meta, activeCaptainId: 'cryo' } }).modifiers.crateDropDistanceMultiplier, 0.75);
-  assert.equal(buildBattleRequest({ ...cryo, meta: { ...cryo.meta, activeCaptainId: 'titan' } }).modifiers.suddenDeathShieldHp, 50);
+  assert.equal(buildBattleRequest({ ...cryo, meta: { ...cryo.meta, activeCaptainId: 'titan' } }).modifiers.suddenDeathShieldHp, 500);
 });

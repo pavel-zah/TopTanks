@@ -26,7 +26,8 @@ export interface BarrelTarget {
  * - нулевой/отрицательный импульс, нулевой радиус или расстояние > blastRadius → {0, 0};
  * - направление по X — от эпицентра к танку; при нулевом расстоянии — строго вверх;
  * - линейное затухание силы от центра (1) к границе радиуса (0);
- * - к скорости добавляется вертикальный подброс вверх (KNOCKBACK.liftScale);
+ * - вертикальный подброс вверх: (KNOCKBACK.minLift + knockbackForce * KNOCKBACK.liftForceScale)
+ *   с тем же линейным затуханием (combat_juice.md §3.1);
  * - итоговая скорость ограничена KNOCKBACK.maxSpeed.
  */
 export function computeKnockbackVelocity(
@@ -49,16 +50,13 @@ export function computeKnockbackVelocity(
   }
 
   const falloff = 1 - distance / blastRadius;
-  const speed = Math.min(
-    knockbackForce * KNOCKBACK.velocityScale * falloff,
-    KNOCKBACK.maxSpeed,
-  );
-
+  const radialSpeed = knockbackForce * KNOCKBACK.velocityScale * falloff;
   const dirX = distance > 0 ? dx / distance : 0;
   const dirY = distance > 0 ? dy / distance : -1;
-  let vx = dirX * speed;
-  // Вычитаем liftScale * speed: в экранных координатах вверх — это отрицательный Y.
-  let vy = dirY * speed - KNOCKBACK.liftScale * speed;
+  const lift = (KNOCKBACK.minLift + knockbackForce * KNOCKBACK.liftForceScale) * falloff;
+  let vx = dirX * radialSpeed;
+  // В экранных координатах вверх — отрицательный Y, поэтому подброс вычитаем.
+  let vy = dirY * radialSpeed - lift;
 
   const magnitude = Math.hypot(vx, vy);
   if (magnitude > KNOCKBACK.maxSpeed && magnitude > 0) {

@@ -14,7 +14,13 @@ import {
 } from '../meta/logic/progression.ts';
 import { TANK_IDS, WEAPON_IDS_BY_TANK } from '../meta/types.ts';
 import { WEAPONS, BATTLE_WEAPONS, EXTRA_WEAPONS, getBattleWeaponConfig, getWeaponConfig } from './configs/weapons.ts';
-import { buildBattleLoadout, BASE_AIM_TRAJECTORY_LENGTH, BOOSTER_ICON_NAMES } from './battleLoadout.ts';
+import { WEAPON_FX } from './constants.ts';
+import {
+  buildBattleLoadout,
+  BASE_AIM_TRAJECTORY_LENGTH,
+  BOOSTER_ICON_NAMES,
+  computeAimPreviewFraction,
+} from './battleLoadout.ts';
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -95,13 +101,18 @@ test('buildBattleLoadout: дефолтный прогресс — Авангар
     assert.equal(weapon.battleConfig.blastRadius, META_WEAPONS[weapon.id].baseRadius);
   }
 
-  assert.equal(loadout.stats.baseMaxHp, 600);
-  assert.equal(loadout.stats.maxHp, 600);
-  assert.equal(loadout.stats.effectiveMaxHp, 600);
+  assert.equal(loadout.stats.baseMaxHp, 3000);
+  assert.equal(loadout.stats.maxHp, 3000);
+  assert.equal(loadout.stats.effectiveMaxHp, 3000);
   assert.equal(loadout.stats.maxFuelPerTurn, 200);
   assert.equal(loadout.stats.baseAimTrajectoryLength, BASE_AIM_TRAJECTORY_LENGTH);
   assert.equal(loadout.stats.aimTrajectoryLength, BASE_AIM_TRAJECTORY_LENGTH);
   assert.equal(loadout.stats.aimLengthMultiplier, 1);
+  assert.equal(loadout.stats.aimPreviewFraction, WEAPON_FX.previewBaseFraction);
+  assert.ok(
+    loadout.stats.aimPreviewFraction >= 0.25 && loadout.stats.aimPreviewFraction <= 0.35,
+    'базовый пунктир показывает первые ~30% полёта',
+  );
   assert.equal(loadout.stats.damageMultiplier, 1);
   assert.equal(loadout.stats.tankDamageMultiplier, 1);
   assert.equal(loadout.stats.explosionDamageMultiplier, 1);
@@ -287,6 +298,15 @@ test('buildBattleLoadout: статы с уровнем, звёздами, мас
     loadout.stats.aimTrajectoryLength,
     Math.round(BASE_AIM_TRAJECTORY_LENGTH * aimMultiplier * 100) / 100,
   );
+  assert.equal(
+    loadout.stats.aimPreviewFraction,
+    computeAimPreviewFraction(aimMultiplier),
+  );
+  assert.ok(
+    loadout.stats.aimPreviewFraction > WEAPON_FX.previewBaseFraction &&
+      loadout.stats.aimPreviewFraction <= WEAPON_FX.previewMaxFraction,
+    'бустеры/навык Разведчик увеличивают видимую дугу, но не раскрывают весь полёт',
+  );
   assert.equal(loadout.stats.critChance, 0.1);
   assert.equal(loadout.stats.critMultiplier, 1.35);
   assert.equal(loadout.stats.goldenSkin, true);
@@ -345,7 +365,7 @@ test('buildBattleLoadout: Супер-заряд, Ремкомплект и сн�
     activeBoosterIds: ['armor_plate'],
     modifiers: requestModifiers,
   });
-  assert.equal(fromRequest.stats.maxHp, 720);
+  assert.equal(fromRequest.stats.maxHp, 3600);
   assert.deepEqual(fromRequest.activeBoosters.map((booster) => booster.id), ['armor_plate']);
 
   // Список бустеров фильтрует неизвестные id и дубли.
@@ -380,7 +400,7 @@ test('buildBattleLoadout: командиры применяются только
 
   const titan = buildBattleLoadout(make('titan'));
   assert.equal(titan.activeCaptainId, 'titan');
-  assert.equal(titan.stats.suddenDeathShieldHp, 50);
+  assert.equal(titan.stats.suddenDeathShieldHp, 500);
 
   // Неоткрытый командир игнорируется.
   const locked = buildBattleLoadout(make('storm', ['sergeant']));
@@ -426,13 +446,17 @@ test('конфиги: все 18 мета-пушек имеют боевые ко
   assert.equal(getBattleWeaponConfig('unknown'), undefined);
   assert.equal(getWeaponConfig('missing'), undefined);
 
-  // Базовые 3 конфига не изменились по контрактным числам.
-  assert.equal(getWeaponConfig('bazooka').damage, 45);
+  // Базовые 3 конфига: урон масштабирован ×10 (большие цифры), радиусы прежние.
+  assert.equal(getWeaponConfig('bazooka').damage, 450);
   assert.equal(getWeaponConfig('bazooka').blastRadius, 72);
-  assert.equal(getWeaponConfig('grenade').damage, 38);
+  assert.equal(getWeaponConfig('bazooka').splashMaxDamage, 320);
+  assert.equal(getWeaponConfig('bazooka').knockbackForce, 800);
+  assert.equal(getWeaponConfig('grenade').damage, 380);
   assert.equal(getWeaponConfig('grenade').bounces, true);
-  assert.equal(getWeaponConfig('shotgun').damage, 16);
+  assert.equal(getWeaponConfig('shotgun').damage, 160);
   assert.equal(getWeaponConfig('shotgun').projectilesCount, 2);
+  assert.equal(getWeaponConfig('meteor').damage, 720);
+  assert.equal(getWeaponConfig('meteor').knockbackForce, 1200);
 
   // Категории/особые поведения для C.2.
   assert.equal(getWeaponConfig('airstrike').category, 'airstrike');
@@ -457,4 +481,55 @@ test('конфиги: все 18 мета-пушек имеют боевые ко
   assert.equal(getWeaponConfig('rocket_salvo').projectilesCount, 3);
   assert.equal(getWeaponConfig('homing_rocket').behavior, 'homing_rocket');
   assert.ok(getWeaponConfig('homing_rocket').homingStrength > 0);
+});
+
+test('прицел: базовая длина уменьшена под начальную дугу, а множитель ограничен долей полёта', () => {
+  assert.ok(BASE_AIM_TRAJECTORY_LENGTH > 0);
+  assert.ok(BASE_AIM_TRAJECTORY_LENGTH <= 18, 'базовый пунктир не показывает весь полёт');
+  assert.equal(BASE_AIM_TRAJECTORY_LENGTH, WEAPON_FX.previewSteps);
+  assert.ok(WEAPON_FX.previewStep > 0 && WEAPON_FX.previewMaxSteps > 0);
+
+  assert.equal(computeAimPreviewFraction(1), WEAPON_FX.previewBaseFraction);
+  assert.ok(computeAimPreviewFraction(0.5) >= WEAPON_FX.previewBaseFraction);
+  assert.ok(computeAimPreviewFraction(Number.NaN) === WEAPON_FX.previewBaseFraction);
+  const scout = computeAimPreviewFraction(1.3);
+  const laser = computeAimPreviewFraction(1.5);
+  assert.ok(scout > WEAPON_FX.previewBaseFraction);
+  assert.ok(laser >= scout);
+  assert.ok(laser <= WEAPON_FX.previewMaxFraction);
+  assert.equal(computeAimPreviewFraction(10), WEAPON_FX.previewMaxFraction);
+  assert.ok(
+    WEAPON_FX.previewMaxFraction < 0.5,
+    'даже с максимальными бустерами видна меньше половины полёта',
+  );
+});
+
+test('калибры кратеров: все 18 пушек укладываются в 4 ступени таблицы 24/52/80/105', () => {
+  const tiers = [
+    [20, 26],
+    [46, 56],
+    [70, 88],
+    [95, 115],
+  ];
+  for (const weapon of BATTLE_WEAPONS) {
+    const inTier = tiers.some(
+      ([min, max]) => weapon.craterRadius >= min && weapon.craterRadius <= max,
+    );
+    assert.ok(inTier, `${weapon.id}: craterRadius ${weapon.craterRadius} вне калибров таблицы`);
+  }
+
+  assert.equal(getWeaponConfig('shotgun').craterRadius, 24);
+  assert.equal(getWeaponConfig('bazooka').craterRadius, 52);
+  assert.equal(getWeaponConfig('grenade').craterRadius, 52);
+  assert.equal(getWeaponConfig('ice_shell').craterRadius, 52);
+  assert.equal(getWeaponConfig('frost_mine').craterRadius, 80);
+  assert.equal(getWeaponConfig('heavy_mine').craterRadius, 80);
+  assert.equal(getWeaponConfig('bunker_buster').craterRadius, 105);
+  assert.equal(getWeaponConfig('meteor').craterRadius, 105);
+  assert.equal(getWeaponConfig('earthquake').craterRadius, 105);
+
+  const radii = BATTLE_WEAPONS.map((weapon) => weapon.craterRadius);
+  const min = Math.min(...radii);
+  const max = Math.max(...radii);
+  assert.ok(max / min >= 3, `разброс калибров ${min}..${max} меньше 3×`);
 });

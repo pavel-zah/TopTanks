@@ -5,12 +5,18 @@ import {
   AIM,
   BARREL,
   BOT_FX,
+  CAMERA_CONTROL,
+  CAMERA_ZOOM_IMPULSE,
+  CAMERA_VIEW,
+  CHAIN_REACTION,
   COLORS,
   CRATE,
   CRATE_FX,
   CRATE_TEXT_COLORS,
   GAME,
   GHOST_AIM,
+  HIT_FLASH,
+  HP_LAG,
   KNOCKBACK,
   MENU_UI,
   MOVEMENT,
@@ -19,17 +25,25 @@ import {
   PROJECTILE,
   SETTINGS,
   SETTINGS_UI,
+  SLOW_MOTION,
   TANK,
   TURN,
   TURN_TIMER_HUD,
   WEAPON_FX,
   WEAPON_MECHANICS,
   WIND,
+  WORLD_WIDTH,
 } from './constants';
 import { WEAPONS, getWeaponConfig } from './configs/weapons';
-import type { BattleLoadout, LoadoutWeapon } from './battleLoadout';
+import {
+  computeAimPreviewFraction,
+  type BattleLoadout,
+  type LoadoutWeapon,
+} from './battleLoadout';
 import { BOT_PROFILES, getBotProfile } from './configs/bots';
 import { LEVELS } from './configs/levels';
+import { getBiomeForLevel } from './biomesConfig';
+import type { BiomeConfig } from './biomesConfig';
 import type { BotProfile, LevelConfig, MechanicFlag, WeaponConfig } from './configs/types';
 import {
   generateWind,
@@ -76,11 +90,19 @@ import {
 } from './core/bot';
 import type { AimCorrectionState } from './core/bot';
 import {
+  classifyExplosionElement,
+  computeZoomImpulseFactor,
+  isStrongExplosion,
+  resolveHitstopMs,
+} from './core/combatJuice';
+import type { CalloutKind, ExplosionElement } from './core/combatJuice';
+import {
   collectBarrelChain,
   computeFallDamage,
   computeKnockbackVelocity,
   isRingOut,
 } from './core/damage';
+import { formatBattleNumber } from './core/damageText';
 import {
   addUtility,
   applyMedkit,
@@ -133,23 +155,34 @@ import {
   isWeaponUnlocked,
 } from './core/weapons';
 import type { ExplosionProfile } from './core/weapons';
+import {
+  clampWeaponLevel,
+  getWeaponAmmoBadge,
+  getWeaponStarStates,
+  getWeaponToggleAmmoText,
+} from './core/weaponSelector';
 import { BackgroundRenderer } from '../render/BackgroundRenderer';
 import { AcidRenderer } from '../render/AcidRenderer';
+import { BiomePropsRenderer } from '../render/BiomePropsRenderer';
+import { AmbientCritterManager } from '../render/AmbientCritterManager';
 import { SpriteFactory } from '../render/SpriteFactory';
 import type { ProjectileKind, TankSide } from '../render/SpriteFactory';
 import { VfxManager } from '../render/VfxManager';
 import { DEPTH, THEME, textStyle, toPhaserColor } from '../ui/theme';
 import { create3DButton, createPill, getHudScale } from '../ui/widgets';
 import type { Button3D, Pill } from '../ui/widgets';
+import { CameraController } from './view/CameraController';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import {
   clampDevicePixelRatio,
+  computeCameraViewRect,
   computeHudLayout,
   computeOverlayStageLayout,
   computeViewportMetricsFromPixels,
   normalizeSafeArea,
 } from './view/viewportLayout';
 import type {
+  CameraViewRect,
   HudLayout,
   OverlayStageLayout,
   SafeAreaInsets,
@@ -224,6 +257,18 @@ const ACTORS = THEME.colors.actors;
 const HUD_SCRIM_COLOR = 0x0c101a;
 const HUD_SCRIM_ALPHA = 0.58;
 
+// Выезжающая справа панель выбора оружия: длительность анимации и затемнение фона.
+const WEAPON_SELECTOR_ANIM = {
+  durationMs: 240,
+  backdropAlpha: 0.42,
+} as const;
+
+function easeOutCubic(t: number): number {
+  const clamped = Math.min(1, Math.max(0, t));
+  const inv = 1 - clamped;
+  return 1 - inv * inv * inv;
+}
+
 // Вершины звезды с чередованием внешнего и внутреннего радиусов (искры и эмблемы).
 function buildStarPoints(
   cx: number,
@@ -258,8 +303,15 @@ function drawSparkle(
   g.fillPoints(buildStarPoints(cx, cy, radius, radius * 0.26, 4), true);
 }
 
-// Скорость «догоняния» белой полосы урона в HP-баре (мс на полную шкалу).
-const HP_LAG_MS = 300;
+// Позиция аркадного выкрика (combat_juice.md §5.5): над зоной боя, ниже верхнего HUD.
+// x — центр текущего окна камеры; preferredY — комфортная высота мира, maxY — предел, чтобы не залезать на танки.
+const CALLOUT_LAYOUT = {
+  x: CAMERA_VIEW.width / 2,
+  preferredY: 196,
+  maxY: 372,
+  hudGapWorld: 18,
+  halfHeightWorld: 22,
+} as const;
 
 // Смешивает два CSS-цвета '#rrggbb': t=0 — первый, t=1 — второй.
 function mixCssColor(hexA: string, hexB: string, t: number): string {
@@ -351,21 +403,25 @@ const TANK_FX = {
   slopeSampleHalf: 18,
   maxSlopeDeg: 35,
   slopeLerp: 12,
-  airborneRotLerp: 8,
+  airborneRotLerp: 10,
+  airborneTiltMaxDeg: 24,
   dropThreshold: 2,
   groundRiseLerp: 12,
   idleAmplitude: 0.8,
   idleSpeed: 2.2,
   enemyIdlePhase: 1.7,
   recoilDecay: 5,
-  recoilBodyOffsetX: -2,
-  recoilBodyTilt: -0.05,
-  recoilBarrelKick: 7,
+  recoilBodyOffsetPx: 2,
+  recoilBodyTiltDeg: 4,
+  recoilBarrelKick: 8,
   recoilBarrelKickMs: 60,
   recoilBarrelReturnMs: 180,
-  landSquashScaleX: 1.04,
-  landSquashScaleY: 0.9,
-  landSquashMs: 140,
+  landSquashScaleX: 1.18,
+  landSquashScaleY: 0.82,
+  landSquashMs: 70,
+  landSquashReturnMs: 180,
+  landingBounceMinVy: 400,
+  landingBounceFactor: 0.25,
   objectSquashScaleX: 1.1,
   objectSquashScaleY: 0.85,
   objectSquashMs: 150,
@@ -426,11 +482,10 @@ const GOLDEN_SKIN_FX = {
   glowOuterAlpha: 0.12,
 } as const;
 
-// Всплывающие тексты мета-модификаторов (крит, ремонт, щит Sudden Death).
+// Всплывающие тексты мета-модификаторов (ремонт, щит Sudden Death).
+// Крит показывается подписью «КРИТ!» внутри гигантской всплывающей цифры урона
+// (VfxManager.damageText), без дублирующего выкрика на весь экран.
 const META_FX = {
-  critLabel: 'КРИТ!',
-  critColor: '#ffd166',
-  critOffsetY: 64,
   repairOffsetY: 60,
   repairColor: CRATE_TEXT_COLORS.medkit,
   shieldOffsetY: 54,
@@ -539,6 +594,38 @@ interface MineView {
   root: Phaser.GameObjects.Container;
   glow: Phaser.GameObjects.Graphics;
   alive: boolean;
+  /** Запланирована цепная детонация. */
+  pending: boolean;
+}
+
+/** Цель отложенной цепной детонации (бочка, ящик или мина). */
+type ChainDetonationTarget =
+  | { kind: 'barrel'; barrel: BarrelView }
+  | { kind: 'crate'; crate: CrateView }
+  | { kind: 'mine'; mine: MineView };
+
+/** Запись очереди цепной реакции: что и через сколько мс реального времени взорвать. */
+interface PendingChainDetonation {
+  target: ChainDetonationTarget;
+  owner: TurnSide;
+  remainingMs: number;
+  epoch: number;
+  /** Звено каскада с задержкой CHAIN_REACTION (для выкрика «ЦЕПНАЯ РЕАКЦИЯ!»). */
+  cascade: boolean;
+}
+
+/** Снимок штатного тинта спрайта танка для восстановления после Hit Flash. */
+interface TintSnapshot {
+  image: Phaser.GameObjects.Image;
+  tint: number;
+  tintMode: Phaser.TintModes;
+}
+
+/** Состояние белой вспышки урона (Hit Flash 85 мс) для одной стороны. */
+interface HitFlashState {
+  active: boolean;
+  remainingMs: number;
+  snapshots: TintSnapshot[];
 }
 
 /** Горящая зона на земле (напалм/огненный шторм), живёт несколько ходов. */
@@ -556,12 +643,19 @@ interface FireZoneView {
 interface WeaponSelectorRowView {
   weapon: WeaponConfig;
   background: Phaser.GameObjects.Graphics;
+  stars: Phaser.GameObjects.Graphics;
   hitArea: Phaser.GameObjects.Rectangle;
   icon: Phaser.GameObjects.Image;
   nameText: Phaser.GameObjects.Text;
   statusText: Phaser.GameObjects.Text;
   width: number;
   height: number;
+  rowY: number;
+  iconX: number;
+  nameX: number;
+  nameY: number;
+  starsX: number;
+  starsY: number;
 }
 
 interface TankView {
@@ -584,6 +678,8 @@ interface TankView {
   targetGroundY: number;
   /** Фаза idle-дыхания корпуса, чтобы танки покачивались не синхронно. */
   idlePhase: number;
+  /** Активный твин squash-возврата после приземления (его можно отменить отдельно). */
+  landSquashTween: Phaser.Tweens.Tween | null;
 }
 
 interface BarrelView {
@@ -591,6 +687,8 @@ interface BarrelView {
   y: number;
   radius: number;
   alive: boolean;
+  /** Запланирована цепная детонация (защита от повторного подрыва). */
+  pending: boolean;
   root: Phaser.GameObjects.Container;
   /** Целевая Y корня после кратера; root.y догоняет её с гравитацией. */
   visualTargetY: number;
@@ -605,6 +703,8 @@ interface CrateView {
   y: number;
   radius: number;
   alive: boolean;
+  /** Запланирован цепной подрыв (защита от повторного взрыва и подбора). */
+  pending: boolean;
   landed: boolean;
   root: Phaser.GameObjects.Container;
   canopy: Phaser.GameObjects.Image;
@@ -645,6 +745,10 @@ export class GameScene extends Phaser.Scene {
   private terrainRenderer!: TerrainRenderer;
   private acidRenderer!: AcidRenderer;
   private background!: BackgroundRenderer;
+  /** Текущий биом боя (8 штук по кругу уровня): палитры фона/земли/жидкости и Props. */
+  private biome!: BiomeConfig;
+  private biomeProps!: BiomePropsRenderer;
+  private ambientCritters!: AmbientCritterManager;
   private vfx!: VfxManager;
   private trajectoryGraphics!: Phaser.GameObjects.Graphics;
   private strikeGraphics!: Phaser.GameObjects.Graphics;
@@ -671,7 +775,6 @@ export class GameScene extends Phaser.Scene {
   private metaWeaponsUsed: Set<string> = new Set();
   private metaShotIsFirst = false;
   private metaShotCritical = false;
-  private metaShotCritAnnounced = false;
   private metaShotRicocheted = false;
   private metaShotWeapon: WeaponConfig | null = null;
   private metaShotFiredThisTurn = false;
@@ -748,6 +851,12 @@ export class GameScene extends Phaser.Scene {
   private playerHpLag: number = TANK.maxHp;
   private enemyHpLag: number = TANK.maxHp;
 
+  // Hit Flash (Sprint 4): белая вспышка танка-цели на 85 мс с восстановлением штатного тинта.
+  private hitFlash: Record<TurnSide, HitFlashState> = {
+    player: { active: false, remainingMs: 0, snapshots: [] },
+    enemy: { active: false, remainingMs: 0, snapshots: [] },
+  };
+
   // Адаптивный viewport (Track B): логический мир 960×640, камера/фон/HUD под размер окна.
   private viewport: ViewportMetrics | null = null;
   private safeArea: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -759,6 +868,29 @@ export class GameScene extends Phaser.Scene {
   };
   private backdropImage!: Phaser.GameObjects.Image;
   private backdropTexture!: Phaser.Textures.CanvasTexture;
+  /** Полоса мира, под которую сейчас построен градиент backdrop (для обзора/зума). */
+  private backdropBandTop = Number.NaN;
+  private backdropBandBottom = Number.NaN;
+
+  // Умная динамическая камера (Спринт 2): переезды к танку, слежение за снарядом,
+  // задержка на взрыве, ручная панорама и зум-обзор.
+  private cameraController: CameraController | null = null;
+  private cameraPanDrag: {
+    pointerId: number;
+    startCssX: number;
+    lastCssX: number;
+    started: boolean;
+  } | null = null;
+  private cameraTouchPan: {
+    pointerIds: number[];
+    startAvgCssX: number;
+    lastAvgCssX: number;
+    started: boolean;
+  } | null = null;
+  /** Указатели, занятые жестом панорамы (не должны одновременно менять прицел). */
+  private readonly cameraGesturePointerIds = new Set<number>();
+  /** Удержание экранных стрелок панорамы: -1 влево, +1 вправо, 0 отпущено. */
+  private cameraPanDir: -1 | 0 | 1 = 0;
 
   private hudRoot!: Phaser.GameObjects.Container;
   private hudReady = false;
@@ -773,8 +905,9 @@ export class GameScene extends Phaser.Scene {
   private powerLabelText!: Phaser.GameObjects.Text;
   private fuelLabelText!: Phaser.GameObjects.Text;
   private pauseButton3D!: Button3D;
-  private weaponCardHitArea!: Phaser.GameObjects.Rectangle;
-  private weaponSelectorPanel!: Phaser.GameObjects.Graphics;
+  private viewButton3D!: Button3D;
+  private panLeftButton3D!: Button3D;
+  private panRightButton3D!: Button3D;
   private fireButtonEnabled = false;
 
   private hpGraphics!: Phaser.GameObjects.Graphics;
@@ -792,15 +925,23 @@ export class GameScene extends Phaser.Scene {
   private turnTimerGraphics!: Phaser.GameObjects.Graphics;
   private turnTimerText!: Phaser.GameObjects.Text;
   private powerGhostGraphics!: Phaser.GameObjects.Graphics;
-  private weaponCardRoot: Phaser.GameObjects.Container | null = null;
-  private weaponCardGraphics!: Phaser.GameObjects.Graphics;
-  private weaponCardBadgeGraphics!: Phaser.GameObjects.Graphics;
-  private weaponCardIcon: Phaser.GameObjects.Image | null = null;
-  private weaponCardAmmoText!: Phaser.GameObjects.Text;
-  private weaponCardWeaponId = '';
+  private weaponToggleRoot: Phaser.GameObjects.Container | null = null;
+  private weaponToggleGraphics!: Phaser.GameObjects.Graphics;
+  private weaponToggleArrowIcon!: Phaser.GameObjects.Image;
+  private weaponToggleIcon: Phaser.GameObjects.Image | null = null;
+  private weaponToggleBadgeGraphics!: Phaser.GameObjects.Graphics;
+  private weaponToggleAmmoText!: Phaser.GameObjects.Text;
+  private weaponToggleHitArea!: Phaser.GameObjects.Rectangle;
+  private weaponToggleWeaponId = '';
+  private weaponSelectorBackdrop: Phaser.GameObjects.Rectangle | null = null;
+  private weaponSelectorPanel!: Phaser.GameObjects.Graphics;
+  private weaponSelectorTitle!: Phaser.GameObjects.Text;
+  private weaponSelectorHitArea!: Phaser.GameObjects.Rectangle;
   private weaponSelectorRoot: Phaser.GameObjects.Container | null = null;
   private weaponSelectorRows: WeaponSelectorRowView[] = [];
   private weaponSelectorOpen = false;
+  /** Прогресс выезда панели 0 (закрыта) .. 1 (открыта): ручная анимация без tween. */
+  private weaponSelectorProgress = 0;
   private boosterHudRoot: Phaser.GameObjects.Container | null = null;
   private boosterHudGraphics: Phaser.GameObjects.Graphics | null = null;
   private boosterHudIcons: Phaser.GameObjects.Image[] = [];
@@ -817,6 +958,19 @@ export class GameScene extends Phaser.Scene {
   // Статистика боя игрока для экрана результата (сбрасывается в resetState/startBattle).
   private battleStats = { shotsFired: 0, shotsHit: 0, damageDealt: 0 };
   private shotHitCounted = false;
+
+  // Combat juice (Sprint 3): hitstop, slow-mo, отложенные цепные реакции и импульс зума.
+  private hitstopRemainingMs = 0;
+  private slowMoRemainingMs = 0;
+  /** Текущий timeScale симуляции (1 / SLOW_MOTION.scale); hitstop = 0. */
+  private sceneTimeScale = 1;
+  private pendingChains: PendingChainDetonation[] = [];
+  private chainEpoch = 0;
+  private zoomImpulseActive = false;
+  private zoomImpulseElapsedMs = 0;
+  private zoomImpulseDurationMs = 0;
+  private zoomImpulseStartFactor = 1;
+  private zoomImpulsePeakFactor = 1;
 
   private resultLayer!: Phaser.GameObjects.Container;
   private resultShadeGraphics!: Phaser.GameObjects.Graphics;
@@ -875,16 +1029,18 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.loadLevelState();
+    this.biome = getBiomeForLevel(this.getBattleBiomeLevelNumber());
     this.resetState();
 
     // Viewport-инфраструктура до создания фона: BackgroundRenderer запоминает scroll камеры.
     this.setupViewportFoundation();
 
-    this.background = new BackgroundRenderer(this);
+    this.background = new BackgroundRenderer(this, this.biome);
 
     this.terrain = new TerrainMask();
-    this.terrainRenderer = new TerrainRenderer(this, this.terrain);
-    this.acidRenderer = new AcidRenderer(this, this.terrain.acidTopY);
+    this.terrainRenderer = new TerrainRenderer(this, this.terrain, this.biome.terrain);
+    this.acidRenderer = new AcidRenderer(this, this.terrain.acidTopY, this.biome.liquid);
+    this.biomeProps = new BiomePropsRenderer(this, this.biome, this.terrain);
     if (this.hasMechanic('barrels')) {
       this.createBarrels();
     } else {
@@ -896,6 +1052,8 @@ export class GameScene extends Phaser.Scene {
     this.updateTurretAngles();
 
     this.vfx = new VfxManager(this, { isShakeEnabled: () => this.settings.shake });
+    // Фоновые зверюшки биома (Спринт 4): декор без коллизий, глубина позади танков.
+    this.ambientCritters = new AmbientCritterManager(this, this.biome, this.terrain, this.vfx);
 
     this.trajectoryGraphics = this.add.graphics().setDepth(DEPTH.PROJECTILE);
     this.strikeGraphics = this.add.graphics().setDepth(DEPTH.PROJECTILE - 1);
@@ -940,12 +1098,41 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.handleOverlayHotkeys();
     this.background.update(delta);
-    if (this.mode !== 'playing') return;
+    if (this.weaponSelectorOpen && !this.isPlayerControl()) {
+      this.closeWeaponSelector();
+    }
+    this.updateWeaponSelectorAnimation(delta);
+    if (this.mode !== 'playing') {
+      this.syncCameraAnchoredLayers();
+      return;
+    }
 
-    this.updateHpLag(delta);
-    this.acidRenderer.update(delta);
-    this.vfx.update(delta);
-    const dt = Math.min(delta / 1000, 0.05);
+    // Импульс зума и Hit Flash идут по реальному времени и не прерываются hitstop.
+    this.updateCameraZoomImpulse(delta);
+    this.updateHitFlashes(delta);
+
+    // Hitstop: физика, анимации, партиклы и камера замирают (таймеры задержки камеры
+    // не тикают), отложенные цепочки тикают, но не детонируют (combat_juice.md §1).
+    const hitstopActive = this.advanceHitstop(delta);
+    this.updatePendingChains(delta, !hitstopActive);
+    if (hitstopActive || this.hitstopRemainingMs > 0) {
+      this.syncCameraAnchoredLayers();
+      return;
+    }
+
+    // Slow-mo победного выстрела: тикает по реальному времени после hitstop.
+    if (this.slowMoRemainingMs > 0) {
+      this.slowMoRemainingMs = Math.max(0, this.slowMoRemainingMs - delta);
+      this.syncSceneTimeScale();
+    }
+    const simDelta = delta * this.sceneTimeScale;
+
+    this.updateHpLag(simDelta);
+    this.acidRenderer.update(simDelta);
+    this.vfx.update(simDelta);
+    this.terrainRenderer.update(simDelta);
+    const dt = Math.min(simDelta / 1000, 0.05);
+    this.ambientCritters.update(dt);
     this.updateTankVisuals(dt);
     this.updateFallingObjects(dt);
 
@@ -964,11 +1151,14 @@ export class GameScene extends Phaser.Scene {
       this.updateAimText();
       this.drawTrajectory();
 
-      if (Phaser.Input.Keyboard.JustDown(this.fireKey)) {
+      if (
+        !this.isWeaponSelectorBlocking() &&
+        Phaser.Input.Keyboard.JustDown(this.fireKey)
+      ) {
         this.launchShot('player');
       }
       if (this.isPlayerControl()) {
-        this.updateTurnTimer(delta);
+        this.updateTurnTimer(simDelta);
       }
     } else if (this.turn.state === TURN_STATE.PROJECTILE_SIM && this.hasActiveAttack()) {
       this.updateAttack(dt);
@@ -981,6 +1171,9 @@ export class GameScene extends Phaser.Scene {
     ) {
       this.updateBotTurn(dt);
     }
+
+    // Камера обновляется после физики: видит актуальные танк, снаряды и взрывы.
+    this.updateCameraController(delta);
 
     if (
       !this.meta &&
@@ -1024,6 +1217,14 @@ export class GameScene extends Phaser.Scene {
   /** id уровня для аналитики: в мета-режиме — номер уровня кампании level_N. */
   private getAnalyticsLevelId(): string {
     return this.meta ? `level_${this.meta.request.campaignLevel}` : this.level.id;
+  }
+
+  /** Номер уровня для выбора биома боя: мета-кампания 1..30 или legacy-уровень 1..4. */
+  private getBattleBiomeLevelNumber(): number {
+    if (!this.meta) return this.campaign.levelIndex + 1;
+    const raw = Math.floor(Number(this.meta.request.campaignLevel));
+    if (!Number.isFinite(raw)) return 1;
+    return Math.min(CAMPAIGN_TOTAL_LEVELS, Math.max(1, raw));
   }
 
   /** Уровень из кампании, его механики, профиль бота и фаза (по числу побед). */
@@ -1131,18 +1332,25 @@ export class GameScene extends Phaser.Scene {
     this.turnTimerUiAccum = 0;
     this.turnTimerFired = false;
     this.aimSuppressedPointerId = null;
+    this.resetCameraGestures();
     this.weaponSelectorOpen = false;
+    this.weaponSelectorProgress = 0;
     this.weaponSelectorRows = [];
-    this.weaponCardWeaponId = '';
-    this.weaponCardRoot = null;
+    this.weaponToggleWeaponId = '';
+    this.weaponToggleRoot = null;
+    this.weaponToggleIcon = null;
+    this.weaponSelectorBackdrop = null;
     this.weaponSelectorRoot = null;
-    this.weaponCardIcon = null;
     this.boosterHudRoot = null;
     this.boosterHudGraphics = null;
     this.boosterHudIcons = [];
     this.fireButtonEnabled = false;
     this.mode = this.campaign.showMenu ? 'menu' : 'playing';
     this.settingsReturnMode = 'menu';
+    // Сбрасываем hitstop/slow-mo/цепочки/зум/вспышки до снятия паузы Clock и Tweens.
+    this.resetHitFlashState();
+    this.resetCombatJuiceState();
+    this.cameraController?.reset(WORLD_WIDTH / 2);
     // Clock и TweenManager переживают shutdown сцены: всегда снимаем паузу при создании.
     this.resumeTimeAndTweens();
   }
@@ -1155,7 +1363,6 @@ export class GameScene extends Phaser.Scene {
     this.metaShotDealtDamage = false;
     this.metaShotIsFirst = false;
     this.metaShotCritical = false;
-    this.metaShotCritAnnounced = false;
     this.metaShotRicocheted = false;
     this.metaShotWeapon = null;
     this.metaShotFiredThisTurn = false;
@@ -1167,6 +1374,7 @@ export class GameScene extends Phaser.Scene {
   private resumeTimeAndTweens(): void {
     this.time.paused = false;
     this.tweens.resumeAll();
+    this.syncSceneTimeScale();
   }
 
   /** Конфиг базуки — стартовое оружие игрока и оружие ИИ; без него бой невозможен. */
@@ -1219,6 +1427,7 @@ export class GameScene extends Phaser.Scene {
       dropVelocity: 0,
       targetGroundY: surfaceY,
       idlePhase: side === 'player' ? 0 : TANK_FX.enemyIdlePhase,
+      landSquashTween: null,
     };
     if (side === 'player' && this.getActiveModifiers()?.goldenSkin) {
       this.applyGoldenSkin(tank);
@@ -1268,6 +1477,7 @@ export class GameScene extends Phaser.Scene {
         y,
         radius: BARREL.radius,
         alive: true,
+        pending: false,
         root,
         visualTargetY: y,
         dropVelocity: 0,
@@ -1332,6 +1542,7 @@ export class GameScene extends Phaser.Scene {
       y,
       radius: CRATE.radius,
       alive: true,
+      pending: false,
       landed: false,
       root: sprites.root,
       canopy: sprites.canopy,
@@ -1367,13 +1578,14 @@ export class GameScene extends Phaser.Scene {
 
   /** Подбирает живой танк стороны (не в воздухе); ящик должен быть приземлён. */
   private canPickupCrate(crate: CrateView, side: TurnSide): boolean {
+    if (!crate.alive || crate.pending) return false;
     if (this.getTankHp(side) <= 0 || this.getTank(side).airborne) return false;
     const center = this.getTankCenter(side);
     return isCratePicked(crate, center.x, center.y);
   }
 
   private pickupCrate(crate: CrateView, side: TurnSide): void {
-    if (!crate.alive) return;
+    if (!crate.alive || crate.pending) return;
     crate.alive = false;
     if (this.meta && side === 'player') {
       this.metaStats.cratesCollected += 1;
@@ -1391,7 +1603,7 @@ export class GameScene extends Phaser.Scene {
       this.setTankHp(side, next);
       const healed = next - before;
       this.updateHud();
-      this.spawnPickupText(textX, textY, `+${healed}`, CRATE_TEXT_COLORS.medkit);
+      this.spawnPickupText(textX, textY, `+${formatBattleNumber(healed)}`, CRATE_TEXT_COLORS.medkit);
       analytics.track('crate_picked', { kind: 'medkit', side, heal: healed });
       return;
     }
@@ -1478,7 +1690,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (this.meta && this.metaPlayerShield > 0) {
-      names.push(`ЩИТ ${Math.round(this.metaPlayerShield)}`);
+      names.push(`ЩИТ ${formatBattleNumber(Math.round(this.metaPlayerShield))}`);
     }
     this.utilityText.setText(names.length > 0 ? names.join(' · ') : '');
   }
@@ -1505,6 +1717,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Зонд safe-area, фон-подложка, слушатели resize и первичная синхронизация canvas. */
   private setupViewportFoundation(): void {
+    this.cameraController = new CameraController(this.cameras.main, WORLD_WIDTH / 2);
     this.createSafeProbe();
     this.createBackdrop();
     this.installCameraShakeCompensation();
@@ -1560,17 +1773,14 @@ export class GameScene extends Phaser.Scene {
 
   /** Фон-градиент в world-координатах: небо 0..640, выше skyTop, ниже — кислота. */
   private updateBackdrop(metrics: ViewportMetrics): void {
-    const worldWidth = metrics.worldRight - metrics.worldLeft;
     const worldHeight = metrics.worldBottom - metrics.worldTop;
-    this.backdropImage.setPosition(metrics.worldLeft, metrics.worldTop);
-    this.backdropImage.setDisplaySize(worldWidth, worldHeight);
     const ctx = this.backdropTexture.getContext();
     const width = this.backdropTexture.width;
     const height = this.backdropTexture.height;
-    const skyTop = THEME.colors.bg.skyTop;
-    const skyMid = THEME.colors.bg.skyMid;
-    const skyBottom = THEME.colors.bg.skyBottom;
-    const acidDeep = THEME.colors.actors.acid.deep;
+    const skyTop = this.biome.sky.skyTop;
+    const skyMid = this.biome.sky.skyMid;
+    const skyBottom = this.biome.sky.skyBottom;
+    const acidDeep = this.biome.liquid.deep;
     for (let row = 0; row < height; row += 1) {
       const t = (row + 0.5) / height;
       const worldY = metrics.worldTop + t * worldHeight;
@@ -1590,6 +1800,164 @@ export class GameScene extends Phaser.Scene {
       ctx.fillRect(0, row, width, 1);
     }
     this.backdropTexture.refresh();
+    this.backdropBandTop = metrics.worldTop;
+    this.backdropBandBottom = metrics.worldBottom;
+    this.positionBackdropFromCamera();
+  }
+
+  /** Текущий видимый прямоугольник мира по фактическому состоянию камеры. */
+  private getCameraViewRect(): CameraViewRect | null {
+    const camera = this.cameras?.main;
+    if (!camera) return null;
+    return computeCameraViewRect(
+      camera.width,
+      camera.height,
+      camera.zoom,
+      camera.scrollX,
+      camera.scrollY,
+    );
+  }
+
+  /** Фокус базовой камеры: активный танк (на старте боя — танк игрока). */
+  private getCameraFocusX(): number {
+    if (this.turn?.activeSide === 'enemy') {
+      return this.enemyTank?.x ?? TANK.enemyX;
+    }
+    return this.playerTank?.x ?? TANK.playerX;
+  }
+
+  /**
+   * Цель слежения камеры в полёте: центроид активных снарядов и/или бомб
+   * (залп ракет держится около центра веера, авиаудар — около центра зоны удара).
+   */
+  private getCameraProjectileFocusX(): number | null {
+    let sum = 0;
+    let count = 0;
+    for (const projectile of this.projectiles) {
+      if (Number.isFinite(projectile.x)) {
+        sum += projectile.x;
+        count += 1;
+      }
+    }
+    for (const bomb of this.bombs) {
+      if (Number.isFinite(bomb.x)) {
+        sum += bomb.x;
+        count += 1;
+      }
+    }
+    return count > 0 ? sum / count : null;
+  }
+
+  /**
+   * Кадр контроллера камеры (Спринт 2): панорама стрелками, переезды/слежение/обзор
+   * и синхронизация привязанных к экрану слоёв сразу после движения камеры.
+   */
+  private updateCameraController(deltaMs: number): void {
+    const controller = this.cameraController;
+    if (!controller) return;
+    if (this.battleEnded || this.turn.state === TURN_STATE.BATTLE_END) {
+      controller.pause();
+      this.syncCameraAnchoredLayers();
+      return;
+    }
+    const safeDelta = Number.isFinite(deltaMs) && deltaMs > 0 ? deltaMs : 0;
+    if (this.cameraPanDir !== 0 && this.canPlayerControlCamera()) {
+      const deltaWorld = this.cameraPanDir * CAMERA_CONTROL.panButtonSpeedPxPerSec * (safeDelta / 1000);
+      controller.panBy(deltaWorld);
+    }
+    controller.update(safeDelta, {
+      tankX: this.getCameraFocusX(),
+      projectileX: this.getCameraProjectileFocusX(),
+    });
+    this.syncCameraAnchoredLayers();
+  }
+
+  /**
+   * Текущие живые границы видимого окна мира пишутся в viewport-метрики:
+   * cssToWorld/фон/оверлеи/HUD остаются согласованными при движении и зуме камеры.
+   */
+  private syncLiveViewportMetrics(view: CameraViewRect): void {
+    const metrics = this.viewport;
+    if (!metrics) return;
+    const cssWidth = Math.max(1, metrics.cssWidth);
+    const cssHeight = Math.max(1, metrics.cssHeight);
+    metrics.worldLeft = view.left;
+    metrics.worldTop = view.top;
+    metrics.worldRight = view.right;
+    metrics.worldBottom = view.bottom;
+    metrics.worldUnitsPerCssX = view.width / cssWidth;
+    metrics.worldUnitsPerCssY = view.height / cssHeight;
+  }
+
+  private positionBackdropFromCamera(): void {
+    if (!this.backdropImage) return;
+    const view = this.getCameraViewRect();
+    if (!view) return;
+    this.backdropImage.setPosition(view.left, view.top);
+    this.backdropImage.setDisplaySize(view.width, view.height);
+  }
+
+  /**
+   * Привязывает экранные слои (фон-подложку, HUD, оверлеи) к живому worldView камеры:
+   * при движении/зуме/HUD остаётся прибит к экрану, а не уезжает вместе с миром.
+   */
+  private syncCameraAnchoredLayers(): void {
+    const metrics = this.viewport;
+    const view = this.getCameraViewRect();
+    if (!metrics || !view) return;
+    this.syncLiveViewportMetrics(view);
+    // Backdrop-градиент строится под текущую видимую вертикальную полосу:
+    // при зуме обзора полоса шире мира, поэтому перекрашиваем 16×128 текстуру.
+    if (
+      !(
+        Math.abs(view.top - this.backdropBandTop) <= 0.5 &&
+        Math.abs(view.bottom - this.backdropBandBottom) <= 0.5
+      )
+    ) {
+      this.updateBackdrop({
+        ...metrics,
+        worldTop: view.top,
+        worldBottom: view.bottom,
+      });
+    } else {
+      this.positionBackdropFromCamera();
+    }
+    if (this.hudReady && this.hudRoot) {
+      this.hudRoot.setPosition(view.left, view.top);
+      this.hudRoot.setScale(
+        view.width / Math.max(1, metrics.cssWidth),
+        view.height / Math.max(1, metrics.cssHeight),
+      );
+    }
+    if (this.overlayStage) {
+      this.applyOverlayPositions(view, metrics, this.overlayStage);
+    }
+  }
+
+  /** Позиционирует оверлеи/результат в world-координатах так, чтобы они были прибиты к экрану. */
+  private applyOverlayPositions(
+    view: CameraViewRect,
+    metrics: ViewportMetrics,
+    stage: OverlayStageLayout,
+  ): void {
+    const cssWidth = Math.max(1, metrics.cssWidth);
+    const cssHeight = Math.max(1, metrics.cssHeight);
+    const worldScaleX = view.width / cssWidth;
+    const worldScaleY = view.height / cssHeight;
+    const baseX = view.left + stage.offsetX * worldScaleX;
+    const baseY = view.top + stage.offsetY * worldScaleY;
+    const rootScaleX = stage.scale * worldScaleX;
+    const rootScaleY = stage.scale * worldScaleY;
+    const layers = [this.menuOverlay, this.pauseOverlay, this.settingsOverlay];
+    for (const layer of layers) {
+      if (!layer) continue;
+      layer.root.setPosition(baseX, baseY);
+      layer.root.setScale(rootScaleX, rootScaleY);
+    }
+    if (this.resultLayer) {
+      this.resultLayer.setPosition(baseX, baseY);
+      this.resultLayer.setScale(rootScaleX, rootScaleY);
+    }
   }
 
   /**
@@ -1661,6 +2029,7 @@ export class GameScene extends Phaser.Scene {
       cssHeight,
       Math.max(1, canvas.width),
       Math.max(1, canvas.height),
+      this.getCameraFocusX(),
     );
     this.viewport = metrics;
 
@@ -1668,22 +2037,31 @@ export class GameScene extends Phaser.Scene {
     if (camera.width !== metrics.pixelWidth || camera.height !== metrics.pixelHeight) {
       camera.setSize(metrics.pixelWidth, metrics.pixelHeight);
     }
-    camera.setZoom(metrics.zoom);
-    camera.centerOn(GAME.width / 2, (metrics.worldTop + metrics.worldBottom) / 2);
+    // Камера-контроллер сохраняет фокус/режим/обзор, пересчитывая zoom и границы под resize.
+    this.cameraController?.setViewport(metrics);
+    this.cameraController?.setZoomImpulseFactor(this.currentZoomImpulseFactor());
+    const liveView = this.getCameraViewRect();
+    if (liveView) this.syncLiveViewportMetrics(liveView);
     this.resetBackgroundParallaxBaseline();
     this.updateBackdrop(metrics);
     this.safeArea = this.readSafeArea();
     this.updateHudForViewport(metrics);
     this.updateOverlayStageLayout(metrics);
     this.updateWorldTextResolution(metrics);
+    this.syncCameraAnchoredLayers();
   }
 
-  /** BackgroundRenderer запоминает scroll камеры в конструкторе; при resize scroll меняется. */
+  /**
+   * BackgroundRenderer запоминает scroll камеры в конструкторе; при resize scroll меняется.
+   * Базой параллакса всегда считаем крайнее левое окно мира (worldView.left = 0),
+   * чтобы слои холмов перекрывали всё окно при любом фокусе камеры [0, WORLD_WIDTH].
+   */
   private resetBackgroundParallaxBaseline(): void {
     if (!this.background) return;
     const camera = this.cameras.main;
     const bg = this.background as unknown as { baseScrollX: number; baseScrollY: number };
-    bg.baseScrollX = camera.scrollX;
+    const viewWidth = Math.min(CAMERA_VIEW.width, WORLD_WIDTH);
+    bg.baseScrollX = viewWidth / 2 - camera.width / 2;
     bg.baseScrollY = camera.scrollY;
   }
 
@@ -1716,10 +2094,6 @@ export class GameScene extends Phaser.Scene {
       touch: getHudScale() > 1,
       weaponRows: this.getPlayerWeaponRowCount(),
     });
-    const worldWidth = metrics.worldRight - metrics.worldLeft;
-    const worldHeight = metrics.worldBottom - metrics.worldTop;
-    this.hudRoot.setPosition(metrics.worldLeft, metrics.worldTop);
-    this.hudRoot.setScale(worldWidth / metrics.cssWidth, worldHeight / metrics.cssHeight);
     this.applyHudLayout();
   }
 
@@ -1763,13 +2137,16 @@ export class GameScene extends Phaser.Scene {
       .setPosition(L.fuelStartX, L.fuelLabelY)
       .setFontSize(L.fuelLabelSize);
 
-    this.weaponCardRoot?.setPosition(L.cardX, L.cardY);
-    this.weaponCardHitArea?.setSize(L.cardSize, L.cardSize);
-    this.weaponCardAmmoText?.setFontSize(L.cardBadgeFontSize);
-    this.weaponCardIcon
-      ?.setDisplaySize(L.cardIconSize, L.cardIconSize)
-      .setPosition(0, L.cardIconOffsetY);
+    // Кнопки HUD тоже переставляются при resize (включая смену safe-area без смены scale).
+    this.pauseButton3D?.setPosition(L.pauseX, L.pauseY);
+    this.moveLeftButton?.setPosition(L.moveLeftX, L.moveY);
+    this.moveRightButton?.setPosition(L.moveRightX, L.moveY);
+    this.fireButton3D?.setPosition(L.fireX, L.fireY);
+    this.viewButton3D?.setPosition(L.viewButtonX, L.viewButtonY);
+    this.panLeftButton3D?.setPosition(L.panLeftX, L.panY);
+    this.panRightButton3D?.setPosition(L.panRightX, L.panY);
 
+    this.layoutWeaponToggle();
     this.layoutWeaponSelector();
     this.layoutBoosterHud();
     this.updateWeaponHud();
@@ -1834,7 +2211,11 @@ export class GameScene extends Phaser.Scene {
     this.moveLeftButton?.destroy();
     this.moveRightButton?.destroy();
     this.fireButton3D?.destroy();
+    this.viewButton3D?.destroy();
+    this.panLeftButton3D?.destroy();
+    this.panRightButton3D?.destroy();
     this.resetMoveHeld();
+    this.resetCameraGestures();
 
     this.pauseButton3D = create3DButton(this, {
       x: L.pauseX,
@@ -1879,53 +2260,154 @@ export class GameScene extends Phaser.Scene {
       radius: L.fireRadius,
       label: 'ОГОНЬ!',
       fontSize: L.fireFontSize,
-      scheme: 'fire',
+      scheme: 'fireAction',
       enabled: this.fireButtonEnabled,
       onClick: () => {
         if (this.isPlayerControl()) this.launchShot('player');
       },
     });
+    this.viewButton3D = create3DButton(this, {
+      x: L.viewButtonX,
+      y: L.viewButtonY,
+      width: L.viewButtonWidth,
+      height: L.viewButtonHeight,
+      radius: L.viewButtonRadius,
+      label: 'ОБЗОР',
+      fontSize: L.viewButtonFontSize,
+      scheme: 'secondary',
+      onClick: () => {
+        if (this.triggerCameraOverview()) this.playUiClick();
+      },
+    });
+    this.panLeftButton3D = create3DButton(this, {
+      x: L.panLeftX,
+      y: L.panY,
+      width: L.panWidth,
+      height: L.panHeight,
+      radius: L.panRadius,
+      label: '◀',
+      fontSize: L.panFontSize,
+      scheme: 'secondary',
+    });
+    this.panRightButton3D = create3DButton(this, {
+      x: L.panRightX,
+      y: L.panY,
+      width: L.panWidth,
+      height: L.panHeight,
+      radius: L.panRadius,
+      label: '▶',
+      fontSize: L.panFontSize,
+      scheme: 'secondary',
+    });
+    this.suppressAimForHudButton(this.viewButton3D);
+    this.suppressAimForHudButton(this.panLeftButton3D);
+    this.suppressAimForHudButton(this.panRightButton3D);
+    this.bindCameraPanButton(this.panLeftButton3D, -1);
+    this.bindCameraPanButton(this.panRightButton3D, 1);
     this.hudRoot.add([
       this.pauseButton3D.root,
       this.moveLeftButton.root,
       this.moveRightButton.root,
       this.fireButton3D.root,
+      this.panLeftButton3D.root,
+      this.panRightButton3D.root,
+      this.viewButton3D.root,
     ]);
     this.bindMoveButton(this.moveLeftButton, 'left');
     this.bindMoveButton(this.moveRightButton, 'right');
+    if (this.weaponSelectorBackdrop) {
+      this.hudRoot.bringToTop(this.weaponSelectorBackdrop);
+    }
     if (this.weaponSelectorRoot) {
       this.hudRoot.bringToTop(this.weaponSelectorRoot);
     }
   }
 
-  /** Позиции строк и панели селектора оружия (высота зависит от числа строк и экрана). */
-  private layoutWeaponSelector(): void {
-    if (!this.weaponSelectorRoot || !this.weaponSelectorPanel) return;
+  /** Размер интерактивного прямоугольника и его хитбокса (Phaser Shape input). */
+  private resizeHitArea(
+    rect: Phaser.GameObjects.Rectangle,
+    width: number,
+    height: number,
+  ): void {
+    rect.setSize(width, height);
+    const hit = rect.input?.hitArea;
+    if (hit instanceof Phaser.Geom.Rectangle) {
+      hit.setSize(width, height);
+    }
+  }
+
+  /** Позиционирует кнопку выбора оружия: скрим, стрелки, квадратная иконка и бейдж. */
+  private layoutWeaponToggle(): void {
+    if (!this.weaponToggleRoot) return;
     const L = this.hud;
-    this.weaponSelectorRoot.setPosition(L.selectorX, L.selectorY);
+    this.weaponToggleRoot.setPosition(L.weaponToggleX, L.weaponToggleY);
+    this.weaponToggleArrowIcon
+      .setPosition(L.weaponToggleArrowOffsetX, L.weaponToggleArrowOffsetY)
+      .setDisplaySize(L.weaponToggleArrowSize, L.weaponToggleArrowSize);
+    this.weaponToggleIcon
+      ?.setPosition(L.weaponToggleIconOffsetX, L.weaponToggleIconOffsetY)
+      .setDisplaySize(L.weaponToggleIconSize, L.weaponToggleIconSize);
+    this.weaponToggleAmmoText
+      .setPosition(L.weaponToggleBadgeOffsetX, L.weaponToggleBadgeOffsetY)
+      .setFontSize(L.weaponToggleBadgeFontSize);
+    this.resizeHitArea(this.weaponToggleHitArea, L.weaponToggleWidth, L.weaponToggleHeight);
+  }
+
+  /** Позиции выезжающей справа панели, заголовка и карточек оружия под текущий экран. */
+  private layoutWeaponSelector(): void {
+    if (!this.weaponSelectorRoot || !this.weaponSelectorPanel || !this.weaponSelectorTitle) {
+      return;
+    }
+    const L = this.hud;
     this.drawWeaponSelectorPanel(
       this.weaponSelectorPanel,
       L.selectorWidth,
       L.selectorHeight,
       L.selectorRadius,
     );
+    this.weaponSelectorTitle
+      .setPosition(
+        -L.selectorWidth / 2 + L.selectorPadding,
+        -L.selectorHeight / 2 + L.selectorPadding + L.selectorHeaderHeight / 2,
+      )
+      .setFontSize(L.selectorTitleSize);
+    this.resizeHitArea(this.weaponSelectorHitArea, L.selectorWidth, L.selectorHeight);
+
     const rowWidth = L.selectorRowWidth;
     const rowHeight = L.selectorRowHeight;
     const iconSize = L.selectorIconSize;
-    const iconX = -rowWidth / 2 + L.selectorIconInset + iconSize / 2;
+    const iconX = -rowWidth / 2 + L.selectorRowPadding + iconSize / 2;
     const nameX = iconX + iconSize / 2 + L.selectorTextGap;
-    const statusX = rowWidth / 2 - L.selectorStatusInset;
-    const firstRowY = -L.selectorHeight / 2 + L.selectorPadding + rowHeight / 2;
+    const firstRowTop =
+      -L.selectorHeight / 2 + L.selectorPadding + L.selectorHeaderHeight;
+    const firstRowY = firstRowTop + rowHeight / 2;
+    const nameLineHeight = L.selectorNameSize * 1.2;
+    const textBlockHeight = nameLineHeight + L.selectorStarSize;
+
     this.weaponSelectorRows.forEach((row, index) => {
       const rowY = firstRowY + index * (rowHeight + L.selectorRowGap);
       row.width = rowWidth;
       row.height = rowHeight;
+      row.rowY = rowY;
+      row.iconX = iconX;
+      row.nameX = nameX;
+      row.nameY = rowY - textBlockHeight / 2 + nameLineHeight / 2;
+      row.starsX = nameX;
+      row.starsY = rowY - textBlockHeight / 2 + nameLineHeight + L.selectorStarSize / 2;
       row.background.setPosition(0, rowY);
+      row.stars.setPosition(0, 0);
       row.icon.setPosition(iconX, rowY).setDisplaySize(iconSize, iconSize);
-      row.nameText.setPosition(nameX, rowY).setFontSize(L.selectorNameSize);
-      row.statusText.setPosition(statusX, rowY).setFontSize(L.selectorStatusSize);
-      row.hitArea.setPosition(0, rowY).setSize(rowWidth, rowHeight);
+      row.nameText.setPosition(nameX, row.nameY).setFontSize(L.selectorNameSize);
+      row.statusText.setPosition(0, rowY).setFontSize(L.selectorStatusSize);
+      this.resizeHitArea(row.hitArea, rowWidth, rowHeight);
+      row.hitArea.setPosition(0, rowY);
     });
+
+    if (this.weaponSelectorBackdrop) {
+      this.weaponSelectorBackdrop.setPosition(L.cssWidth / 2, L.cssHeight / 2);
+      this.resizeHitArea(this.weaponSelectorBackdrop, L.cssWidth, L.cssHeight);
+    }
+    this.applyWeaponSelectorTransform();
   }
 
   private updateOverlayStageLayout(metrics: ViewportMetrics): void {
@@ -1936,21 +2418,20 @@ export class GameScene extends Phaser.Scene {
       this.safeArea,
     );
     this.overlayStage = stage;
-    const worldScaleX = (metrics.worldRight - metrics.worldLeft) / metrics.cssWidth;
-    const worldScaleY = (metrics.worldBottom - metrics.worldTop) / metrics.cssHeight;
-    const baseX = metrics.worldLeft + stage.offsetX * worldScaleX;
-    const baseY = metrics.worldTop + stage.offsetY * worldScaleY;
-    const rootScaleX = stage.scale * worldScaleX;
-    const rootScaleY = stage.scale * worldScaleY;
+    const view = this.getCameraViewRect() ?? {
+      left: metrics.worldLeft,
+      top: metrics.worldTop,
+      right: metrics.worldRight,
+      bottom: metrics.worldBottom,
+      width: metrics.worldRight - metrics.worldLeft,
+      height: metrics.worldBottom - metrics.worldTop,
+    };
+    this.applyOverlayPositions(view, metrics, stage);
     const layers = [this.menuOverlay, this.pauseOverlay, this.settingsOverlay];
     for (const layer of layers) {
-      layer.root.setPosition(baseX, baseY);
-      layer.root.setScale(rootScaleX, rootScaleY);
       this.drawOverlayShade(layer.shade, layer.shadeAlpha, stage);
     }
     if (this.resultLayer) {
-      this.resultLayer.setPosition(baseX, baseY);
-      this.resultLayer.setScale(rootScaleX, rootScaleY);
       if (this.resultShadeGraphics) {
         this.drawOverlayShade(this.resultShadeGraphics, RESULT_UI.shadeAlpha, stage);
       }
@@ -2103,7 +2584,7 @@ export class GameScene extends Phaser.Scene {
       this.fuelLabelText,
     ]);
 
-    this.createWeaponCard();
+    this.createWeaponToggle();
     this.rebuildHudButtons();
     this.createWeaponSelector();
     this.createBoosterHud();
@@ -2179,78 +2660,244 @@ export class GameScene extends Phaser.Scene {
     button.hitArea.on('pointerout', () => setHeld(false));
   }
 
-  /** Карточка активного оружия (нажатие открывает селектор). */
-  private createWeaponCard(): void {
-    const L = this.hud;
-    this.weaponCardRoot = this.add.container(L.cardX, L.cardY);
-    this.hudRoot.add(this.weaponCardRoot);
-    this.weaponCardGraphics = this.add.graphics();
-    this.weaponCardRoot.add(this.weaponCardGraphics);
-    this.weaponCardBadgeGraphics = this.add.graphics();
-    this.weaponCardRoot.add(this.weaponCardBadgeGraphics);
-    this.weaponCardAmmoText = this.add
-      .text(0, 0, '', textStyle(L.cardBadgeFontSize, UI.textLight))
-      .setOrigin(0.5, 0.5);
-    this.weaponCardRoot.add(this.weaponCardAmmoText);
+  /** Клик по HUD-кнопке камеры не должен одновременно менять прицел. */
+  private suppressAimForHudButton(button: Button3D): void {
+    button.hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.aimSuppressedPointerId = pointer?.id ?? -1;
+    });
+  }
 
-    this.weaponCardHitArea = this.add
-      .rectangle(0, 0, L.cardSize, L.cardSize, 0x000000, 0.001)
+  /** Удержание экранной стрелки панорамы камеры (влево/вправо). */
+  private bindCameraPanButton(button: Button3D, direction: -1 | 1): void {
+    const stop = (): void => {
+      if (this.cameraPanDir === direction) this.cameraPanDir = 0;
+    };
+    button.hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.canPlayerControlCamera()) return;
+      this.aimSuppressedPointerId = pointer?.id ?? -1;
+      this.cameraPanDir = direction;
+    });
+    button.hitArea.on('pointerup', stop);
+    button.hitArea.on('pointerout', stop);
+  }
+
+  /** Сбрасывает незавершённые жесты камеры (пауза, blur, shutdown, resize HUD). */
+  private resetCameraGestures(): void {
+    this.cameraPanDrag = null;
+    this.cameraTouchPan = null;
+    this.cameraGesturePointerIds.clear();
+    this.cameraPanDir = 0;
+  }
+
+  /** Можно ли игроку сейчас двигать камеру вручную (свой ход/отступление, бой идёт). */
+  private canPlayerControlCamera(): boolean {
+    if (this.mode !== 'playing' || this.battleEnded) return false;
+    if (this.isWeaponSelectorBlocking()) return false;
+    if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
+    if (this.turn.activeSide !== 'player') return false;
+    return (
+      this.turn.state === TURN_STATE.PLAYER_CONTROL ||
+      this.turn.state === TURN_STATE.RETREAT
+    );
+  }
+
+  /** Запуск зум-обзора всей карты (кнопка «Обзор» или колесо мыши). */
+  private triggerCameraOverview(): boolean {
+    if (this.mode !== 'playing' || this.battleEnded) return false;
+    if (this.isWeaponSelectorBlocking()) return false;
+    if (this.turn.state === TURN_STATE.BATTLE_END || !this.cameraController) return false;
+    this.cameraController.triggerOverview();
+    return true;
+  }
+
+  /**
+   * Кнопка выбора оружия слева вплотную от «ОГОНЬ!»: единый тёмный скрим с выступом влево,
+   * белые стрелки смены оружия, квадратная иконка текущего оружия и бейдж боезапаса.
+   */
+  private createWeaponToggle(): void {
+    const L = this.hud;
+    this.weaponToggleRoot = this.add.container(L.weaponToggleX, L.weaponToggleY);
+    this.hudRoot.add(this.weaponToggleRoot);
+    this.weaponToggleGraphics = this.add.graphics();
+    this.weaponToggleRoot.add(this.weaponToggleGraphics);
+    this.weaponToggleArrowIcon = SpriteFactory.createWeaponSwitchIcon(
+      this,
+      L.weaponToggleArrowSize,
+    );
+    this.weaponToggleArrowIcon.setPosition(
+      L.weaponToggleArrowOffsetX,
+      L.weaponToggleArrowOffsetY,
+    );
+    this.weaponToggleRoot.add(this.weaponToggleArrowIcon);
+    this.weaponToggleIcon = null;
+    this.weaponToggleWeaponId = '';
+    this.weaponToggleBadgeGraphics = this.add.graphics();
+    this.weaponToggleRoot.add(this.weaponToggleBadgeGraphics);
+    this.weaponToggleAmmoText = this.add
+      .text(
+        L.weaponToggleBadgeOffsetX,
+        L.weaponToggleBadgeOffsetY,
+        '',
+        textStyle(L.weaponToggleBadgeFontSize, UI.textLight),
+      )
+      .setOrigin(0.5, 0.5);
+    this.weaponToggleRoot.add(this.weaponToggleAmmoText);
+
+    this.weaponToggleHitArea = this.add
+      .rectangle(0, 0, L.weaponToggleWidth, L.weaponToggleHeight, 0x000000, 0.001)
       .setInteractive({ useHandCursor: true });
-    this.weaponCardHitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+    this.weaponToggleHitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.aimSuppressedPointerId = pointer?.id ?? -1;
       this.toggleWeaponSelector();
     });
-    this.weaponCardRoot.add(this.weaponCardHitArea);
-
-    this.weaponCardIcon = null;
-    this.weaponCardWeaponId = '';
-    this.weaponSelectorOpen = false;
-    this.fireButtonEnabled = false;
+    this.weaponToggleRoot.add(this.weaponToggleHitArea);
+    this.layoutWeaponToggle();
   }
 
-  /** Скрытая панель выбора оружия: строки по ростору игрока (мета 4–6, legacy 3). */
+  /** Меняет SVG-иконку на кнопке выбора оружия (пересоздаёт Image из SpriteFactory). */
+  private setWeaponToggleIcon(weaponId: string): void {
+    if (!this.weaponToggleRoot) return;
+    if (this.weaponToggleIcon) {
+      this.weaponToggleIcon.destroy();
+      this.weaponToggleIcon = null;
+    }
+    const icon = SpriteFactory.createWeaponIcon(
+      this,
+      weaponId,
+      this.hud.weaponToggleIconSize,
+    );
+    icon.setPosition(
+      this.hud.weaponToggleIconOffsetX,
+      this.hud.weaponToggleIconOffsetY,
+    );
+    this.weaponToggleRoot.addAt(icon, 2);
+    this.weaponToggleIcon = icon;
+  }
+
+  /** Фон кнопки выбора оружия: тёмный скрим, квадратная плитка под иконку и бейдж боезапаса. */
+  private drawWeaponToggle(available: boolean): void {
+    if (!this.weaponToggleRoot) return;
+    const L = this.hud;
+    const g = this.weaponToggleGraphics;
+    const w = L.weaponToggleWidth;
+    const h = L.weaponToggleHeight;
+    const radius = Math.min(L.weaponToggleRadius, w / 2, h / 2);
+    g.clear();
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, radius);
+
+    const iconLeft = L.weaponToggleIconOffsetX - L.weaponToggleIconSize / 2;
+    const iconTop = L.weaponToggleIconOffsetY - L.weaponToggleIconSize / 2;
+    g.fillStyle(HUD_SCRIM_COLOR, 0.45);
+    g.fillRoundedRect(
+      iconLeft,
+      iconTop,
+      L.weaponToggleIconSize,
+      L.weaponToggleIconSize,
+      Math.min(L.weaponToggleIconRadius, L.weaponToggleIconSize / 2),
+    );
+
+    const badge = this.weaponToggleBadgeGraphics;
+    badge.clear();
+    const badgeSize = L.weaponToggleBadgeSize;
+    badge.fillStyle(HUD_SCRIM_COLOR, 0.92);
+    badge.fillRoundedRect(
+      L.weaponToggleBadgeOffsetX - badgeSize / 2,
+      L.weaponToggleBadgeOffsetY - badgeSize / 2,
+      badgeSize,
+      badgeSize,
+      L.weaponToggleBadgeRadius,
+    );
+
+    this.weaponToggleIcon?.setAlpha(available ? 1 : 0.55);
+    this.weaponToggleArrowIcon.setAlpha(available ? 1 : 0.7);
+    this.weaponToggleAmmoText.setColor(UI.textLight);
+  }
+
+  /** Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ»: затемнение, заголовок и карточки оружия. */
   private createWeaponSelector(): void {
     const L = this.hud;
+    this.weaponSelectorBackdrop = this.add
+      .rectangle(L.cssWidth / 2, L.cssHeight / 2, L.cssWidth, L.cssHeight, 0x05070d, 1)
+      .setVisible(false)
+      .setAlpha(0)
+      .setInteractive();
+    this.weaponSelectorBackdrop.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.aimSuppressedPointerId = pointer?.id ?? -1;
+      this.closeWeaponSelector();
+    });
+    this.hudRoot.add(this.weaponSelectorBackdrop);
+
     this.weaponSelectorRoot = this.add.container(L.selectorX, L.selectorY).setVisible(false);
     this.hudRoot.add(this.weaponSelectorRoot);
+
     this.weaponSelectorPanel = this.add.graphics();
     this.weaponSelectorRoot.add(this.weaponSelectorPanel);
 
+    // Клик по пустому месту самой панели не закрывает её и не пробивает в прицел.
+    this.weaponSelectorHitArea = this.add
+      .rectangle(0, 0, L.selectorWidth, L.selectorHeight, 0x000000, 0.001)
+      .setInteractive();
+    this.weaponSelectorHitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.aimSuppressedPointerId = pointer?.id ?? -1;
+    });
+    this.weaponSelectorRoot.add(this.weaponSelectorHitArea);
+
+    this.weaponSelectorTitle = this.add
+      .text(
+        -L.selectorWidth / 2 + L.selectorPadding,
+        -L.selectorHeight / 2 + L.selectorPadding + L.selectorHeaderHeight / 2,
+        'ВЫБЕРИТЕ ОРУЖИЕ',
+        textStyle(L.selectorTitleSize, UI.textLight, { fontStyle: '800' }),
+      )
+      .setOrigin(0, 0.5);
+    this.weaponSelectorRoot.add(this.weaponSelectorTitle);
+
     this.weaponSelectorRows = [];
-    this.playerWeapons.forEach((weapon, index) => {
+    this.playerWeapons.forEach((weapon) => {
       const background = this.add.graphics();
+      const stars = this.add.graphics();
       const icon = SpriteFactory.createWeaponIcon(this, weapon.id, L.selectorIconSize);
       const nameText = this.add
-        .text(0, 0, `${index + 1}. ${weapon.name}`, textStyle(L.selectorNameSize, UI.textLight))
+        .text(0, 0, weapon.name, textStyle(L.selectorNameSize, UI.textLight))
         .setOrigin(0, 0.5);
       const statusText = this.add
-        .text(0, 0, '', textStyle(L.selectorStatusSize, UI.textMuted))
+        .text(0, 0, '', textStyle(L.selectorStatusSize, UI.textLight))
         .setOrigin(1, 0.5);
       const hitArea = this.add
         .rectangle(0, 0, L.selectorRowWidth, L.selectorRowHeight, 0x000000, 0.001)
         .setInteractive({ useHandCursor: true });
       hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-        // Клик по строке селектора не должен одновременно целиться в ту же точку.
+        // Клик по карточке не должен одновременно целиться в ту же точку.
         this.aimSuppressedPointerId = pointer?.id ?? -1;
         this.onWeaponRowClick(weapon);
       });
 
-      this.weaponSelectorRoot?.add([background, icon, nameText, statusText, hitArea]);
+      this.weaponSelectorRoot?.add([background, stars, icon, nameText, statusText, hitArea]);
       this.weaponSelectorRows.push({
         weapon,
         background,
+        stars,
         hitArea,
         icon,
         nameText,
         statusText,
         width: L.selectorRowWidth,
         height: L.selectorRowHeight,
+        rowY: 0,
+        iconX: 0,
+        nameX: 0,
+        nameY: 0,
+        starsX: 0,
+        starsY: 0,
       });
     });
+    this.weaponSelectorOpen = false;
+    this.weaponSelectorProgress = 0;
     this.layoutWeaponSelector();
   }
 
-  /** Фон панели выбора оружия: лёгкая тень и нейтральная тёмная scrim-подложка без рамки. */
+  /** Фон панели «ВЫБЕРИТЕ ОРУЖИЕ»: тёмно-фиолетовый скрим с мягким диагональным паттерном. */
   private drawWeaponSelectorPanel(
     g: Phaser.GameObjects.Graphics,
     width: number,
@@ -2259,142 +2906,204 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const halfW = width / 2;
     const halfH = height / 2;
+    const left = -halfW;
+    const top = -halfH;
     g.clear();
-    g.fillStyle(0x000000, 0.28);
-    g.fillRoundedRect(-halfW, -halfH + 5, width, height, radius);
-    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
-    g.fillRoundedRect(-halfW, -halfH, width, height, radius);
-  }
+    // Мягкая тень влево от панели.
+    g.fillStyle(0x000000, 0.32);
+    g.fillRoundedRect(left - 8, top + 4, width, height, radius);
+    // Полупрозрачная фиолетово-тёмная основа с вертикальным градиентом.
+    g.fillStyle(0x171128, 0.9);
+    g.fillRoundedRect(left, top, width, height, radius);
+    g.fillGradientStyle(0x33235f, 0x33235f, 0x171128, 0x171128, 0.9, 0.9, 0.9, 0.9);
+    g.fillRoundedRect(left, top, width, height, radius);
 
-  /** Рисует фон карточки активного оружия и скруглённый квадратный бейдж боезапаса. */
-  private drawWeaponCard(available: boolean): void {
-    if (!this.weaponCardRoot) return;
-    const L = this.hud;
-    const s = L.controlScale;
-    const g = this.weaponCardGraphics;
-    const size = L.cardSize;
-    const half = size / 2;
-    const radius = Math.min(L.cardRadius, size / 2);
-    const edge = 4 * s;
-    const faceHeight = size - edge;
-    const faceRadius = Math.min(radius, faceHeight / 2);
-
-    g.clear();
-    // Тёмная нижняя грань и нейтральная scrim-подложка карточки.
-    g.fillStyle(toPhaserColor(UI.panelEdge), 1);
-    g.fillRoundedRect(-half, -half, size, size, radius);
-    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
-    g.fillRoundedRect(-half, -half, size, faceHeight, faceRadius);
-    g.fillStyle(0xffffff, 0.08);
-    g.fillRoundedRect(
-      -half + 5 * s,
-      -half + 4 * s,
-      size - 10 * s,
-      faceHeight * 0.3,
-      Math.max(2, faceRadius - 5 * s),
-    );
-    // Аккуратный акцент только при открытом селекторе.
-    if (this.weaponSelectorOpen) {
-      g.lineStyle(2, toPhaserColor(UI.green), 0.9);
-      g.strokeRoundedRect(
-        -half + 1,
-        -half + 1,
-        size - 2,
-        faceHeight - 2,
-        Math.max(0, faceRadius - 1),
-      );
+    // Диагональные полосы 45° внутри центральной области (не залезают в скруглённые углы).
+    const innerLeft = left + radius;
+    const innerRight = left + width - radius;
+    const innerTop = top + radius;
+    const innerBottom = top + height - radius;
+    const stripeWidth = 10;
+    const period = 34;
+    g.lineStyle(stripeWidth, 0xffffff, 0.045);
+    const minC = innerLeft - innerBottom;
+    const maxC = innerRight - innerTop;
+    for (let c = minC; c <= maxC; c += period) {
+      const yStart = Math.max(innerTop, innerLeft - c);
+      const yEnd = Math.min(innerBottom, innerRight - c);
+      if (yEnd - yStart <= 1) continue;
+      g.lineBetween(c + yStart, yStart, c + yEnd, yEnd);
     }
-
-    // Бейдж боезапаса (скруглённый квадрат) в правом верхнем углу поверх иконки.
-    const badgeR = L.cardBadgeRadius;
-    const badgeX = half - badgeR - L.cardBadgeInset;
-    const badgeY = -half + badgeR + L.cardBadgeInset;
-    const badgeRadius = Math.min(6, badgeR);
-    const badge = this.weaponCardBadgeGraphics;
-    badge.clear();
-    badge.fillStyle(toPhaserColor(UI.hpBack), 0.94);
-    badge.fillRoundedRect(
-      badgeX - badgeR,
-      badgeY - badgeR,
-      badgeR * 2,
-      badgeR * 2,
-      badgeRadius,
-    );
-    badge.lineStyle(
-      1.5,
-      toPhaserColor(available ? UI.textLight : UI.textMuted),
-      available ? 0.8 : 0.4,
-    );
-    badge.strokeRoundedRect(
-      badgeX - badgeR + 0.75,
-      badgeY - badgeR + 0.75,
-      badgeR * 2 - 1.5,
-      badgeR * 2 - 1.5,
-      Math.max(0, badgeRadius - 0.75),
-    );
-    this.weaponCardAmmoText.setPosition(badgeX, badgeY);
-    this.weaponCardAmmoText.setColor(available ? UI.textLight : UI.textMuted);
-    this.weaponCardRoot.setAlpha(available ? 1 : 0.72);
   }
 
-  /** Меняет SVG-иконку на карточке активного оружия (пересоздаёт Image из SpriteFactory). */
-  private setWeaponCardIcon(weaponId: string): void {
-    if (!this.weaponCardRoot) return;
-    if (this.weaponCardIcon) {
-      this.weaponCardIcon.destroy();
-      this.weaponCardIcon = null;
-    }
-    const icon = SpriteFactory.createWeaponIcon(
-      this,
-      weaponId,
-      this.hud.cardIconSize,
-    );
-    icon.setPosition(0, this.hud.cardIconOffsetY);
-    this.weaponCardRoot.addAt(icon, 1);
-    this.weaponCardIcon = icon;
-  }
-
-  /** Стиль строки панели выбора оружия: выбранная — лаймовый акцент, недоступная — приглушена. */
+  /**
+   * Карточка оружия в панели: тёмное затемнение, подсветка выбранного (без цветной рамки),
+   * квадратная full-bleed иконка, компактный бейдж боезапаса.
+   */
   private drawWeaponSelectorRow(
     row: WeaponSelectorRowView,
     selected: boolean,
     available: boolean,
+    level: number,
   ): void {
+    const L = this.hud;
     const g = row.background;
     const w = row.width;
     const h = row.height;
     const halfW = w / 2;
     const halfH = h / 2;
-    const radius = this.hud.selectorRowRadius;
+    const radius = Math.min(L.selectorRowRadius, halfW, halfH);
 
     g.clear();
+    g.fillStyle(HUD_SCRIM_COLOR, selected || available ? 0.45 : 0.3);
+    g.fillRoundedRect(-halfW, -halfH, w, h, radius);
     if (selected) {
-      g.fillStyle(toPhaserColor(UI.green), 0.24);
+      // Яркая бело-голубая подсветка выбранного оружия + светлая полоса слева.
+      g.fillStyle(toPhaserColor(UI.hpPlayerLight), 0.22);
       g.fillRoundedRect(-halfW, -halfH, w, h, radius);
-      g.fillStyle(toPhaserColor(UI.green), 1);
-      g.fillRoundedRect(-halfW + 4, -halfH + 7, 4, Math.max(2, h - 14), 2);
-    } else if (available) {
-      g.fillStyle(0xffffff, 0.08);
+      g.fillStyle(0xffffff, 0.1);
       g.fillRoundedRect(-halfW, -halfH, w, h, radius);
-    } else {
-      g.fillStyle(0x000000, 0.28);
-      g.fillRoundedRect(-halfW, -halfH, w, h, radius);
+      const stripeHeight = Math.max(4, h - Math.max(10, h * 0.28));
+      g.fillStyle(0xe0f2fe, 0.95);
+      g.fillRoundedRect(
+        -halfW + 3,
+        -stripeHeight / 2,
+        Math.max(3, Math.min(4, w * 0.02)),
+        stripeHeight,
+        Math.min(2, stripeHeight / 2),
+      );
+    }
+
+    // Квадратная плитка под иконкой (скругление 8, без рамки).
+    const iconLeft = row.iconX - L.selectorIconSize / 2;
+    const iconTop = -L.selectorIconSize / 2;
+    g.fillStyle(HUD_SCRIM_COLOR, 0.45);
+    g.fillRoundedRect(
+      iconLeft,
+      iconTop,
+      L.selectorIconSize,
+      L.selectorIconSize,
+      Math.min(L.selectorIconRadius, L.selectorIconSize / 2),
+    );
+
+    // Компактный бейдж боезапаса/статуса справа от названия.
+    const badgePadX = 6;
+    const badgeHeight = Math.min(
+      Math.max(12, h - 4),
+      Math.max(L.selectorStatusSize + 8, 20),
+    );
+    const badgeWidth = Math.max(
+      L.selectorStatusSize * 1.6,
+      row.statusText.width + badgePadX * 2,
+    );
+    const badgeRight = halfW - L.selectorStatusInset;
+    const badgeLeft = badgeRight - badgeWidth;
+    g.fillStyle(HUD_SCRIM_COLOR, 0.75);
+    g.fillRoundedRect(
+      badgeLeft,
+      -badgeHeight / 2,
+      badgeWidth,
+      badgeHeight,
+      Math.min(6, badgeHeight / 2),
+    );
+    row.statusText.setPosition(badgeRight - badgePadX, row.rowY);
+
+    this.drawWeaponStars(row, level);
+  }
+
+  /** 5 звёзд прокачки под названием: прокачанные золотые, остальные тёмные. */
+  private drawWeaponStars(row: WeaponSelectorRowView, level: number): void {
+    const L = this.hud;
+    const g = row.stars;
+    g.clear();
+    const states = getWeaponStarStates(level);
+    const size = L.selectorStarSize;
+    const gap = L.selectorStarGap;
+    const outer = size / 2;
+    const inner = outer * 0.45;
+    for (let index = 0; index < states.length; index += 1) {
+      const cx = row.starsX + index * (size + gap) + outer;
+      const points = buildStarPoints(cx, row.starsY, outer, inner, 5);
+      g.fillStyle(
+        states[index] ? toPhaserColor(UI.gold) : HUD_SCRIM_COLOR,
+        states[index] ? 1 : 0.8,
+      );
+      g.fillPoints(points, true);
     }
   }
 
-  /** Открывает/закрывает панель выбора оружия по клику на карточку активного оружия. */
+  /** Панель выбора оружия открыта или ещё доезжает — блокирует прицел и камеру. */
+  private isWeaponSelectorBlocking(): boolean {
+    return this.weaponSelectorOpen || this.weaponSelectorProgress > 0.001;
+  }
+
+  private setWeaponSelectorRowsInteractive(enabled: boolean): void {
+    for (const row of this.weaponSelectorRows) {
+      if (row.hitArea.input) row.hitArea.input.enabled = enabled;
+    }
+  }
+
+  /** Ставит панель и затемнение по прогрессу выезда от правого края экрана. */
+  private applyWeaponSelectorTransform(): void {
+    if (!this.weaponSelectorRoot || !this.hud) return;
+    const L = this.hud;
+    const eased = easeOutCubic(this.weaponSelectorProgress);
+    const x = L.selectorClosedX + (L.selectorX - L.selectorClosedX) * eased;
+    this.weaponSelectorRoot.setPosition(x, L.selectorY);
+    this.weaponSelectorBackdrop?.setAlpha(eased * WEAPON_SELECTOR_ANIM.backdropAlpha);
+  }
+
+  /** Плавная ручная анимация выезда/закрытия панели (не зависит от paused tweens). */
+  private updateWeaponSelectorAnimation(deltaMs: number): void {
+    if (!this.weaponSelectorRoot) return;
+    const target = this.weaponSelectorOpen ? 1 : 0;
+    if (this.weaponSelectorProgress === target) {
+      if (target === 0) {
+        this.weaponSelectorRoot.setVisible(false);
+        this.weaponSelectorBackdrop?.setVisible(false);
+      }
+      return;
+    }
+    const safeDelta = Number.isFinite(deltaMs) && deltaMs > 0 ? deltaMs : 0;
+    const step = safeDelta / WEAPON_SELECTOR_ANIM.durationMs;
+    this.weaponSelectorProgress =
+      this.weaponSelectorProgress < target
+        ? Math.min(target, this.weaponSelectorProgress + step)
+        : Math.max(target, this.weaponSelectorProgress - step);
+    this.weaponSelectorRoot.setVisible(true);
+    this.weaponSelectorBackdrop?.setVisible(true);
+    this.applyWeaponSelectorTransform();
+    if (this.weaponSelectorProgress === 0 && target === 0) {
+      this.weaponSelectorRoot.setVisible(false);
+      this.weaponSelectorBackdrop?.setVisible(false);
+    }
+  }
+
+  /** Открывает/закрывает выезжающую панель выбора оружия по кнопке со стрелками. */
   private toggleWeaponSelector(): void {
     if (!this.isPlayerControl() || !this.weaponSelectorRoot) return;
-    this.weaponSelectorOpen = !this.weaponSelectorOpen;
-    this.weaponSelectorRoot.setVisible(this.weaponSelectorOpen);
+    if (this.weaponSelectorOpen) {
+      this.closeWeaponSelector();
+      return;
+    }
+    this.weaponSelectorOpen = true;
+    this.resetCameraGestures();
+    this.weaponSelectorBackdrop?.setVisible(true);
+    this.weaponSelectorRoot.setVisible(true);
+    this.weaponSelectorRoot.setPosition(this.hud.selectorClosedX, this.hud.selectorY);
+    this.applyWeaponSelectorTransform();
     this.updateWeaponHud();
   }
 
-  /** Закрывает панель выбора оружия (без перерисовки HUD). */
+  /** Закрывает панель; плавный выезд вправо доводится в updateWeaponSelectorAnimation. */
   private closeWeaponSelector(): void {
     if (!this.weaponSelectorOpen) return;
     this.weaponSelectorOpen = false;
-    this.weaponSelectorRoot?.setVisible(false);
+    this.setWeaponSelectorRowsInteractive(false);
+    if (this.weaponSelectorProgress <= 0) {
+      this.weaponSelectorRoot?.setVisible(false);
+      this.weaponSelectorBackdrop?.setVisible(false);
+    }
   }
 
   private onWeaponRowClick(weapon: WeaponConfig): void {
@@ -2402,59 +3111,65 @@ export class GameScene extends Phaser.Scene {
     this.selectPlayerWeapon(weapon);
   }
 
-  /** Перерисовывает карточку активного оружия и строки панели выбора. */
+  /** Перерисовывает кнопку выбора оружия, бейдж боезапаса и карточки панели. */
   private updateWeaponHud(): void {
-    if (!this.weaponCardRoot || !this.weaponSelectorRoot) return;
+    if (!this.weaponToggleRoot || !this.weaponSelectorRoot) return;
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
     const active = this.playerWeapon;
     const activeUnlocked = isWeaponUnlocked(active, ownTurn);
     const activeAvailable = canUseWeapon(active, this.playerAmmo, ownTurn);
 
-    if (this.weaponCardWeaponId !== active.id) {
-      this.weaponCardWeaponId = active.id;
-      this.setWeaponCardIcon(active.id);
+    if (this.weaponToggleWeaponId !== active.id) {
+      this.weaponToggleWeaponId = active.id;
+      this.setWeaponToggleIcon(active.id);
     }
-    this.drawWeaponCard(activeAvailable);
+    this.drawWeaponToggle(activeAvailable);
     const activeRemaining = this.playerAmmo[active.id] ?? 0;
-    if (!activeUnlocked) {
-      this.weaponCardAmmoText.setText('—');
-    } else if (active.ammo === -1) {
-      this.weaponCardAmmoText.setText('∞');
-    } else {
-      this.weaponCardAmmoText.setText(`${Math.max(0, activeRemaining)}`);
-    }
+    this.weaponToggleAmmoText.setText(
+      getWeaponToggleAmmoText(active, activeRemaining, activeUnlocked),
+    );
 
     const playerControl = this.isPlayerControl();
-    for (let index = 0; index < this.weaponSelectorRows.length; index += 1) {
-      const row = this.weaponSelectorRows[index];
-      if (!row) continue;
+    const rowsInteractive = playerControl && this.weaponSelectorOpen;
+    for (const row of this.weaponSelectorRows) {
       const weapon = row.weapon;
       const unlocked = isWeaponUnlocked(weapon, ownTurn);
       const available = canUseWeapon(weapon, this.playerAmmo, ownTurn);
       const selected = active.id === weapon.id;
       const remaining = this.playerAmmo[weapon.id] ?? 0;
       const loadoutWeapon = this.getPlayerWeaponEntry(weapon.id);
-      const levelSuffix =
-        loadoutWeapon && loadoutWeapon.level > 0 ? ` ${'◆'.repeat(loadoutWeapon.level)}` : '';
-      row.nameText.setText(`${index + 1}. ${weapon.name}${levelSuffix}`);
+      const level = clampWeaponLevel(loadoutWeapon?.level ?? 0);
+      const badge = getWeaponAmmoBadge(weapon, remaining, unlocked);
 
-      if (!unlocked) {
-        row.statusText.setText(`Ход ${weapon.turnDelay}`);
-      } else if (weapon.ammo === -1) {
-        row.statusText.setText('∞');
-      } else {
-        row.statusText.setText(`${Math.max(0, remaining)}`);
+      row.statusText.setText(badge.text);
+      row.nameText.setFontSize(this.hud.selectorNameSize);
+      row.nameText.setText(loadoutWeapon?.name ?? weapon.name);
+      // Длинное название не залезает на бейдж боезапаса: слегка ужимаем шрифт строки.
+      const badgeWidth = Math.max(
+        this.hud.selectorStatusSize * 1.6,
+        row.statusText.width + 12,
+      );
+      const nameMaxWidth =
+        row.width / 2 - this.hud.selectorStatusInset - badgeWidth - 6 - row.nameX;
+      if (nameMaxWidth > 0 && row.nameText.width > nameMaxWidth) {
+        const fitted = Math.max(
+          8,
+          Math.floor(
+            this.hud.selectorNameSize * (nameMaxWidth / row.nameText.width),
+          ),
+        );
+        row.nameText.setFontSize(fitted);
       }
-
       row.nameText.setColor(UI.textLight);
       row.statusText.setColor(UI.textLight);
-      row.nameText.setAlpha(selected || available ? 1 : 0.55);
-      row.statusText.setAlpha(selected || available ? 1 : 0.55);
-      row.icon.setAlpha(available ? 1 : 0.35);
-      this.drawWeaponSelectorRow(row, selected, available);
+      const textAlpha = available || selected ? 1 : 0.55;
+      row.nameText.setAlpha(textAlpha);
+      row.statusText.setAlpha(textAlpha);
+      row.icon.setAlpha(available ? 1 : 0.45);
+      this.drawWeaponSelectorRow(row, selected, available, level);
 
       if (row.hitArea.input) {
-        row.hitArea.input.enabled = available && playerControl && this.weaponSelectorOpen;
+        row.hitArea.input.enabled = available && rowsInteractive;
       }
     }
   }
@@ -2827,7 +3542,7 @@ export class GameScene extends Phaser.Scene {
       shotsFired > 0 ? `${Math.round((100 * shotsHit) / shotsFired)}%` : '—';
     this.resultTurnsText.setText(`${this.turn.turnNumber}`);
     this.resultAccuracyText.setText(accuracy);
-    this.resultDamageText.setText(`${damageDealt}`);
+    this.resultDamageText.setText(formatBattleNumber(damageDealt));
   }
 
   /** Оверлеи меню, паузы и настроек: создаются один раз в create(), скрыты по умолчанию. */
@@ -3344,6 +4059,8 @@ export class GameScene extends Phaser.Scene {
   private showMenuOverlay(): void {
     this.setLayerVisible(this.pauseOverlay, false);
     this.setLayerVisible(this.settingsOverlay, false);
+    this.cameraController?.pause();
+    this.resetCameraGestures();
     const hasProgress = this.hasCampaignProgress();
     this.menuRestartButton.setVisible(hasProgress);
     const settingsY = hasProgress ? MENU_UI.settingsWithRestartY : MENU_UI.settingsY;
@@ -3470,6 +4187,8 @@ export class GameScene extends Phaser.Scene {
     this.mode = 'paused';
     this.time.paused = true;
     this.tweens.pauseAll();
+    this.cameraController?.pause();
+    this.resetCameraGestures();
     this.resetMoveHeld();
     this.clearGhostAim();
     this.closeWeaponSelector();
@@ -3483,6 +4202,7 @@ export class GameScene extends Phaser.Scene {
     this.mode = 'playing';
     this.setLayerVisible(this.pauseOverlay, false);
     this.resumeTimeAndTweens();
+    this.cameraController?.resume();
     this.updateTurnTimerHud();
     this.playUiClick();
   }
@@ -3735,6 +4455,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.input.keyboard) {
       throw new Error('Keyboard input is unavailable.');
     }
+    // Второй тач-указатель нужен для двухпальцевой панорамы камеры.
+    if (!this.input.pointer2) {
+      this.input.addPointer(1);
+    }
+    this.input.mouse?.disableContextMenu();
 
     this.cursors = this.input.keyboard.createCursorKeys();
     this.keys = this.input.keyboard.addKeys({
@@ -3758,10 +4483,15 @@ export class GameScene extends Phaser.Scene {
       this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SIX),
     ];
 
+    // Жесты камеры регистрируются раньше прицела: подавление указателя (правый/средний
+    // мышиный drag, два пальца) успевает сработать до handlePointerAim в том же событии.
+    this.input.on('pointerdown', this.handleCameraPointerDown, this);
+    this.input.on('pointermove', this.handleCameraPointerMove, this);
     this.input.on('pointerdown', this.handlePointerAim, this);
     this.input.on('pointermove', this.handlePointerAim, this);
     this.input.on('pointerup', this.handlePointerUp, this);
     this.input.on('pointerupoutside', this.handlePointerUp, this);
+    this.input.on('wheel', this.handlePointerWheel, this);
     this.input.once('pointerdown', this.handleFirstGesture, this);
     this.input.keyboard.once('keydown', this.handleFirstGesture, this);
     this.game.events.on(Phaser.Core.Events.BLUR, this.handleBlur, this);
@@ -3790,20 +4520,28 @@ export class GameScene extends Phaser.Scene {
     this.hudPillFuel = null;
     this.viewport = null;
     this.overlayStage = null;
+    this.input.off('pointerdown', this.handleCameraPointerDown, this);
+    this.input.off('pointermove', this.handleCameraPointerMove, this);
     this.input.off('pointerdown', this.handlePointerAim, this);
     this.input.off('pointermove', this.handlePointerAim, this);
     this.input.off('pointerup', this.handlePointerUp, this);
     this.input.off('pointerupoutside', this.handlePointerUp, this);
+    this.input.off('wheel', this.handlePointerWheel, this);
     this.input.off('pointerdown', this.handleFirstGesture, this);
     this.input.off('keydown', this.handleFirstGesture, this);
     this.game.events.off(Phaser.Core.Events.BLUR, this.handleBlur, this);
     this.cancelBotTurn();
     this.resetMoveHeld();
+    this.resetCameraGestures();
     this.closeWeaponSelector();
+    this.weaponSelectorOpen = false;
+    this.weaponSelectorProgress = 0;
     this.weaponSelectorRows = [];
-    this.weaponCardRoot = null;
+    this.weaponSelectorBackdrop = null;
     this.weaponSelectorRoot = null;
-    this.weaponCardIcon = null;
+    this.weaponToggleRoot = null;
+    this.weaponToggleIcon = null;
+    this.weaponToggleWeaponId = '';
     this.boosterHudRoot = null;
     this.boosterHudGraphics = null;
     this.boosterHudIcons = [];
@@ -3814,6 +4552,13 @@ export class GameScene extends Phaser.Scene {
     this.tweens.resumeAll();
     this.time.removeAllEvents();
     this.tweens.killAll();
+    // Сбрасываем hitstop/slow-mo/цепочки/зум/вспышки и возвращаем timeScale плагинов к 1.
+    this.restoreAllHitFlashes();
+    this.resetHitFlashState();
+    this.resetCombatJuiceState();
+    // После shutdown контроллер камеры уничтожен и больше не трогает Phaser-камеру.
+    this.cameraController?.destroy();
+    this.cameraController = null;
     this.clearGhostAim();
     this.settingsRows = [];
     for (const projectile of this.projectiles) projectile.sprite.destroy();
@@ -3831,6 +4576,8 @@ export class GameScene extends Phaser.Scene {
     this.frozenTurns = { player: 0, enemy: 0 };
     this.frozenAppliedTurn = { player: -1, enemy: -1 };
     this.strikeTargets = [];
+    this.biomeProps?.destroy();
+    this.ambientCritters?.destroy();
     this.background.destroy();
     this.terrainRenderer.destroy();
     this.acidRenderer.destroy();
@@ -3846,14 +4593,176 @@ export class GameScene extends Phaser.Scene {
     audio.unlock();
   }
 
-  private handlePointerUp(): void {
-    this.aimSuppressedPointerId = null;
+  private handlePointerUp(pointer?: Phaser.Input.Pointer): void {
+    const pointerId = pointer?.id;
+    if (pointerId !== undefined) {
+      if (this.aimSuppressedPointerId === pointerId) this.aimSuppressedPointerId = null;
+      this.cameraGesturePointerIds.delete(pointerId);
+      if (this.cameraPanDrag && this.cameraPanDrag.pointerId === pointerId) {
+        this.cameraPanDrag = null;
+      }
+      if (this.cameraTouchPan) {
+        this.cameraTouchPan.pointerIds = this.cameraTouchPan.pointerIds.filter(
+          (id) => id !== pointerId,
+        );
+        if (this.cameraTouchPan.pointerIds.length === 0) {
+          this.cameraTouchPan = null;
+        } else {
+          const remaining = this.getActiveTouchPointers().filter((touch) =>
+            this.cameraTouchPan?.pointerIds.includes(touch.id),
+          );
+          if (remaining.length > 0) {
+            const avg = this.getTouchAverageCssX(remaining);
+            this.cameraTouchPan.lastAvgCssX = avg;
+            this.cameraTouchPan.startAvgCssX = avg;
+          } else {
+            this.cameraTouchPan = null;
+          }
+        }
+      }
+    } else {
+      this.aimSuppressedPointerId = null;
+      this.resetCameraGestures();
+    }
+    this.cameraPanDir = 0;
     this.resetMoveHeld();
   }
 
   private handleBlur(): void {
     this.aimSuppressedPointerId = null;
+    this.resetCameraGestures();
     this.resetMoveHeld();
+  }
+
+  /** Активные тач-указатели (pointer1/pointer2) в CSS/экранных координатах. */
+  private getActiveTouchPointers(): Phaser.Input.Pointer[] {
+    const result: Phaser.Input.Pointer[] = [];
+    for (const pointer of [this.input.pointer1, this.input.pointer2]) {
+      if (pointer && pointer.isDown && pointer.wasTouch) result.push(pointer);
+    }
+    return result;
+  }
+
+  private getTouchAverageCssX(pointers: Phaser.Input.Pointer[]): number {
+    if (pointers.length === 0) return 0;
+    let sum = 0;
+    for (const pointer of pointers) {
+      sum += this.pointerToCss(pointer).x;
+    }
+    return sum / pointers.length;
+  }
+
+  private isAimPointerSuppressed(pointer: Phaser.Input.Pointer): boolean {
+    return (
+      this.aimSuppressedPointerId === pointer.id ||
+      this.cameraGesturePointerIds.has(pointer.id)
+    );
+  }
+
+  /** Сдвигает камеру вслед за пальцем/мышью: сдвиг в CSS px → мир. px с учётом зума. */
+  private panCameraByCssDelta(deltaCssX: number): void {
+    if (!this.cameraController || !Number.isFinite(deltaCssX) || deltaCssX === 0) return;
+    const viewport = this.viewport;
+    const view = this.getCameraViewRect();
+    if (!viewport || !view) return;
+    const worldDelta = -(deltaCssX / Math.max(1, viewport.cssWidth)) * view.width;
+    this.cameraController.panBy(worldDelta);
+    this.syncCameraAnchoredLayers();
+  }
+
+  /**
+   * Начало жеста камеры: правый/средний drag мыши или второй палец на тач-экране
+   * (двухпальцевая панорама). Одиночный левый drag/палец остаётся прицелом.
+   */
+  private handleCameraPointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.mode !== 'playing' || this.battleEnded) return;
+    if (!this.canPlayerControlCamera()) return;
+    if (!pointer.wasTouch && (pointer.rightButtonDown() || pointer.middleButtonDown())) {
+      const css = this.pointerToCss(pointer);
+      this.cameraGesturePointerIds.add(pointer.id);
+      this.cameraPanDrag = {
+        pointerId: pointer.id,
+        startCssX: css.x,
+        lastCssX: css.x,
+        started: false,
+      };
+      return;
+    }
+    if (pointer.wasTouch) {
+      const touches = this.getActiveTouchPointers();
+      if (touches.length >= 2 && !this.cameraTouchPan) {
+        const ids = touches.map((touch) => touch.id);
+        for (const id of ids) this.cameraGesturePointerIds.add(id);
+        const avg = this.getTouchAverageCssX(touches);
+        this.cameraTouchPan = {
+          pointerIds: ids,
+          startAvgCssX: avg,
+          lastAvgCssX: avg,
+          started: false,
+        };
+      }
+    }
+  }
+
+  /** Движение жеста камеры (drag мыши/двух пальцев) с порогом начала панорамы. */
+  private handleCameraPointerMove(pointer: Phaser.Input.Pointer): void {
+    if (this.cameraPanDrag && pointer.id === this.cameraPanDrag.pointerId) {
+      const drag = this.cameraPanDrag;
+      if (!pointer.isDown || (!pointer.rightButtonDown() && !pointer.middleButtonDown())) {
+        this.cameraPanDrag = null;
+        this.cameraGesturePointerIds.delete(drag.pointerId);
+        return;
+      }
+      if (!this.canPlayerControlCamera()) return;
+      const css = this.pointerToCss(pointer);
+      if (!drag.started) {
+        const total = css.x - drag.startCssX;
+        if (Math.abs(total) < CAMERA_CONTROL.panDragThresholdCssPx) return;
+        drag.started = true;
+        drag.lastCssX = css.x;
+        this.panCameraByCssDelta(total);
+        return;
+      }
+      const dx = css.x - drag.lastCssX;
+      drag.lastCssX = css.x;
+      this.panCameraByCssDelta(dx);
+      return;
+    }
+    if (this.cameraTouchPan && this.cameraTouchPan.pointerIds.includes(pointer.id)) {
+      if (!pointer.isDown || !this.canPlayerControlCamera()) return;
+      const pan = this.cameraTouchPan;
+      const touches = this.getActiveTouchPointers().filter((touch) =>
+        pan.pointerIds.includes(touch.id),
+      );
+      if (touches.length === 0) return;
+      const avg = this.getTouchAverageCssX(touches);
+      if (!pan.started) {
+        const total = avg - pan.startAvgCssX;
+        if (Math.abs(total) < CAMERA_CONTROL.panDragThresholdCssPx) {
+          pan.lastAvgCssX = avg;
+          return;
+        }
+        pan.started = true;
+        pan.lastAvgCssX = avg;
+        this.panCameraByCssDelta(total);
+        return;
+      }
+      const dx = avg - pan.lastAvgCssX;
+      pan.lastAvgCssX = avg;
+      this.panCameraByCssDelta(dx);
+    }
+  }
+
+  /** Колесо мыши: зум-обзор всей карты (как кнопка «Обзор»). */
+  private handlePointerWheel(
+    _pointer: Phaser.Input.Pointer,
+    _currentlyOver: Phaser.GameObjects.GameObject[],
+    _deltaX: number,
+    deltaY: number,
+    _deltaZ: number,
+  ): void {
+    if (!Number.isFinite(deltaY) || deltaY === 0) return;
+    this.triggerCameraOverview();
   }
 
   private resetMoveHeld(): void {
@@ -3885,6 +4794,7 @@ export class GameScene extends Phaser.Scene {
   /** Горизонтальное движение танка игрока с расходом топлива и привязкой к рельефу. */
   private handleMovement(dt: number): void {
     if (!this.canPlayerMove() || this.playerFuel <= 0) return;
+    if (this.isWeaponSelectorBlocking()) return;
 
     const left = this.moveLeftKey.isDown || this.moveLeftHeld;
     const right = this.moveRightKey.isDown || this.moveRightHeld;
@@ -3933,20 +4843,43 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  /** CSS-пиксели экрана → логические координаты мира 960×640 (с учётом камеры). */
+  /** CSS-пиксели экрана → логические координаты мира (через живой worldView камеры). */
   private cssToWorld(cssX: number, cssY: number): { x: number; y: number } {
     const viewport = this.viewport;
     if (!viewport) return { x: cssX, y: cssY };
+    const view = this.getCameraViewRect();
+    if (view) {
+      return {
+        x: view.left + (cssX / Math.max(1, viewport.cssWidth)) * view.width,
+        y: view.top + (cssY / Math.max(1, viewport.cssHeight)) * view.height,
+      };
+    }
     return {
       x: viewport.worldLeft + cssX * viewport.worldUnitsPerCssX,
       y: viewport.worldTop + cssY * viewport.worldUnitsPerCssY,
     };
   }
 
+  /** Курсор над кнопками камеры («Обзор»/стрелки) — этот клик не должен менять прицел. */
+  private isCssOnCameraHudButton(cssX: number, cssY: number): boolean {
+    const L = this.hud;
+    if (!L) return false;
+    const within = (cx: number, cy: number, w: number, h: number): boolean =>
+      Math.abs(cssX - cx) <= w / 2 && Math.abs(cssY - cy) <= h / 2;
+    return (
+      within(L.viewButtonX, L.viewButtonY, L.viewButtonWidth, L.viewButtonHeight) ||
+      within(L.panLeftX, L.panY, L.panWidth, L.panHeight) ||
+      within(L.panRightX, L.panY, L.panWidth, L.panHeight)
+    );
+  }
+
   private handlePointerAim(pointer: Phaser.Input.Pointer): void {
     if (!this.isPlayerControl() || !pointer.isDown) return;
-    if (this.aimSuppressedPointerId === pointer.id) return;
-    if (this.weaponSelectorOpen) return;
+    if (this.isAimPointerSuppressed(pointer)) return;
+    if (this.cameraPanDrag || this.cameraTouchPan) return;
+    // Правый/средний кнопки мыши — панорама камеры, не прицел.
+    if (!pointer.wasTouch && !pointer.leftButtonDown()) return;
+    if (this.isWeaponSelectorBlocking()) return;
     const L = this.hud;
     const css = this.pointerToCss(pointer);
     if (css.y > L.aimExclusionTopY) return;
@@ -3956,7 +4889,10 @@ export class GameScene extends Phaser.Scene {
     ) {
       return;
     }
+    if (this.isCssOnCameraHudButton(css.x, css.y)) return;
 
+    // Начало прицеливания после осмотра карты мягко возвращает камеру к танку.
+    this.cameraController?.onAimStart();
     const world = this.cssToWorld(css.x, css.y);
     const pivotX = this.playerTank.root.x;
     const pivotY = this.playerTank.root.y - TANK.turretPivotY;
@@ -3979,6 +4915,7 @@ export class GameScene extends Phaser.Scene {
 
   private handleAimInput(dt: number): void {
     if (!this.isPlayerControl()) return;
+    if (this.isWeaponSelectorBlocking()) return;
 
     const left = this.cursors.left.isDown || this.keys.left.isDown;
     const right = this.cursors.right.isDown || this.keys.right.isDown;
@@ -4033,16 +4970,9 @@ export class GameScene extends Phaser.Scene {
     return Math.max(1, safeMultiplier(this.meta.request.modifiers.aimLengthMultiplier));
   }
 
-  /** Итоговая длина линии траектории прицела (шаги предпросмотра) из BattleLoadout. */
-  private getAimTrajectoryLength(): number {
-    if (!this.meta) return WEAPON_FX.previewSteps;
-    if (this.loadout) {
-      return Math.max(1, Math.round(this.loadout.stats.aimTrajectoryLength));
-    }
-    return Math.max(
-      1,
-      Math.round(WEAPON_FX.previewSteps * this.getAimLengthMultiplier()),
-    );
+  /** Видимая доля полной траектории в пунктире прицела (30%…45% с бустерами/навыками). */
+  private getAimPreviewFraction(): number {
+    return computeAimPreviewFraction(this.getAimLengthMultiplier());
   }
 
   private drawTrajectory(): void {
@@ -4096,7 +5026,11 @@ export class GameScene extends Phaser.Scene {
     this.drawProjectilePreview(g, start.x, start.y, velocity.vx, velocity.vy, modifiers, 0.75);
   }
 
-  /** Точки траектории одного снаряда (общий предпросмотр для обычного выстрела и залпа). */
+  /**
+   * Точки траектории одного снаряда: сначала честно симулируем полный полёт до
+   * рельефа/границ мира, затем рисуем только начальную долю (30%…45%) — остальное
+   * игрок досчитывает сам с учётом ветра и рельефа.
+   */
   private drawProjectilePreview(
     g: Phaser.GameObjects.Graphics,
     startX: number,
@@ -4108,23 +5042,39 @@ export class GameScene extends Phaser.Scene {
     radiusScale = 1,
   ): void {
     const motion = this.previewMotion;
-    motion.x = startX;
-    motion.y = startY;
-    motion.vx = vx;
-    motion.vy = vy;
+    const resetMotion = (): void => {
+      motion.x = startX;
+      motion.y = startY;
+      motion.vx = vx;
+      motion.vy = vy;
+    };
+
+    resetMotion();
+    let fullSteps = 0;
+    const maxSteps = WEAPON_FX.previewMaxSteps;
+    for (let i = 0; i < maxSteps; i += 1) {
+      stepProjectile(motion, WEAPON_FX.previewStep, modifiers);
+      fullSteps += 1;
+      if (motion.x < 0 || motion.x > WORLD_WIDTH || motion.y > GAME.height) break;
+      if (this.terrain.isSolid(motion.x, motion.y)) break;
+    }
+    if (fullSteps <= 0) return;
+
+    const visibleSteps = Math.max(
+      1,
+      Math.round(fullSteps * this.getAimPreviewFraction()),
+    );
+    resetMotion();
     g.fillStyle(COLORS.trajectory, alpha);
-    const previewSteps = this.getAimTrajectoryLength();
-    for (let i = 0; i < previewSteps; i += 1) {
+    for (let i = 0; i < visibleSteps; i += 1) {
       stepProjectile(motion, WEAPON_FX.previewStep, modifiers);
 
-      if (motion.x < 0 || motion.x > GAME.width || motion.y > GAME.height) break;
+      if (motion.x < 0 || motion.x > WORLD_WIDTH || motion.y > GAME.height) break;
       if (this.terrain.isSolid(motion.x, motion.y)) {
         g.fillCircle(motion.x, motion.y, 4 * radiusScale);
         break;
       }
-      if (i % 2 === 1) {
-        g.fillCircle(motion.x, motion.y, 3 * radiusScale);
-      }
+      g.fillCircle(motion.x, motion.y, 3 * radiusScale);
     }
   }
 
@@ -4255,7 +5205,7 @@ export class GameScene extends Phaser.Scene {
         ? [baseAngle]
         : getSpreadAngles(baseAngle, weapon.projectilesCount, WEAPON_FX.shotgunSpreadDeg);
     const maxSteps = Math.ceil(
-      (Math.hypot(GAME.width, GAME.height) / WEAPON_FX.hitscanStep) *
+      (Math.hypot(WORLD_WIDTH, GAME.height) / WEAPON_FX.hitscanStep) *
         this.getAimLengthMultiplier(),
     );
 
@@ -4273,7 +5223,7 @@ export class GameScene extends Phaser.Scene {
       for (let i = 0; i < maxSteps; i += 1) {
         x += dirX * WEAPON_FX.hitscanStep;
         y += dirY * WEAPON_FX.hitscanStep;
-        if (x < 0 || x > GAME.width || y < 0 || y > GAME.height) break;
+        if (x < 0 || x > WORLD_WIDTH || y < 0 || y > GAME.height) break;
         if (this.terrain.isSolid(x, y)) {
           g.fillCircle(x, y, 4);
           break;
@@ -4303,7 +5253,7 @@ export class GameScene extends Phaser.Scene {
         ? getSpreadAngles(baseAngle, weapon.projectilesCount, WEAPON_FX.shotgunSpreadDeg)
         : [baseAngle];
     const targetCenter = this.getTankCenter(owner === 'player' ? 'enemy' : 'player');
-    const maxDistance = Math.hypot(GAME.width, GAME.height);
+    const maxDistance = Math.hypot(WORLD_WIDTH, GAME.height);
 
     g.lineStyle(CRATE_FX.laserWidth, COLORS.laserSight, CRATE_FX.laserAlpha);
     for (const angle of angles) {
@@ -4364,7 +5314,6 @@ export class GameScene extends Phaser.Scene {
         // Первый выстрел игрока в бою (battleStats.shotsFired ниже ещё не увеличен).
         this.metaShotIsFirst = this.battleStats.shotsFired === 0;
         this.metaShotCritical = rollCritical(modifiers.critChance);
-        this.metaShotCritAnnounced = false;
         this.metaShotRicocheted = false;
         this.metaShotWeapon = weapon;
         this.metaShotFiredThisTurn = true;
@@ -4389,7 +5338,7 @@ export class GameScene extends Phaser.Scene {
     this.closeWeaponSelector();
     audio.playSfx('shot');
     // Визуальная отдача для любого оружия (включая хитскан с ранним return ниже).
-    this.playShotRecoil(this.getTank(owner));
+    this.playShotRecoil(this.getTank(owner), owner);
     const flashAngleDeg = owner === 'player' ? angle : 180 - angle;
     this.vfx.muzzleFlash(muzzle.x, muzzle.y, flashAngleDeg);
     if (owner === 'player') {
@@ -4798,7 +5747,7 @@ export class GameScene extends Phaser.Scene {
 
       if (
         projectile.x < -40 ||
-        projectile.x > GAME.width + 40 ||
+        projectile.x > WORLD_WIDTH + 40 ||
         projectile.y > GAME.height + 200
       ) {
         this.resolveMiss(projectile);
@@ -4861,7 +5810,7 @@ export class GameScene extends Phaser.Scene {
             projectile.vy,
             WEAPON_MECHANICS.bunkerPierceDistance,
             (px, py) => this.terrain.isSolid(px, py),
-            { minX: 0, maxX: GAME.width, minY: 0, maxY: this.terrain.rockTopY - 2 },
+            { minX: 0, maxX: WORLD_WIDTH, minY: 0, maxY: this.terrain.rockTopY - 2 },
           );
           this.explodeProjectile(projectile, pierce.x, pierce.y, false);
           return;
@@ -4935,15 +5884,16 @@ export class GameScene extends Phaser.Scene {
     x: number,
     y: number,
     directHit: boolean,
+    chainBaseDelayMs: number = 0,
   ): ExplosionProfile {
     const profile = withCraterMultiplier(
       weapon,
       getBehaviorCraterMultiplier(weapon.behavior),
     );
     const blast = this.resolveBlast(profile, x, y, owner, directHit, weapon.id);
-    this.triggerBarrelChain(x, y, blast.blastRadius, owner);
-    this.triggerCrateChain(x, y, blast.blastRadius, owner);
-    this.triggerMineChain(x, y, blast.blastRadius);
+    this.triggerBarrelChain(x, y, blast.blastRadius, owner, chainBaseDelayMs);
+    this.triggerCrateChain(x, y, blast.blastRadius, owner, chainBaseDelayMs);
+    this.triggerMineChain(x, y, blast.blastRadius, owner, chainBaseDelayMs);
 
     const freezeTurns = weapon.freezeTurns ?? 0;
     if (freezeTurns > 0) {
@@ -5050,7 +6000,7 @@ export class GameScene extends Phaser.Scene {
     targetCenter: { x: number; y: number },
   ): HitscanHit | null {
     const step = WEAPON_FX.hitscanStep;
-    const maxSteps = Math.ceil(Math.hypot(GAME.width, GAME.height) / step);
+    const maxSteps = Math.ceil(Math.hypot(WORLD_WIDTH, GAME.height) / step);
     let x = startX;
     let y = startY;
 
@@ -5058,7 +6008,7 @@ export class GameScene extends Phaser.Scene {
       x += dirX * step;
       y += dirY * step;
 
-      if (x < 0 || x > GAME.width || y < 0 || y > GAME.height) return null;
+      if (x < 0 || x > WORLD_WIDTH || y < 0 || y > GAME.height) return null;
 
       const hitDistance = Phaser.Math.Distance.Between(
         x,
@@ -5146,13 +6096,46 @@ export class GameScene extends Phaser.Scene {
     source: string,
   ): ExplosionProfile {
     const effective = this.getEffectiveBlastProfile(profile, owner, source);
+    const element = classifyExplosionElement(source);
     const centers = this.getTankCenters();
-    this.spawnExplosion(x, y, effective.blastRadius);
+    const playerHpBefore = this.playerHp;
+    const enemyHpBefore = this.enemyHp;
+    this.spawnExplosion(x, y, effective.blastRadius, element);
+    // Фоновые Props биома рядом с взрывом эффектно сдуваются/падают (без коллизий).
+    this.biomeProps?.reactToExplosion(x, y, effective.blastRadius);
+    // Зверюшки в радиусе 1.5× от взрыва комично подбрасываются/пугаются (декор).
+    this.ambientCritters?.reactToExplosion(x, y, effective.blastRadius);
+    // Камера запоминает точку взрыва: после окончания полёта задержится здесь на impactHoldMs.
+    this.cameraController?.onExplosion(x);
     this.applyDamage(effective, x, y, owner, directHit, centers, source);
+
+    // Hitstop и slow-mo (combat_juice.md §1): сила зависит от попадания, крита, оружия и гибели.
+    const enemyKilled = enemyHpBefore > 0 && this.enemyHp <= 0;
+    const playerKilled = playerHpBefore > 0 && this.playerHp <= 0;
+    const critDealt =
+      this.meta !== null &&
+      owner === 'player' &&
+      this.metaShotCritical &&
+      this.enemyHp < enemyHpBefore;
+    this.triggerHitstop(
+      resolveHitstopMs({
+        source,
+        directHit,
+        killed: enemyKilled || playerKilled,
+        crit: critDealt,
+      }),
+    );
+    if (enemyKilled && this.playerHp > 0) {
+      this.triggerSlowMotion();
+    }
+    if (isStrongExplosion(source, effective.blastRadius)) {
+      this.triggerCameraZoomImpulse();
+    }
+
     // Сначала помечаем подброшенных airborne, затем кратер и привязка к рельефу:
     // syncTankGround не должен сбрасывать только что подброшенный танк на землю.
     this.applyKnockback(effective, x, y, source);
-    this.applyCrater(x, y, effective.craterRadius);
+    this.applyCrater(x, y, effective.craterRadius, element);
     this.updateHud();
     return effective;
   }
@@ -5188,9 +6171,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Вырезает кратер и привязывает танки, бочки и приземлённые ящики к новой поверхности. */
-  private applyCrater(x: number, y: number, radius: number): void {
+  private applyCrater(
+    x: number,
+    y: number,
+    radius: number,
+    element: ExplosionElement = 'standard',
+  ): void {
     const dirty = this.terrain.destroyAt(x, y, radius);
-    this.terrainRenderer.redraw(dirty, { x, y, radius });
+    this.terrainRenderer.redraw(dirty, { x, y, radius, element });
+    // Props без опоры под кратером падают и исчезают, а не висят в воздухе.
+    this.biomeProps?.onCrater(x, y, radius);
+    // Зверюшки на выбитом кратером грунте тоже падают/исчезают, не висят в воздухе.
+    this.ambientCritters?.onCrater(x, y, radius);
     this.syncTankGround();
     this.syncBarrels();
     this.syncCrates();
@@ -5223,6 +6215,7 @@ export class GameScene extends Phaser.Scene {
       if (!tank.airborne) {
         tank.airborne = true;
         tank.fallPeakY = tank.root.y;
+        this.cancelTankLandingSquash(tank);
       }
       tank.vx = Phaser.Math.Clamp(
         tank.vx + impulse.vx,
@@ -5245,34 +6238,49 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Любой взрыв задевает бочки, а затем ящики; цепочки не зацикливаются благодаря alive. */
+  /**
+   * Взрыв бочки/ящика задевает соседей с каскадной задержкой (combat_juice.md §5.3):
+   * сам взрыв уже случился, поэтому следующее звено детонирует через CHAIN_REACTION.delayMs.
+   */
   private triggerHazardChains(
     x: number,
     y: number,
     blastRadius: number,
     owner: TurnSide,
   ): void {
-    this.triggerBarrelChain(x, y, blastRadius, owner);
-    this.triggerCrateChain(x, y, blastRadius, owner);
+    this.triggerBarrelChain(x, y, blastRadius, owner, CHAIN_REACTION.delayMs);
+    this.triggerCrateChain(x, y, blastRadius, owner, CHAIN_REACTION.delayMs);
   }
 
-  /** Цепная детонация живых бочек, задетых взрывом; каждая бочка взрывается ровно один раз. */
+  /**
+   * Цепная детонация живых бочек в BFS-порядке collectBarrelChain.
+   * Первое звено при baseDelayMs = 0 детонирует сразу, остальные — с шагом CHAIN_REACTION.delayMs.
+   * pending/alive защищают от повторного подрыва при наложении цепочек.
+   */
   private triggerBarrelChain(
     x: number,
     y: number,
     blastRadius: number,
     owner: TurnSide,
+    baseDelayMs: number = 0,
   ): void {
     // Радиус цепной детонации бочек тоже учитывает бонус Пиротехника для игрока.
     const chainBlastRadius = this.getEffectiveBlastProfile(BARREL, owner, 'barrel').blastRadius;
     const chain = collectBarrelChain(this.barrels, x, y, blastRadius, chainBlastRadius);
+    let link = 0;
     for (const barrel of chain) {
-      if (!barrel.alive) continue;
-      this.detonateBarrel(barrel, owner);
+      if (!barrel.alive || barrel.pending) continue;
+      this.scheduleChainDetonation(
+        { kind: 'barrel', barrel },
+        owner,
+        baseDelayMs + link * CHAIN_REACTION.delayMs,
+      );
+      link += 1;
     }
+    this.processDueChainDetonations();
   }
 
-  /** Прямое попадание в бочку: сначала она сама, затем соседи (бочки и ящики) в её радиусе. */
+  /** Прямое попадание в бочку: сначала она сама, затем соседи (бочки и ящики) с задержкой. */
   private detonateBarrelAndChain(barrel: BarrelView, owner: TurnSide): void {
     this.detonateBarrel(barrel, owner);
   }
@@ -5280,6 +6288,7 @@ export class GameScene extends Phaser.Scene {
   private detonateBarrel(barrel: BarrelView, owner: TurnSide): void {
     if (!barrel.alive) return;
     barrel.alive = false;
+    barrel.pending = false;
     this.tweens.killTweensOf(barrel.root);
     barrel.root.destroy();
     if (this.meta && owner === 'player') {
@@ -5300,24 +6309,33 @@ export class GameScene extends Phaser.Scene {
     this.triggerHazardChains(barrel.x, barrel.y, blast.blastRadius, owner);
   }
 
-  /** Цепной подрыв живых ящиков, задетых взрывом; каждый ящик взрывается ровно один раз. */
+  /** Цепной подрыв живых ящиков в BFS-порядке collectCrateChain с задержкой между звеньями. */
   private triggerCrateChain(
     x: number,
     y: number,
     blastRadius: number,
     owner: TurnSide,
+    baseDelayMs: number = 0,
   ): void {
     const chain = collectCrateChain(this.crates, x, y, blastRadius, CRATE.blastRadius);
+    let link = 0;
     for (const crate of chain) {
-      if (!crate.alive) continue;
-      this.destroyCrate(crate, owner);
+      if (!crate.alive || crate.pending) continue;
+      this.scheduleChainDetonation(
+        { kind: 'crate', crate },
+        owner,
+        baseDelayMs + link * CHAIN_REACTION.delayMs,
+      );
+      link += 1;
     }
+    this.processDueChainDetonations();
   }
 
   /** Взрыв ящика (попадание или цепочка): профиль CRATE, затем соседние бочки и ящики. */
   private destroyCrate(crate: CrateView, owner: TurnSide): void {
     if (!crate.alive) return;
     crate.alive = false;
+    crate.pending = false;
     this.tweens.killTweensOf(crate.root);
     crate.root.destroy();
     this.resolveBlast(CRATE, crate.x, crate.y, owner, false, 'crate');
@@ -5328,6 +6346,116 @@ export class GameScene extends Phaser.Scene {
       owner,
     });
     this.triggerHazardChains(crate.x, crate.y, CRATE.blastRadius, owner);
+  }
+
+  // --------------------------------------------------------------------------
+  // Очередь отложенных цепных детонаций (combat_juice.md §5.3)
+  // --------------------------------------------------------------------------
+
+  /** Ставит цель в очередь цепной детонации через delayMs и сразу помечает pending. */
+  private scheduleChainDetonation(
+    target: ChainDetonationTarget,
+    owner: TurnSide,
+    delayMs: number,
+  ): void {
+    if (!this.isChainTargetAlive(target) || this.isChainTargetPending(target)) return;
+    this.setChainTargetPending(target, true);
+    this.pendingChains.push({
+      target,
+      owner,
+      remainingMs: Math.max(0, delayMs),
+      epoch: this.chainEpoch,
+      cascade: delayMs > 0,
+    });
+  }
+
+  /** Продвигает очередь на реальное deltaMs; при canDetonate=false только тикает таймеры. */
+  private updatePendingChains(deltaMs: number, canDetonate: boolean): void {
+    if (this.pendingChains.length === 0) return;
+    for (const entry of this.pendingChains) {
+      if (entry.epoch !== this.chainEpoch) continue;
+      entry.remainingMs = Math.max(0, entry.remainingMs - deltaMs);
+    }
+    if (canDetonate) {
+      this.processDueChainDetonations();
+    }
+  }
+
+  /** Детонирует созревшие звенья цепочки; новые звенья планируются с задержкой. */
+  private processDueChainDetonations(): void {
+    if (this.pendingChains.length === 0) return;
+    const due: PendingChainDetonation[] = [];
+    const remaining: PendingChainDetonation[] = [];
+    for (const entry of this.pendingChains) {
+      if (entry.epoch !== this.chainEpoch) continue;
+      if (entry.remainingMs <= 0) {
+        due.push(entry);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    if (due.length === 0) return;
+    this.pendingChains = remaining;
+
+    for (const entry of due) {
+      if (entry.epoch !== this.chainEpoch) break;
+      const { target } = entry;
+      if (!this.isChainTargetAlive(target) || !this.isChainTargetPending(target)) continue;
+      this.setChainTargetPending(target, false);
+      this.detonateChainTarget(target, entry.owner, entry.cascade);
+    }
+  }
+
+  private detonateChainTarget(
+    target: ChainDetonationTarget,
+    owner: TurnSide,
+    cascade: boolean,
+  ): void {
+    if (cascade) {
+      // Отложенное звено каскада (CHAIN_REACTION.delayMs) — показываем «ЦЕПНАЯ РЕАКЦИЯ!».
+      this.announceCallout('chain_reaction');
+    }
+    if (target.kind === 'barrel') {
+      this.detonateBarrel(target.barrel, owner);
+    } else if (target.kind === 'crate') {
+      this.destroyCrate(target.crate, owner);
+    } else {
+      this.detonateMine(target.mine, true);
+    }
+  }
+
+  private isChainTargetAlive(target: ChainDetonationTarget): boolean {
+    if (target.kind === 'barrel') return target.barrel.alive;
+    if (target.kind === 'crate') return target.crate.alive;
+    return target.mine.alive;
+  }
+
+  private isChainTargetPending(target: ChainDetonationTarget): boolean {
+    if (target.kind === 'barrel') return target.barrel.pending;
+    if (target.kind === 'crate') return target.crate.pending;
+    return target.mine.pending;
+  }
+
+  private setChainTargetPending(target: ChainDetonationTarget, pending: boolean): void {
+    if (target.kind === 'barrel') {
+      target.barrel.pending = pending;
+    } else if (target.kind === 'crate') {
+      target.crate.pending = pending;
+    } else {
+      target.mine.pending = pending;
+    }
+  }
+
+  /** Отменяет все отложенные звенья (смена хода, конец боя, рестарт сцены). */
+  private clearPendingChains(): void {
+    for (const entry of this.pendingChains) {
+      if (entry.epoch !== this.chainEpoch) continue;
+      if (this.isChainTargetAlive(entry.target)) {
+        this.setChainTargetPending(entry.target, false);
+      }
+    }
+    this.pendingChains = [];
+    this.chainEpoch += 1;
   }
 
   /** Понятный статус на время RETREAT: игроку подсказка о движении, врагу — ожидание. */
@@ -5513,20 +6641,24 @@ export class GameScene extends Phaser.Scene {
       }
 
       this.setTankHp(target, absorption.hp);
+      if (absorption.totalLost > 0) {
+        this.startHitFlash(target);
+      }
       const critHit =
         owner === 'player' &&
         target === 'enemy' &&
         this.meta !== null &&
         this.metaShotCritical;
       this.spawnDamageText(center.x, center.y - 34, damage, critHit);
-      if (critHit && this.meta && !this.metaShotCritAnnounced) {
-        this.metaShotCritAnnounced = true;
-        this.vfx.pickupText(
-          center.x,
-          center.y - META_FX.critOffsetY,
-          META_FX.critLabel,
-          META_FX.critColor,
-        );
+      if (
+        owner === 'player' &&
+        target === 'enemy' &&
+        directHit &&
+        actualDamage > 0 &&
+        !critHit
+      ) {
+        // Крит уже показан подписью «КРИТ!» в гигантской цифре и не дублируется выкриком.
+        this.announceCallout('direct_hit');
       }
       analytics.track('hit_tank', { target, damage, owner });
       if (target === 'player') {
@@ -5535,14 +6667,243 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private spawnExplosion(x: number, y: number, radius: number): void {
+  private spawnExplosion(
+    x: number,
+    y: number,
+    radius: number,
+    element: ExplosionElement = 'standard',
+  ): void {
     audio.playSfx('explosion');
-    this.vfx.explosion(x, y, radius);
+    this.vfx.explosion(x, y, radius, element);
   }
 
   private spawnDamageText(x: number, y: number, damage: number, crit = false): void {
     audio.playSfx('hit');
     this.vfx.damageText(x, y, damage, crit ? 'crit' : 'normal');
+  }
+
+  // --------------------------------------------------------------------------
+  // Combat juice (Sprint 3): hitstop, slow-mo и импульс зума камеры
+  // --------------------------------------------------------------------------
+
+  /**
+   * Синхронизирует timeScale Clock/Tweens с текущим состоянием:
+   * hitstop = 0 (полная заморозка), slow-mo = 0.35, обычное время = 1.
+   * При паузе оверлея Clock.paused/TweenManager.paused управляют отдельно.
+   */
+  private syncSceneTimeScale(): void {
+    const scale =
+      this.hitstopRemainingMs > 0
+        ? 0
+        : this.slowMoRemainingMs > 0
+          ? SLOW_MOTION.scale
+          : 1;
+    this.sceneTimeScale = scale;
+    if (this.time) this.time.timeScale = scale;
+    if (this.tweens) this.tweens.timeScale = scale;
+  }
+
+  /** Запускает hitstop на durationMs (несколько попаданий подряд берут максимум). */
+  private triggerHitstop(durationMs: number): void {
+    if (!(durationMs > 0) || this.mode !== 'playing') return;
+    this.hitstopRemainingMs = Math.max(this.hitstopRemainingMs, durationMs);
+    this.syncSceneTimeScale();
+  }
+
+  /** Победный выстрел: лёгкое замедление времени на SLOW_MOTION.durationMs. */
+  private triggerSlowMotion(): void {
+    if (this.mode !== 'playing') return;
+    this.slowMoRemainingMs = Math.max(this.slowMoRemainingMs, SLOW_MOTION.durationMs);
+    this.syncSceneTimeScale();
+  }
+
+  /** Продвигает hitstop по реальному времени; true — кадр ещё заморожен. */
+  private advanceHitstop(deltaMs: number): boolean {
+    if (this.hitstopRemainingMs <= 0) return false;
+    this.hitstopRemainingMs = Math.max(0, this.hitstopRemainingMs - deltaMs);
+    if (this.hitstopRemainingMs > 0) return true;
+    this.syncSceneTimeScale();
+    return false;
+  }
+
+  /** Сброс hitstop/slow-mo/очереди цепочек/зума (resetState, shutdown, restart). */
+  private resetCombatJuiceState(): void {
+    this.hitstopRemainingMs = 0;
+    this.slowMoRemainingMs = 0;
+    this.pendingChains = [];
+    this.chainEpoch += 1;
+    this.zoomImpulseActive = false;
+    this.zoomImpulseElapsedMs = 0;
+    this.zoomImpulseDurationMs = 0;
+    this.zoomImpulseStartFactor = 1;
+    this.zoomImpulsePeakFactor = 1;
+    this.applyCameraZoom();
+    this.syncSceneTimeScale();
+  }
+
+  /** Продвигает импульс зума по реальному времени и возвращает базовый zoom. */
+  private updateCameraZoomImpulse(deltaMs: number): void {
+    if (!this.zoomImpulseActive) return;
+    this.zoomImpulseElapsedMs += deltaMs;
+    if (this.zoomImpulseElapsedMs >= this.zoomImpulseDurationMs) {
+      this.zoomImpulseActive = false;
+      this.zoomImpulseElapsedMs = 0;
+      this.applyCameraZoom();
+      return;
+    }
+    this.applyCameraZoom();
+  }
+
+  /** Текущий множитель импульса зума (1, если импульс не активен). */
+  private currentZoomImpulseFactor(): number {
+    if (!this.zoomImpulseActive) return 1;
+    return computeZoomImpulseFactor(
+      this.zoomImpulseElapsedMs,
+      this.zoomImpulseDurationMs,
+      this.zoomImpulseStartFactor,
+      this.zoomImpulsePeakFactor,
+    );
+  }
+
+  /**
+   * Импульс зума при сильном взрыве: 1.0 → 1.04 → 1.0 за 240 мс.
+   * При повторном взрыве стартует от текущего множителя — без скачка зума.
+   */
+  private triggerCameraZoomImpulse(): void {
+    const current = this.currentZoomImpulseFactor();
+    this.zoomImpulseStartFactor = current;
+    this.zoomImpulsePeakFactor = Math.max(current, CAMERA_ZOOM_IMPULSE.peakScale);
+    this.zoomImpulseElapsedMs = 0;
+    this.zoomImpulseDurationMs = CAMERA_ZOOM_IMPULSE.durationMs;
+    this.zoomImpulseActive = true;
+    this.applyCameraZoom();
+  }
+
+  /**
+   * Передаёт множитель импульса зума контроллеру камеры: он складывает его
+   * с базовым zoom и зумом обзора (не ломая resize/тряску/обзор).
+   */
+  private applyCameraZoom(): void {
+    this.cameraController?.setZoomImpulseFactor(this.currentZoomImpulseFactor());
+  }
+
+  // --------------------------------------------------------------------------
+  // Sprint 4: Hit Flash и аркадные выкрики
+  // --------------------------------------------------------------------------
+
+  /** Все спрайты танка, которые участвуют в Hit Flash (корпус, ствол, башня). */
+  private getTankFlashImages(tank: TankView): Phaser.GameObjects.Image[] {
+    const images: Phaser.GameObjects.Image[] = [tank.body];
+    for (const child of tank.turret.list) {
+      if (child instanceof Phaser.GameObjects.Image) {
+        images.push(child);
+      }
+    }
+    return images;
+  }
+
+  /**
+   * Белая вспышка урона на 85 мс (combat_juice.md §5.2). При повторном попадании
+   * таймер просто продлевается без пересъёмки тинта — прежний (золотой/иной) тинт
+   * восстанавливается ровно один раз после последней вспышки.
+   */
+  private startHitFlash(side: TurnSide): void {
+    if (!this.playerTank || !this.enemyTank) return;
+    const state = this.hitFlash[side];
+    if (!state.active) {
+      const tank = this.getTank(side);
+      state.snapshots = this.getTankFlashImages(tank).map((image) => ({
+        image,
+        tint: image.tintTopLeft,
+        tintMode: image.tintMode,
+      }));
+      state.active = true;
+      for (const snapshot of state.snapshots) {
+        snapshot.image.setTint(COLORS.white);
+        snapshot.image.setTintMode(Phaser.TintModes.FILL);
+      }
+    }
+    state.remainingMs = HIT_FLASH.durationMs;
+  }
+
+  /** Продвигает Hit Flash по реальному времени (не замирает в hitstop). */
+  private updateHitFlashes(deltaMs: number): void {
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) return;
+    this.advanceHitFlash('player', deltaMs);
+    this.advanceHitFlash('enemy', deltaMs);
+  }
+
+  private advanceHitFlash(side: TurnSide, deltaMs: number): void {
+    const state = this.hitFlash[side];
+    if (!state.active) return;
+    state.remainingMs -= deltaMs;
+    if (state.remainingMs > 0) return;
+    this.restoreHitFlash(side);
+  }
+
+  /** Возвращает спрайтам танка штатный тинт (золотой скин и т.п.) и сбрасывает вспышку. */
+  private restoreHitFlash(side: TurnSide): void {
+    const state = this.hitFlash[side];
+    for (const snapshot of state.snapshots) {
+      const image = snapshot.image;
+      if (!image || !image.scene) continue;
+      image.setTint(snapshot.tint);
+      image.setTintMode(snapshot.tintMode);
+    }
+    state.snapshots = [];
+    state.active = false;
+    state.remainingMs = 0;
+  }
+
+  private restoreAllHitFlashes(): void {
+    this.restoreHitFlash('player');
+    this.restoreHitFlash('enemy');
+  }
+
+  private resetHitFlashState(): void {
+    for (const side of ['player', 'enemy'] as const) {
+      const state = this.hitFlash[side];
+      state.active = false;
+      state.remainingMs = 0;
+      state.snapshots = [];
+    }
+  }
+
+  /** Показывает аркадный выкрик в зоне боя (VfxManager сам решает приоритет/замену). */
+  private announceCallout(kind: CalloutKind): void {
+    const position = this.getCalloutPosition();
+    this.vfx.callout(kind, position.x, position.y);
+  }
+
+  /**
+   * Мировая позиция выкрика: центр окна камеры по X, над зоной боя. Y опускается ниже
+   * верхнего HUD для текущего viewport, но не залезает на танки (CALLOUT_LAYOUT).
+   */
+  private getCalloutPosition(): { x: number; y: number } {
+    const viewport = this.viewport;
+    const L = this.hud;
+    const view = this.getCameraViewRect();
+    if (!viewport || !L || !view) {
+      return { x: CALLOUT_LAYOUT.x, y: CALLOUT_LAYOUT.preferredY };
+    }
+    const unitsPerCssY = view.height / Math.max(1, viewport.cssHeight);
+    const topHudCss = Math.max(
+      L.hpBarY + L.hpBarHeight,
+      L.hpLabelY + L.hpLabelSize * 1.4,
+      L.utilityY + L.utilitySize * 1.4,
+      L.windTextY + L.windTextSize * 1.4,
+      L.timerY + L.timerHeight,
+      L.pauseY + L.pauseHeight / 2,
+    );
+    const hudBottomWorld = view.top + topHudCss * unitsPerCssY;
+    const minY =
+      hudBottomWorld + CALLOUT_LAYOUT.hudGapWorld + CALLOUT_LAYOUT.halfHeightWorld;
+    const x = view.left + view.width / 2;
+    if (minY > CALLOUT_LAYOUT.maxY) {
+      return { x, y: minY };
+    }
+    const y = Math.max(CALLOUT_LAYOUT.preferredY, minY);
+    return { x, y: Math.min(y, CALLOUT_LAYOUT.maxY) };
   }
 
   // --------------------------------------------------------------------------
@@ -5661,7 +7022,7 @@ export class GameScene extends Phaser.Scene {
     const radius = computeFireZoneRadius(blast.blastRadius);
     if (turns <= 0 || radius <= 0) return;
 
-    const anchorX = Phaser.Math.Clamp(x, 8, GAME.width - 8);
+    const anchorX = Phaser.Math.Clamp(x, 8, WORLD_WIDTH - 8);
     const surfaceY = this.terrain.surfaceYAt(anchorX);
     const anchorY = surfaceY < GAME.height ? surfaceY : Math.min(y, GAME.height - 8);
     const graphics = this.add.graphics().setDepth(DEPTH.PROJECTILE);
@@ -5818,6 +7179,7 @@ export class GameScene extends Phaser.Scene {
       root,
       glow,
       alive: true,
+      pending: false,
     };
     this.mines.push(mine);
     this.drawMineGlow(mine, this.time.now);
@@ -5864,7 +7226,7 @@ export class GameScene extends Phaser.Scene {
 
     const snapshot = [...this.mines];
     for (const mine of snapshot) {
-      if (!mine.alive || timeMs < mine.armedAtMs) continue;
+      if (!mine.alive || mine.pending || timeMs < mine.armedAtMs) continue;
       const targetSide: TurnSide = mine.owner === 'player' ? 'enemy' : 'player';
       if (this.getTankHp(targetSide) <= 0) continue;
       const center = this.getTankCenter(targetSide);
@@ -5874,22 +7236,36 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Взрыв рядом с миной подрывает её цепочкой (как бочки). */
-  private triggerMineChain(x: number, y: number, blastRadius: number): void {
+  /** Взрыв рядом с миной подрывает её цепочкой (как бочки) с задержкой между звеньями. */
+  private triggerMineChain(
+    x: number,
+    y: number,
+    blastRadius: number,
+    owner: TurnSide,
+    baseDelayMs: number = 0,
+  ): void {
     if (this.mines.length === 0) return;
     const snapshot = [...this.mines];
+    let link = 0;
     for (const mine of snapshot) {
-      if (!mine.alive) continue;
+      if (!mine.alive || mine.pending) continue;
       const distance = Phaser.Math.Distance.Between(x, y, mine.x, mine.y);
       if (distance <= blastRadius + HAZARD_FX.mineChainPadding) {
-        this.detonateMine(mine, true);
+        this.scheduleChainDetonation(
+          { kind: 'mine', mine },
+          owner,
+          baseDelayMs + link * CHAIN_REACTION.delayMs,
+        );
+        link += 1;
       }
     }
+    this.processDueChainDetonations();
   }
 
   private detonateMine(mine: MineView, chained: boolean): void {
     if (!mine.alive) return;
     mine.alive = false;
+    mine.pending = false;
     mine.root.destroy();
     const index = this.mines.indexOf(mine);
     if (index >= 0) this.mines.splice(index, 1);
@@ -5899,7 +7275,17 @@ export class GameScene extends Phaser.Scene {
       owner: mine.owner,
       chained,
     });
-    this.resolveWeaponImpact(mine.owner, mine.weapon, mine.x, mine.y, false);
+    // Соседние мины/бочки/ящики от взрыва мины детонируют через паузу цепочки.
+    // Стихия мины берётся из mine.weapon.id (frost_mine → cryo, heavy_mine → standard)
+    // в resolveBlast → classifyExplosionElement.
+    this.resolveWeaponImpact(
+      mine.owner,
+      mine.weapon,
+      mine.x,
+      mine.y,
+      false,
+      CHAIN_REACTION.delayMs,
+    );
     if (
       this.turn.state === TURN_STATE.RETREAT &&
       (this.playerHp <= 0 || this.enemyHp <= 0)
@@ -5941,7 +7327,8 @@ export class GameScene extends Phaser.Scene {
       const surfaceY = this.terrain.surfaceYAt(point.x);
       if (surfaceY >= GAME.height) continue;
       const craterY = surfaceY + Math.min(point.radius * 0.35, 20);
-      this.applyCrater(point.x, craterY, point.radius);
+      // Обвалы землетрясения — обычный грунт (standard): тёмный обгар биома + трещины.
+      this.applyCrater(point.x, craterY, point.radius, 'standard');
       this.vfx.explosion(point.x, craterY, Math.max(24, point.radius * 0.7));
     }
     if (points.length > 0) {
@@ -5986,7 +7373,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnPickupText(
       center.x,
       center.y - META_FX.repairOffsetY,
-      `+${result.healed} РЕМОНТ`,
+      `+${formatBattleNumber(result.healed)} РЕМОНТ`,
       META_FX.repairColor,
     );
     this.updateHud();
@@ -6044,7 +7431,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnPickupText(
       center.x,
       center.y - META_FX.shieldOffsetY,
-      `+${shieldHp} ЩИТ`,
+      `+${formatBattleNumber(shieldHp)} ЩИТ`,
       META_FX.shieldColor,
     );
     this.updateUtilityHud();
@@ -6445,8 +7832,11 @@ export class GameScene extends Phaser.Scene {
   private beginTurn(): void {
     const activeX =
       this.turn.activeSide === 'player' ? this.playerTank.x : this.enemyTank.x;
+    // Умная камера: плавный переезд к активному танку (600 мс, клэмп по миру).
+    this.cameraController?.resume();
+    this.cameraController?.onTurnStart(activeX);
     if (this.hasMechanic('wind')) {
-      this.wind = generateWind(this.previousWind, activeX, GAME.width);
+      this.wind = generateWind(this.previousWind, activeX, WORLD_WIDTH);
       this.previousWind = this.wind;
     } else {
       // На уровнях без флага wind ветер всегда 0 (generateWind не вызывается).
@@ -6502,6 +7892,8 @@ export class GameScene extends Phaser.Scene {
   /** Завершение паузы RETREAT: TURN_END → BATTLE_END или следующий TURN_START. */
   private finishTurn(): void {
     if (!this.turn.canTransition(TURN_STATE.TURN_END)) return;
+    // Ход завершён: незрелые звенья старой цепочки не должны взрываться в новом ходу.
+    this.clearPendingChains();
     const endedTurnNumber = this.turn.turnNumber;
     const endedSide = this.turn.activeSide;
     this.retreatInterrupted = false;
@@ -6515,7 +7907,6 @@ export class GameScene extends Phaser.Scene {
       this.metaShotFiredThisTurn = false;
       this.metaShotIsFirst = false;
       this.metaShotCritical = false;
-      this.metaShotCritAnnounced = false;
       this.metaShotWeapon = null;
     }
 
@@ -6552,6 +7943,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.battleEnded = true;
+    this.clearPendingChains();
+    this.cameraController?.pause();
+    this.resetCameraGestures();
 
     this.cancelBotTurn();
     this.clearGhostAim();
@@ -6705,11 +8099,11 @@ export class GameScene extends Phaser.Scene {
 
   /** Наклон по склону, плавное следование за рельефом, тень, idle-дыхание и отдача. */
   private updateTankVisuals(dt: number): void {
-    this.updateTankVisual(this.playerTank, dt);
-    this.updateTankVisual(this.enemyTank, dt);
+    this.updateTankVisual('player', this.playerTank, dt);
+    this.updateTankVisual('enemy', this.enemyTank, dt);
   }
 
-  private updateTankVisual(tank: TankView, dt: number): void {
+  private updateTankVisual(side: TurnSide, tank: TankView, dt: number): void {
     // Уничтоженный ring-out танк скрыт вместе с тенью — визуал не трогаем.
     if (!tank.root.visible) return;
 
@@ -6719,11 +8113,11 @@ export class GameScene extends Phaser.Scene {
     tank.shadow.y = surfaceY + TANK_FX.shadowOffsetY;
 
     if (tank.airborne) {
-      // Во время полёта Y ведёт updateAirborneTank; корпус плавно выравниваем.
+      // Во время полёта Y ведёт updateAirborneTanks; корпус наклоняется по вектору движения.
       tank.dropVelocity = 0;
       tank.root.rotation = Phaser.Math.Linear(
         tank.root.rotation,
-        0,
+        this.getAirborneTilt(tank),
         Math.min(1, TANK_FX.airborneRotLerp * dt),
       );
     } else {
@@ -6738,12 +8132,7 @@ export class GameScene extends Phaser.Scene {
           if (nextY >= surfaceY) {
             tank.root.y = surfaceY;
             tank.dropVelocity = 0;
-            this.playLandingSquash(
-              tank.root,
-              TANK_FX.landSquashScaleX,
-              TANK_FX.landSquashScaleY,
-              TANK_FX.landSquashMs,
-            );
+            this.playTankLandingFx(tank, surfaceY);
           }
         } else {
           tank.root.y = surfaceY;
@@ -6768,17 +8157,20 @@ export class GameScene extends Phaser.Scene {
       );
     }
 
-    // Отдача затухает и слегка наклоняет корпус/башню назад.
+    // Отдача затухает и откидывает корпус/башню назад по подвеске:
+    // игрок смотрит вправо (наклон назад — против часовой, −4°), враг влево (+4°).
     tank.recoilKick = Math.max(0, tank.recoilKick - dt * TANK_FX.recoilDecay);
     const kick = tank.recoilKick;
+    const recoilDir = side === 'player' ? -1 : 1;
     const bob = tank.airborne
       ? 0
       : Math.sin((this.time.now / 1000) * TANK_FX.idleSpeed + tank.idlePhase) *
         TANK_FX.idleAmplitude;
-    tank.body.x = TANK_FX.recoilBodyOffsetX * kick;
+    tank.body.x = recoilDir * TANK_FX.recoilBodyOffsetPx * kick;
     tank.body.y = bob;
-    tank.body.rotation = TANK_FX.recoilBodyTilt * kick;
-    tank.turret.x = TANK_FX.recoilBodyOffsetX * kick;
+    tank.body.rotation =
+      recoilDir * Phaser.Math.DegToRad(TANK_FX.recoilBodyTiltDeg) * kick;
+    tank.turret.x = recoilDir * TANK_FX.recoilBodyOffsetPx * kick;
     tank.turret.y = -TANK.turretPivotY + bob;
   }
 
@@ -6788,6 +8180,14 @@ export class GameScene extends Phaser.Scene {
     const dy = this.terrain.surfaceYAt(x + half) - this.terrain.surfaceYAt(x - half);
     const maxRad = Phaser.Math.DegToRad(TANK_FX.maxSlopeDeg);
     return Phaser.Math.Clamp(Math.atan2(dy, half * 2), -maxRad, maxRad);
+  }
+
+  /** Наклон корпуса в полёте по вектору движения: нос вверх на подъёме, вниз на спуске. */
+  private getAirborneTilt(tank: TankView): number {
+    const maxRad = Phaser.Math.DegToRad(TANK_FX.airborneTiltMaxDeg);
+    const verticalAngle = Math.atan2(tank.vy, Math.max(Math.abs(tank.vx), 1));
+    const direction = tank.vx < 0 ? -1 : 1;
+    return Phaser.Math.Clamp(direction * verticalAngle, -maxRad, maxRad);
   }
 
   /** Короткое падение бочек и приземлённых ящиков к просевшему после кратера грунту. */
@@ -6832,7 +8232,7 @@ export class GameScene extends Phaser.Scene {
     state.dropVelocity = 0;
   }
 
-  /** Squash&stretch при приземлении: кратковременно сжимает и возвращает масштаб 1. */
+  /** Squash&stretch при падении бочек и ящиков: кратковременно сжимает и возвращает масштаб 1. */
   private playLandingSquash(
     target: Phaser.GameObjects.Container,
     scaleX: number,
@@ -6850,8 +8250,48 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Отдача при выстреле: импульс корпусу/башне и tween ствола назад с возвратом. */
-  private playShotRecoil(tank: TankView): void {
+  /** Squash & stretch танка (combat_juice.md §3.2): сжатие 70 мс → пружинный возврат 180 мс. */
+  private playTankLandingSquash(tank: TankView): void {
+    this.cancelTankLandingSquash(tank);
+    const root = tank.root;
+    tank.landSquashTween = this.tweens.add({
+      targets: root,
+      scaleX: TANK_FX.landSquashScaleX,
+      scaleY: TANK_FX.landSquashScaleY,
+      duration: TANK_FX.landSquashMs,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        tank.landSquashTween = this.tweens.add({
+          targets: root,
+          scaleX: 1,
+          scaleY: 1,
+          duration: TANK_FX.landSquashReturnMs,
+          ease: 'Back.easeOut',
+          onComplete: () => {
+            tank.landSquashTween = null;
+          },
+        });
+      },
+    });
+  }
+
+  /** Отменяет только твин squash танка и сбрасывает масштаб (отдача ствола не затрагивается). */
+  private cancelTankLandingSquash(tank: TankView): void {
+    if (tank.landSquashTween) {
+      tank.landSquashTween.remove();
+      tank.landSquashTween = null;
+    }
+    tank.root.setScale(1, 1);
+  }
+
+  /** Касание земли танком: squash + облачко пыли из-под гусениц. */
+  private playTankLandingFx(tank: TankView, surfaceY: number): void {
+    this.playTankLandingSquash(tank);
+    this.vfx.landingDust(tank.root.x, surfaceY);
+  }
+
+  /** Отдача при выстреле: импульс корпусу/башне, tween ствола назад и золотая гильза. */
+  private playShotRecoil(tank: TankView, owner: TurnSide): void {
     tank.recoilKick = 1;
     this.tweens.killTweensOf(tank.barrel);
     tank.barrel.x = 0;
@@ -6869,6 +8309,12 @@ export class GameScene extends Phaser.Scene {
         });
       },
     });
+    // Гильза вылетает из-за башни/казённика назад по дуге (пул VfxManager).
+    this.vfx.ejectShell(
+      tank.root.x,
+      tank.root.y - TANK.turretPivotY,
+      owner === 'player' ? -1 : 1,
+    );
   }
 
   /** Гравитация, полёт, приземление/урон от падения и ring-out подброшенных танков. */
@@ -6894,11 +8340,15 @@ export class GameScene extends Phaser.Scene {
     }
 
     // За пределами карты по X рельефа нет — танк падает в кислоту.
-    if (tank.x < 0 || tank.x > GAME.width) return;
+    if (tank.x < 0 || tank.x > WORLD_WIDTH) return;
+
+    // Тонкий след пыли из-под гусениц в полёте (пул VfxManager, троттлинг внутри).
+    this.vfx.tankAirTrail(tank.root.x, tank.root.y);
 
     const surfaceY = this.terrain.surfaceYAt(tank.x);
     if (tank.root.y < surfaceY) return;
 
+    const impactVy = tank.vy;
     tank.root.y = surfaceY;
     tank.airborne = false;
     tank.vx = 0;
@@ -6906,6 +8356,14 @@ export class GameScene extends Phaser.Scene {
     const fallDistance = surfaceY - tank.fallPeakY;
     tank.fallPeakY = surfaceY;
     this.handleFallLanding(side, tank, fallDistance);
+    this.playTankLandingFx(tank, surfaceY);
+
+    // Микро-подскок только при сильном ударе; следующий отскок уже слабее порога.
+    if (impactVy >= TANK_FX.landingBounceMinVy && this.getTankHp(side) > 0) {
+      tank.airborne = true;
+      tank.vy = -impactVy * TANK_FX.landingBounceFactor;
+      tank.fallPeakY = surfaceY;
+    }
   }
 
   private handleFallLanding(side: TurnSide, tank: TankView, fallDistance: number): void {
@@ -6950,6 +8408,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const center = this.getTankCenter(side);
+    this.startHitFlash(side);
     this.spawnDamageText(center.x, center.y - 34, damage);
     analytics.track('fall_damage', {
       side,
@@ -6968,6 +8427,7 @@ export class GameScene extends Phaser.Scene {
     tank.airborne = false;
     tank.vx = 0;
     tank.vy = 0;
+    this.restoreHitFlash(side);
     this.setTankHp(side, 0);
     if (this.meta && side === 'player') {
       if (hp > 0) {
@@ -6981,11 +8441,14 @@ export class GameScene extends Phaser.Scene {
     tank.root.setVisible(false);
     tank.shadow.setVisible(false);
     this.spawnAcidSplash(
-      Phaser.Math.Clamp(tank.root.x, 0, GAME.width),
+      Phaser.Math.Clamp(tank.root.x, 0, WORLD_WIDTH),
       this.terrain.acidTopY,
     );
     this.updateHud();
     if (hp <= 0) return;
+    if (side === 'enemy') {
+      this.announceCallout('acid_drop');
+    }
     if (this.meta && side === 'enemy') {
       this.metaStats.acidDrops += 1;
       if (this.turn.activeSide === 'player') {
@@ -7022,10 +8485,10 @@ export class GameScene extends Phaser.Scene {
     this.fireButton3D?.setEnabled(enabled);
   }
 
-  /** Плавное «догоняние» белой полосы урона до текущего HP (300 мс на полную шкалу). */
+  /** Плавное «догоняние» белой полосы урона до текущего HP (350 мс на полную шкалу). */
   private updateHpLag(deltaMs: number): void {
-    const playerStep = (this.playerMaxHp / HP_LAG_MS) * deltaMs;
-    const enemyStep = (this.enemyMaxHp / HP_LAG_MS) * deltaMs;
+    const playerStep = (this.playerMaxHp / HP_LAG.durationMs) * deltaMs;
+    const enemyStep = (this.enemyMaxHp / HP_LAG.durationMs) * deltaMs;
     let changed = false;
 
     if (this.playerHpLag > this.playerHp) {
@@ -7059,6 +8522,7 @@ export class GameScene extends Phaser.Scene {
   private drawHpBars(): void {
     if (!this.hpGraphics || !this.hud) return;
     const L = this.hud;
+    this.updateHpLabels();
     const g = this.hpGraphics;
     g.clear();
     this.drawHpBar(
@@ -7088,6 +8552,19 @@ export class GameScene extends Phaser.Scene {
     if (this.meta && this.metaPlayerShield > 0) {
       this.drawActiveShieldOverlay(g, L);
     }
+  }
+
+  /** Числовые подписи HP под полосами: 4–5-значные значения с пробелами разрядов. */
+  private updateHpLabels(): void {
+    if (!this.hpLabelLeftText || !this.hpLabelRightText) return;
+    const playerHp = Math.max(0, Math.ceil(this.playerHp));
+    const enemyHp = Math.max(0, Math.ceil(this.enemyHp));
+    this.hpLabelLeftText.setText(
+      `ВЫ ${formatBattleNumber(playerHp)} / ${formatBattleNumber(this.playerMaxHp)}`,
+    );
+    this.hpLabelRightText.setText(
+      `ПРОТИВНИК ${formatBattleNumber(enemyHp)} / ${formatBattleNumber(this.enemyMaxHp)}`,
+    );
   }
 
   /** Голубая светящаяся рамка HP-полосы игрока, пока активен щит (Генерал Титан). */
@@ -7149,7 +8626,7 @@ export class GameScene extends Phaser.Scene {
     if (lagRatio > hpRatio + 0.0001) {
       const lagW = Math.max(2, innerW * lagRatio);
       const lagX = fillFromLeft ? innerX : innerX + innerW - lagW;
-      g.fillStyle(toPhaserColor(UI.hpLag), 0.85);
+      g.fillStyle(toPhaserColor(UI.hpLag), 0.95);
       g.fillRoundedRect(lagX, innerY, lagW, innerH, Math.min(innerR, lagW / 2));
     }
 

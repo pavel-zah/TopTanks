@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CRATE, GAME, TANK } from '../constants.ts';
+import { CRATE, GAME, TANK, WORLD_WIDTH } from '../constants.ts';
 import { WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
 import {
   CRATE_KINDS,
@@ -262,12 +262,14 @@ test('isCratePicked: только landed && alive, граница pickupRadius',
 });
 
 test('applyMedkit: обычное лечение, ограничение maxHp, 0/отрицательный heal, hp <= 0', () => {
+  assert.equal(CRATE.medkitHeal, 250);
   assert.equal(applyMedkit(50, 100, 25), 75);
-  assert.equal(applyMedkit(50, 100, CRATE.medkitHeal), 50 + CRATE.medkitHeal);
+  assert.equal(applyMedkit(50, 1000, CRATE.medkitHeal), 50 + CRATE.medkitHeal);
   assert.equal(applyMedkit(80, 100, 25), 100, 'не выше maxHp');
   assert.equal(applyMedkit(99, 100, 25), 100);
   assert.equal(applyMedkit(100, 100, 25), 100);
-  assert.equal(applyMedkit(90, TANK.maxHp, CRATE.medkitHeal), TANK.maxHp);
+  assert.equal(applyMedkit(90, TANK.maxHp, CRATE.medkitHeal), 90 + CRATE.medkitHeal);
+  assert.equal(applyMedkit(1800, TANK.maxHp, CRATE.medkitHeal), TANK.maxHp, 'не выше TANK.maxHp');
 
   assert.equal(applyMedkit(50, 100, 0), 50);
   assert.equal(applyMedkit(50, 100, -10), 50, 'отрицательный heal не лечит и не вредит');
@@ -442,7 +444,8 @@ test('CRATE: конфиг согласован (геометрия, распис
   assert.ok(CRATE.spawnY < 0);
   assert.ok(CRATE.fallSpeed > 0);
   assert.ok(CRATE.windDriftPerWind > 0);
-  assert.ok(CRATE.minX >= 0 && CRATE.maxX <= GAME.width);
+  assert.ok(CRATE.minX >= 0 && CRATE.maxX <= WORLD_WIDTH);
+  assert.ok(CRATE.maxX > GAME.width, 'ящики доступны по всей ширине мира');
   assert.ok(CRATE.minX < CRATE.spawnMinX);
   assert.ok(CRATE.spawnMinX < CRATE.spawnMaxX);
   assert.ok(CRATE.spawnMaxX < CRATE.maxX);
@@ -457,6 +460,8 @@ test('CRATE: конфиг согласован (геометрия, распис
   assert.ok(totalWeights > 0);
 
   assert.ok(CRATE.medkitHeal > 0 && CRATE.medkitHeal <= TANK.maxHp);
+  assert.equal(CRATE.medkitHeal, 250, 'лечение масштабировано вместе с уроном');
+  assert.equal(TANK.maxHp, 2000, 'базовое HP ботов согласовано с TTK 4–6 попаданий');
 
   assert.ok(CRATE.weaponRewards.length > 0);
   for (const reward of CRATE.weaponRewards) {
@@ -475,6 +480,6 @@ test('CRATE: конфиг согласован (геометрия, распис
   assert.ok(CRATE.damage >= CRATE.splashMaxDamage);
   assert.ok(CRATE.splashMaxDamage > CRATE.splashMinDamage);
   assert.ok(CRATE.splashMinDamage > 0);
-  assert.ok(CRATE.craterRadius > 0);
+  assert.ok(CRATE.craterRadius >= 46 && CRATE.craterRadius <= 56);
   assert.ok(CRATE.knockbackForce > 0);
 });

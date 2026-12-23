@@ -14,6 +14,7 @@ import type { ScreenContext, ScreenHandle } from '../../../../meta/app/contracts
 import {
   CAPTAIN_DEFS,
   CAPTAINS_UNLOCK_PLAYER_LEVEL,
+  TITAN_SUDDEN_DEATH_SHIELD_HP,
 } from '../../../../meta/config/index.ts';
 import type { CaptainDef } from '../../../../meta/config/index.ts';
 import {
@@ -76,7 +77,7 @@ const CAPTAIN_VISUALS: Readonly<Record<string, CaptainVisual>> = {
     rarityLabel: 'Легендарный',
     color: '#fde047',
     iconName: 'crown',
-    bonusText: 'Щит +50 HP',
+    bonusText: `Щит +${formatNumber(TITAN_SUDDEN_DEATH_SHIELD_HP)} HP`,
   },
 };
 

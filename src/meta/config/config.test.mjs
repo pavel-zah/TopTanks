@@ -10,6 +10,7 @@ import {
   CAMPAIGN_TOTAL_LEVELS,
   CHESTS,
   CHEST_LOOT_CARDS,
+  DAMAGE_SCALE,
   FREE_CHEST_BATTLES,
   FREE_CHEST_COOLDOWN_MS,
   LEAGUES,
@@ -24,6 +25,7 @@ import {
   STAR_STAT_BONUS_PER_STAR,
   STARTING_UNLOCKED_TANK,
   TANK_CONFIGS,
+  TANK_HP_SCALE,
   TANK_IDS,
   TANK_MAX_LEVEL,
   TANK_UPGRADE_COSTS,
@@ -80,8 +82,8 @@ test('tanks: 5 канонических танков, ключи и id согл�
 
 test('tanks: числа и условия разблокировки из ТЗ', () => {
   const avanguard = TANK_CONFIGS.avanguard;
-  assert.deepEqual(avanguard.baseStats, { hp: 600, damage: 150, fuel: 200 });
-  assert.deepEqual(avanguard.statGrowth, { hp: 15, damage: 5, fuel: 5 });
+  assert.deepEqual(avanguard.baseStats, { hp: 3000, damage: 150, fuel: 200 });
+  assert.deepEqual(avanguard.statGrowth, { hp: 75, damage: 5, fuel: 5 });
   assert.deepEqual(avanguard.unlock, { type: 'free' });
 
   assert.deepEqual(TANK_CONFIGS.cryo.unlock, { type: 'coins', amount: 1000 });
@@ -204,6 +206,42 @@ test('progression: скейлинг врагов плавный и ограни�
   assert.deepEqual(getEnemyScaling(999), getEnemyScaling(30));
   assert.equal(getEnemyScaling(30).hpMultiplier, 3.32);
   assert.equal(getEnemyScaling(30).damageMultiplier, 2.45);
+});
+
+test('большие цифры (8.md §5): HP базового танка 2500–3500, урон 450–750, мощное 1100+', () => {
+  assert.equal(TANK_HP_SCALE, 5);
+  assert.equal(DAMAGE_SCALE, 10);
+
+  // Базовый танк 1-го уровня: 2500–3500 HP (Авангард 3000).
+  const baseHp = TANK_CONFIGS.avanguard.baseStats.hp;
+  assert.ok(baseHp >= 2500 && baseHp <= 3500, `HP базового танка ${baseHp}`);
+  assert.equal(baseHp, 600 * TANK_HP_SCALE);
+  assert.equal(TANK_CONFIGS.avanguard.statGrowth.hp, 15 * TANK_HP_SCALE);
+  for (const id of TANK_IDS) {
+    assert.ok(TANK_CONFIGS[id].baseStats.hp >= 2500, `${id}: HP ниже 2500`);
+  }
+
+  // Обычный выстрел: базука 450 (в ориентире 450–750), прокачанная 5 ур. ~650.
+  const bazooka = META_WEAPONS.bazooka;
+  assert.equal(bazooka.baseDamage, 450);
+  assert.equal(bazooka.damagePerLevel, 40);
+  assert.ok(bazooka.baseDamage >= 450 && bazooka.baseDamage <= 750);
+  const bazookaLvl5 = Math.round(
+    bazooka.baseDamage * (1 + (bazooka.damagePerLevel * 5) / bazooka.baseDamage),
+  );
+  assert.ok(bazookaLvl5 >= 450 && bazookaLvl5 <= 750, `базука 5 ур. ${bazookaLvl5}`);
+
+  // Мощное оружие: метеор 720, 5 ур. + крит ×1.35 даёт 1100+.
+  const meteor = META_WEAPONS.meteor;
+  assert.equal(meteor.baseDamage, 720);
+  const meteorLvl5 = Math.round(
+    meteor.baseDamage * (1 + (meteor.damagePerLevel * 5) / meteor.baseDamage),
+  );
+  const meteorCrit = Math.round(meteorLvl5 * 1.35);
+  assert.ok(meteorCrit >= 1100, `крит метеора 5 ур. ${meteorCrit}`);
+  // Залповые пушки суммарно тоже выходят за 1100.
+  assert.ok(META_WEAPONS.airstrike.baseDamage * 3 >= 1100);
+  assert.ok(META_WEAPONS.barrage.baseDamage * 5 >= 1100);
 });
 
 test('progression: боссы каждый 5-й, подарки каждый 4-й/10-й', () => {

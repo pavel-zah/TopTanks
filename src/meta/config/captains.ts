@@ -1,6 +1,7 @@
 // Конфиги 4 командиров (открываются с 3 уровня игрока, extra.md §3.3).
 // У каждого командира одна уникальная пассивка в BattleModifiers.
 
+import { FLAT_HEAL_SCALE } from './balance.ts';
 import type { CaptainId } from '../types.ts';
 
 /** Уровень игрока, с которого открываются командиры. */
@@ -12,8 +13,8 @@ export const SERGEANT_BARREL_PROXIMITY_MULTIPLIER = 1.1;
 export const STORM_PLAYER_WIND_FACTOR = 0.7;
 /** Доктор Крио: ящики падают на 25% ближе к танку игрока. */
 export const CRYO_CRATE_DROP_DISTANCE_MULTIPLIER = 0.75;
-/** Генерал Титан: щит 50 HP при входе в Sudden Death. */
-export const TITAN_SUDDEN_DEATH_SHIELD_HP = 50;
+/** Генерал Титан: щит 500 HP (50 × FLAT_HEAL_SCALE) при входе в Sudden Death. */
+export const TITAN_SUDDEN_DEATH_SHIELD_HP = 50 * FLAT_HEAL_SCALE;
 
 export interface CaptainEffect {
   barrelProximityDamageMultiplier?: number;
@@ -58,7 +59,7 @@ export const CAPTAIN_DEFS: readonly CaptainDef[] = [
   {
     id: 'titan',
     title: 'Генерал Титан',
-    description: 'При входе в Sudden Death вы получаете щит на 50 HP.',
+    description: `При входе в Sudden Death вы получаете щит на ${TITAN_SUDDEN_DEATH_SHIELD_HP} HP.`,
     gemCost: 40,
     effect: { suddenDeathShieldHp: TITAN_SUDDEN_DEATH_SHIELD_HP },
   },

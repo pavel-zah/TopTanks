@@ -3,8 +3,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BARREL, FALL_DAMAGE, GAME, KNOCKBACK, TERRAIN } from '../constants.ts';
-import { WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
+import { BARREL, CRATE, FALL_DAMAGE, GAME, KNOCKBACK, TERRAIN } from '../constants.ts';
+import { BATTLE_WEAPONS, WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
 import {
   collectBarrelChain,
   computeFallDamage,
@@ -62,7 +62,7 @@ test('computeKnockbackVelocity: нулевой импульс при force 0, ra
   );
 });
 
-test('computeKnockbackVelocity: направление по X — от эпицентра к танку, симметрия', () => {
+test('computeKnockbackVelocity: направление по X — от эпицентра к танку, симметрия и подброс', () => {
   const explosionX = 400;
   const explosionY = 300;
   const right = computeKnockbackVelocity(explosionX, explosionY, 460, 300, 320, 100);
@@ -75,23 +75,27 @@ test('computeKnockbackVelocity: направление по X — от эпиц�
 
   // Танк на одном уровне с эпицентром подбрасывается вверх (vy < 0).
   assert.ok(right.vy < 0 && left.vy < 0, 'подброс вверх для танка на уровне эпицентра');
-  // Подброс не больше горизонтальной составляющей: (0, -liftScale) поверх направления.
-  assertClose(Math.abs(right.vy), right.vx * KNOCKBACK.liftScale, 1e-9, 'liftScale');
+  const falloff = 1 - 60 / 100;
+  const expectedRadial = 320 * KNOCKBACK.velocityScale * falloff;
+  const expectedLift = (KNOCKBACK.minLift + 320 * KNOCKBACK.liftForceScale) * falloff;
+  assertClose(right.vx, expectedRadial, 1e-9, 'vx по радиальной скорости');
+  assertClose(right.vy, -expectedLift, 1e-9, 'vy — гарантированный подброс вверх');
 });
 
 test('computeKnockbackVelocity: при нулевом расстоянии — строго вверх', () => {
   const velocity = computeKnockbackVelocity(250, 250, 250, 250, 320, 100);
   assert.equal(velocity.vx, 0);
   assert.ok(velocity.vy < 0, 'vy направлен вверх');
-  assertClose(
-    Math.abs(velocity.vy),
-    Math.min(320 * KNOCKBACK.velocityScale * (1 + KNOCKBACK.liftScale), KNOCKBACK.maxSpeed),
-    1e-9,
-    'вертикальный импульс в центре',
+  const expected = Math.min(
+    320 * KNOCKBACK.velocityScale +
+      KNOCKBACK.minLift +
+      320 * KNOCKBACK.liftForceScale,
+    KNOCKBACK.maxSpeed,
   );
+  assertClose(Math.abs(velocity.vy), expected, 1e-9, 'вертикальный импульс в центре');
 });
 
-test('computeKnockbackVelocity: танк выше эпицентра получает более сильный подброс', () => {
+test('computeKnockbackVelocity: вертикальный подброс зависит от направления и силы', () => {
   const sameHeight = computeKnockbackVelocity(0, 0, 50, 0, 320, 100);
   const above = computeKnockbackVelocity(0, 0, 0, -50, 320, 100);
   const below = computeKnockbackVelocity(0, 0, 0, 50, 320, 100);
@@ -99,20 +103,25 @@ test('computeKnockbackVelocity: танк выше эпицентра получ�
   assert.ok(sameHeight.vy < 0, 'на уровне — вверх');
   assert.ok(above.vy < 0, 'выше эпицентра — вверх');
   assert.ok(above.vy < sameHeight.vy, 'выше эпицентра подброс сильнее');
-  assert.ok(below.vy > 0, 'ниже эпицентра толкает вниз');
+  assert.ok(below.vy > sameHeight.vy, 'ниже эпицентра подброс слабее');
 
-  // Для цели на той же высоте горизонтальная скорость равна полной скорости импульса.
-  const expectedSpeed = 320 * KNOCKBACK.velocityScale * (1 - 50 / 100);
-  assertClose(sameHeight.vx, expectedSpeed, 1e-9, 'vx на середине радиуса');
+  const falloff = 0.5;
+  const radial = 320 * KNOCKBACK.velocityScale * falloff;
+  const lift = (KNOCKBACK.minLift + 320 * KNOCKBACK.liftForceScale) * falloff;
+  assertClose(sameHeight.vx, radial, 1e-9, 'vx на середине радиуса');
+  assertClose(sameHeight.vy, -lift, 1e-9, 'vy на середине радиуса — только подброс');
+  assertClose(above.vy, -(radial + lift), 1e-9, 'выше эпицентра складывается с радиальным');
+  assertClose(below.vy, radial - lift, 1e-9, 'ниже эпицентра подброс вычитается');
 });
 
-test('computeKnockbackVelocity: линейное затухание от центра к краю радиуса', () => {
+test('computeKnockbackVelocity: линейное затухание радиального импульса и подброса', () => {
   const radius = 100;
+  const force = 320;
   const points = [0, 10, 25, 50, 75, 90, 100];
   let previousMagnitude = Number.POSITIVE_INFINITY;
 
   for (const distance of points) {
-    const velocity = computeKnockbackVelocity(0, 0, distance, 0, 320, radius);
+    const velocity = computeKnockbackVelocity(0, 0, distance, 0, force, radius);
     const magnitude = Math.hypot(velocity.vx, velocity.vy);
     assert.ok(
       magnitude <= previousMagnitude + 1e-9,
@@ -121,31 +130,64 @@ test('computeKnockbackVelocity: линейное затухание от цен�
     previousMagnitude = magnitude;
 
     if (distance > 0 && distance < radius) {
-      const expectedSpeed = 320 * KNOCKBACK.velocityScale * (1 - distance / radius);
-      assertClose(velocity.vx, expectedSpeed, 1e-9, `скорость на расстоянии ${distance}`);
-      assertClose(velocity.vy, -expectedSpeed * KNOCKBACK.liftScale, 1e-9, `vy на ${distance}`);
+      const falloff = 1 - distance / radius;
+      const expectedRadial = force * KNOCKBACK.velocityScale * falloff;
+      const expectedLift = (KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * falloff;
+      assertClose(velocity.vx, expectedRadial, 1e-9, `vx на расстоянии ${distance}`);
+      assertClose(velocity.vy, -expectedLift, 1e-9, `vy на расстоянии ${distance}`);
     }
   }
 
-  const nearCenter = computeKnockbackVelocity(0, 0, 1, 0, 320, radius);
-  const middle = computeKnockbackVelocity(0, 0, 50, 0, 320, radius);
-  const nearEdge = computeKnockbackVelocity(0, 0, 99, 0, 320, radius);
+  const nearCenter = computeKnockbackVelocity(0, 0, 1, 0, force, radius);
+  const middle = computeKnockbackVelocity(0, 0, 50, 0, force, radius);
+  const nearEdge = computeKnockbackVelocity(0, 0, 99, 0, force, radius);
   assert.ok(nearCenter.vx > middle.vx, 'центр сильнее середины');
   assert.ok(middle.vx > nearEdge.vx, 'середина сильнее края');
   assert.ok(nearEdge.vx > 0, 'у края импульс ещё положительный');
+  assert.ok(nearEdge.vy < 0, 'у края подброс ещё положительный (вверх)');
   assertZeroVelocity(
-    computeKnockbackVelocity(0, 0, radius, 0, 320, radius),
+    computeKnockbackVelocity(0, 0, radius, 0, force, radius),
     'на границе импульс 0',
   );
 });
 
-test('computeKnockbackVelocity: сила масштабируется knockbackForce оружий', () => {
+test('computeKnockbackVelocity: обязательный вертикальный подброс и его затухание', () => {
+  const radius = 100;
+  // Даже слабый force поднимает цель на одном уровне с эпицентром за счёт minLift.
+  const weak = computeKnockbackVelocity(0, 0, 50, 0, 1, radius);
+  const weakFalloff = 0.5;
+  assertClose(
+    weak.vy,
+    -(KNOCKBACK.minLift + 1 * KNOCKBACK.liftForceScale) * weakFalloff,
+    1e-9,
+    'minLift гарантирует подброс',
+  );
+  assert.ok(weak.vy < 0, 'слабый импульс всё равно направлен вверх');
+
+  // Тяжёлое оружие подбрасывает сильнее лёгкого.
+  const light = computeKnockbackVelocity(0, 0, 50, 0, 320, radius);
+  const heavy = computeKnockbackVelocity(0, 0, 50, 0, 800, radius);
+  assert.ok(heavy.vy < light.vy, 'тяжёлое оружие подбрасывает сильнее');
+
+  // Подброс линейно затухает от центра к краю радиуса.
+  const center = computeKnockbackVelocity(0, 0, 0, 0, 320, radius);
+  const middle = computeKnockbackVelocity(0, 0, 50, 0, 320, radius);
+  const edge = computeKnockbackVelocity(0, 0, 99, 0, 320, radius);
+  assert.ok(center.vy < middle.vy && middle.vy < edge.vy, 'подброс падает от центра к краю');
+  assert.ok(edge.vy < 0, 'у края подброс ещё вверх');
+  assertZeroVelocity(
+    computeKnockbackVelocity(0, 0, radius, 0, 800, radius),
+    'на границе радиуса подброса нет',
+  );
+});
+
+test('computeKnockbackVelocity: сила масштабируется knockbackForce оружий (усиленная шкала)', () => {
   const bazooka = weaponById('bazooka');
   const grenade = weaponById('grenade');
   const shotgun = weaponById('shotgun');
-  assert.equal(bazooka.knockbackForce, 320);
-  assert.equal(grenade.knockbackForce, 260);
-  assert.equal(shotgun.knockbackForce, 80);
+  assert.equal(bazooka.knockbackForce, 800);
+  assert.equal(grenade.knockbackForce, 780);
+  assert.equal(shotgun.knockbackForce, 240);
 
   // Одинаковая геометрия и радиус, чтобы сравнить только knockbackForce.
   const radius = 100;
@@ -159,8 +201,8 @@ test('computeKnockbackVelocity: сила масштабируется knockbackF
   const shotgunVx = forceOf(shotgun.knockbackForce);
 
   assert.ok(bazookaVx > grenadeVx && grenadeVx > shotgunVx);
-  assertClose(bazookaVx / shotgunVx, 320 / 80, 1e-9, 'отношение сил базука/дробовик');
-  assertClose(grenadeVx / shotgunVx, 260 / 80, 1e-9, 'отношение сил граната/дробовик');
+  assertClose(bazookaVx / shotgunVx, 800 / 240, 1e-9, 'отношение сил базука/дробовик');
+  assertClose(grenadeVx / shotgunVx, 780 / 240, 1e-9, 'отношение сил граната/дробовик');
 
   // Вне blastRadius конкретного оружия импульса нет.
   const shotgunOut = computeKnockbackVelocity(
@@ -174,19 +216,69 @@ test('computeKnockbackVelocity: сила масштабируется knockbackF
   assertZeroVelocity(shotgunOut, 'дробовик вне своего радиуса');
 });
 
-test('computeKnockbackVelocity: максимум скорости и детерминированность', () => {
+test('оружие и взрывные объекты: усиленный knockbackForce у всех 18 пушек', () => {
+  assert.equal(BATTLE_WEAPONS.length, 18);
+  for (const weapon of BATTLE_WEAPONS) {
+    assert.ok(
+      weapon.knockbackForce >= 240,
+      `${weapon.id}: knockbackForce ${weapon.knockbackForce} ниже новой шкалы`,
+    );
+  }
+  assert.equal(weaponById('laser').knockbackForce, 300);
+  assert.equal(weaponById('frost_mine').knockbackForce, 900);
+  assert.equal(weaponById('heavy_mine').knockbackForce, 1260);
+  assert.equal(weaponById('meteor').knockbackForce, 1200);
+  assert.equal(weaponById('earthquake').knockbackForce, 1150);
+  assert.equal(weaponById('bunker_buster').knockbackForce, 900);
+
+  // Тяжёлое оружие отбрасывает сильнее лёгкого, формула сохраняет порядок по урону.
+  assert.ok(
+    weaponById('barrage').knockbackForce > weaponById('mortar').knockbackForce,
+    'тяжёлый залп сильнее миномёта',
+  );
+  assert.ok(
+    weaponById('meteor').knockbackForce > weaponById('bazooka').knockbackForce,
+    'метеор сильнее базуки',
+  );
+  assert.ok(
+    weaponById('bazooka').knockbackForce > weaponById('shotgun').knockbackForce,
+    'базука сильнее дробовика',
+  );
+  assert.ok(
+    weaponById('heavy_mine').knockbackForce > weaponById('frost_mine').knockbackForce,
+    'тяжёлая мина сильнее морозной',
+  );
+
+  assert.equal(BARREL.knockbackForce, 1140);
+  assert.equal(CRATE.knockbackForce, 600);
+});
+
+test('computeKnockbackVelocity: максимум скорости, подъём и детерминированность', () => {
   assert.ok(KNOCKBACK.gravity > 0);
   assert.ok(KNOCKBACK.velocityScale > 0);
-  assert.ok(KNOCKBACK.liftScale > 0);
-  assert.ok(KNOCKBACK.maxSpeed > 0);
+  assert.ok(KNOCKBACK.minLift > 0);
+  assert.ok(KNOCKBACK.liftForceScale > 0);
+  assert.ok(KNOCKBACK.maxSpeed > 520, 'потолок поднят выше прежних 520 px/s');
 
   const hugeForce = computeKnockbackVelocity(0, 0, 0, 0, 100000, 100);
   assert.ok(Math.hypot(hugeForce.vx, hugeForce.vy) <= KNOCKBACK.maxSpeed + 1e-9);
+  assertClose(
+    Math.hypot(hugeForce.vx, hugeForce.vy),
+    KNOCKBACK.maxSpeed,
+    1e-9,
+    'центр упирается ровно в новый потолок',
+  );
 
   const hugeSide = computeKnockbackVelocity(0, 0, 10, 0, 100000, 100);
   assert.ok(Math.hypot(hugeSide.vx, hugeSide.vy) <= KNOCKBACK.maxSpeed + 1e-9);
 
-  const args = [120, 300, 168, 286, 380, 100];
+  // Обычная базука в центре реально подбрасывает танк, но высота остаётся в пределах экрана.
+  const bazookaCenter = computeKnockbackVelocity(0, 0, 0, 0, 800, 100);
+  assert.ok(bazookaCenter.vy <= -600, 'базука даёт заметный вертикальный отрыв');
+  const apexHeight = (KNOCKBACK.maxSpeed * KNOCKBACK.maxSpeed) / (2 * KNOCKBACK.gravity);
+  assert.ok(apexHeight >= 200 && apexHeight <= 400, `потолок полёта ${apexHeight} px`);
+
+  const args = [120, 300, 168, 286, 800, 100];
   const first = computeKnockbackVelocity(...args);
   const second = computeKnockbackVelocity(...args);
   assert.deepEqual(first, second);
@@ -322,10 +414,10 @@ test('BARREL: стартовые бочки образуют цепочку и �
   assert.ok(BARREL.positions.length >= 2 && BARREL.positions.length <= 3);
   assert.ok(BARREL.radius > 0);
   assert.ok(BARREL.blastRadius > BARREL.radius);
-  assert.ok(BARREL.craterRadius > 0);
+  assert.ok(BARREL.craterRadius >= 70 && BARREL.craterRadius <= 88);
   assert.ok(BARREL.damage >= BARREL.splashMaxDamage);
   assert.ok(BARREL.splashMaxDamage > BARREL.splashMinDamage);
-  assert.ok(BARREL.knockbackForce > 0);
+  assert.equal(BARREL.knockbackForce, 1140);
 
   // Пара соседних бочек (x ≈ 330 и 390) должна детонировать цепочкой,
   // а третья (x ≈ 690) — нет.
@@ -346,4 +438,32 @@ test('BARREL: стартовые бочки образуют цепочку и �
   const ids = chain.map((barrel) => barrel.id);
   assert.deepEqual(ids, [0, 1]);
   assert.ok(WEAPONS.length >= 3);
+});
+
+test('большие цифры: бочки, ящики и падение масштабированы, knockback прежний', () => {
+  // Бочка: 55/40/10 → 550/400/100; радиусы и отброс не выросли.
+  assert.equal(BARREL.damage, 550);
+  assert.equal(BARREL.splashMaxDamage, 400);
+  assert.equal(BARREL.splashMinDamage, 100);
+  assert.equal(BARREL.blastRadius, 100);
+  assert.equal(BARREL.craterRadius, 80);
+  assert.equal(BARREL.knockbackForce, 1140);
+
+  // Ящик: 25/20/5 → 250/200/50; радиус/кратер/отброс прежние.
+  assert.equal(CRATE.damage, 250);
+  assert.equal(CRATE.splashMaxDamage, 200);
+  assert.equal(CRATE.splashMinDamage, 50);
+  assert.equal(CRATE.blastRadius, 64);
+  assert.equal(CRATE.craterRadius, 52);
+  assert.equal(CRATE.knockbackForce, 600);
+  assert.equal(CRATE.medkitHeal, 250);
+
+  // Урон от падения: 0.15/5/40 → 1.5/50/400, дистанция порога не изменилась.
+  assert.equal(FALL_DAMAGE.minDistance, 90);
+  assert.equal(FALL_DAMAGE.damagePerPixel, 1.5);
+  assert.equal(FALL_DAMAGE.minDamage, 50);
+  assert.equal(FALL_DAMAGE.maxDamage, 400);
+  assert.equal(computeFallDamage(90), 0);
+  assert.equal(computeFallDamage(100), 150);
+  assert.equal(computeFallDamage(10000), 400);
 });

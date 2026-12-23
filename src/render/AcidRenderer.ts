@@ -4,7 +4,8 @@
 // и 5–8 медленно всплывающих и лопающихся пузырьков.
 
 import type Phaser from 'phaser';
-import { GAME } from '../game/constants';
+import { GAME, WORLD_WIDTH } from '../game/constants';
+import type { BiomeLiquidPalette } from '../game/biomesConfig';
 import { DEPTH, THEME } from '../ui/theme';
 
 /** Параметры отрисовки и анимации кислоты. */
@@ -26,7 +27,7 @@ const ACID_ART = {
   foamDepth: 5,
   foamAlpha: 0.24,
   // Пузырьки: детерминированные параметры, цикл «всплытие -> лопание».
-  bubbleCount: 7,
+  bubbleCount: 16,
   bubbleSeed: 0xac1d2026,
   bubbleMinRadius: 1.4,
   bubbleMaxRadius: 3.1,
@@ -55,13 +56,24 @@ const WAVE_MAX_RAISE =
   ACID_ART.waveBaseRaise + ACID_ART.waveAmp1 + ACID_ART.waveAmp2;
 const WAVE_SAMPLES_X = buildWaveSampleXs();
 
-const ACID_COLORS = {
-  light: THEME.colors.actors.acid.light,
-  main: THEME.colors.actors.acid.main,
-  mid: THEME.colors.actors.acid.mid,
-  dark: THEME.colors.actors.acid.dark,
-  deep: THEME.colors.actors.acid.deep,
-} as const;
+interface AcidColors {
+  readonly light: string;
+  readonly main: string;
+  readonly mid: string;
+  readonly dark: string;
+  readonly deep: string;
+}
+
+/** Палитра жидкости: из биома, с откатом на THEME (кислота по умолчанию). */
+function createAcidColors(palette?: BiomeLiquidPalette): AcidColors {
+  return {
+    light: palette?.light ?? THEME.colors.actors.acid.light,
+    main: palette?.main ?? THEME.colors.actors.acid.main,
+    mid: palette?.mid ?? THEME.colors.actors.acid.mid,
+    dark: palette?.dark ?? THEME.colors.actors.acid.dark,
+    deep: palette?.deep ?? THEME.colors.actors.acid.deep,
+  };
+}
 
 /** Уникальный индекс текстуры на процесс: ключи не конфликтуют при scene.restart(). */
 let acidTextureSequence = 0;
@@ -79,7 +91,7 @@ interface AcidBubble {
 
 /**
  * Слой кислоты (CanvasTexture + Image на DEPTH.ACID).
- * update(dtMs) перерисовывает только узкую полосу 960×(band + запас волны),
+ * update(dtMs) перерисовывает только узкую полосу WORLD_WIDTH×(band + запас волны),
  * без создания объектов и строк в кадре.
  */
 export class AcidRenderer {
@@ -96,12 +108,18 @@ export class AcidRenderer {
   private readonly bandHeight: number;
   private readonly gradient: CanvasGradient;
   private readonly bubbles: AcidBubble[];
+  private readonly colors: AcidColors;
   private elapsedMs = 0;
   private destroyed = false;
 
-  constructor(scene: Phaser.Scene, acidTopY: number) {
+  constructor(
+    scene: Phaser.Scene,
+    acidTopY: number,
+    palette?: BiomeLiquidPalette,
+  ) {
     this.scene = scene;
-    const width = GAME.width;
+    this.colors = createAcidColors(palette);
+    const width = WORLD_WIDTH;
     // Текстура начинается чуть выше acidTopY, чтобы гребень волны не обрезался.
     const topY = Math.max(
       0,
@@ -161,11 +179,11 @@ export class AcidRenderer {
     const top = this.acidTopLocal;
     const gradient = ctx.createLinearGradient(0, 0, 0, height);
     const stops: Array<{ t: number; color: string }> = [
-      { t: 0, color: rgba(ACID_COLORS.light, 0.95) },
-      { t: clamp(top / height, 0.04, 0.9), color: rgba(ACID_COLORS.main, 0.92) },
-      { t: clamp((top + 5) / height, 0.1, 0.94), color: rgba(ACID_COLORS.mid, 0.95) },
-      { t: clamp((top + 12) / height, 0.16, 0.97), color: rgba(ACID_COLORS.dark, 0.98) },
-      { t: 1, color: rgba(ACID_COLORS.deep, 1) },
+      { t: 0, color: rgba(this.colors.light, 0.95) },
+      { t: clamp(top / height, 0.04, 0.9), color: rgba(this.colors.main, 0.92) },
+      { t: clamp((top + 5) / height, 0.1, 0.94), color: rgba(this.colors.mid, 0.95) },
+      { t: clamp((top + 12) / height, 0.16, 0.97), color: rgba(this.colors.dark, 0.98) },
+      { t: 1, color: rgba(this.colors.deep, 1) },
     ];
     let previous = 0;
     for (let i = 0; i < stops.length; i += 1) {
@@ -213,7 +231,7 @@ export class AcidRenderer {
     return bubbles;
   }
 
-  /** Перерисовывает текстуру кислоты целиком (она очень узкая — 960×~30 px). */
+  /** Перерисовывает текстуру кислоты целиком (она очень узкая — WORLD_WIDTH×~30 px). */
   private draw(): void {
     const ctx = this.context;
     ctx.clearRect(0, 0, this.width, this.height);
@@ -273,7 +291,7 @@ export class AcidRenderer {
     }
     ctx.closePath();
     ctx.globalAlpha = ACID_ART.foamAlpha;
-    ctx.fillStyle = ACID_COLORS.light;
+    ctx.fillStyle = this.colors.light;
     ctx.fill();
     ctx.globalAlpha = 1;
   }
@@ -281,7 +299,7 @@ export class AcidRenderer {
   /** Яркая обводка гребня волны. */
   private drawCrest(ctx: CanvasRenderingContext2D, timeSec: number): void {
     this.beginWavePath(ctx, timeSec);
-    ctx.strokeStyle = ACID_COLORS.light;
+    ctx.strokeStyle = this.colors.light;
     ctx.lineWidth = ACID_ART.crestLineWidth;
     ctx.globalAlpha = ACID_ART.crestAlpha;
     ctx.stroke();
@@ -291,8 +309,8 @@ export class AcidRenderer {
   /** Всплытие по циклу (0..risePortion), затем лопание: кольцо растёт и тает. */
   private drawBubbles(ctx: CanvasRenderingContext2D, timeSec: number): void {
     const risePortion = ACID_ART.bubbleRisePortion;
-    ctx.strokeStyle = ACID_COLORS.light;
-    ctx.fillStyle = ACID_COLORS.light;
+    ctx.strokeStyle = this.colors.light;
+    ctx.fillStyle = this.colors.light;
     ctx.lineWidth = ACID_ART.bubbleLineWidth;
 
     for (let i = 0; i < this.bubbles.length; i += 1) {
@@ -339,11 +357,11 @@ export class AcidRenderer {
 /** Точки выборки волны по X (от 0 до ширины карты включительно). */
 function buildWaveSampleXs(): Float32Array {
   const points: number[] = [];
-  for (let x = 0; x < GAME.width; x += ACID_ART.waveSampleStep) {
+  for (let x = 0; x < WORLD_WIDTH; x += ACID_ART.waveSampleStep) {
     points.push(x);
   }
-  if (points[points.length - 1] !== GAME.width) {
-    points.push(GAME.width);
+  if (points[points.length - 1] !== WORLD_WIDTH) {
+    points.push(WORLD_WIDTH);
   }
   return Float32Array.from(points);
 }

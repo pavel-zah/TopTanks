@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GAME, TERRAIN } from '../constants.ts';
+import { GAME, TANK, TERRAIN, WORLD_WIDTH } from '../constants.ts';
 import { TERRAIN_CELL, TerrainMask } from './terrainMask.ts';
 
 /** Старая 1D-формула поверхности из ДЗ1 — для сверки стартовых высот. */
@@ -35,11 +35,11 @@ function snapshot(mask) {
 test('начальная карта: размеры, поверхность, камень и кислота', () => {
   const mask = new TerrainMask();
 
-  assert.equal(mask.width, GAME.width);
+  assert.equal(mask.width, WORLD_WIDTH);
   assert.equal(mask.height, GAME.height);
   assert.equal(mask.cellSize, 4);
   assert.equal(mask.cellSize, TERRAIN.cellSize);
-  assert.equal(mask.columns, 240);
+  assert.equal(mask.columns, 600);
   assert.equal(mask.rows, 160);
   assert.equal(mask.acidTopY, TERRAIN.acidTopY);
 
@@ -47,7 +47,7 @@ test('начальная карта: размеры, поверхность, к�
   assert.equal(mask.cellAt(150, 100), TERRAIN_CELL.EMPTY);
   assert.equal(mask.isSolid(150, 100), false);
 
-  for (const tankX of [150, 810]) {
+  for (const tankX of [TANK.playerX, TANK.enemyX]) {
     const surface = mask.surfaceYAt(tankX);
     const oldSurface = oldSurfaceY(tankX);
     assert.ok(
@@ -58,20 +58,28 @@ test('начальная карта: размеры, поверхность, к�
     assert.equal(mask.isSolid(tankX, surface + TERRAIN.cellSize / 2), true);
     assert.equal(mask.isSolid(tankX, surface - TERRAIN.cellSize / 2), false);
   }
+  // Оба стартовых холма выше центральной седловины; рельеф есть по всей ширине мира.
+  assert.ok(mask.surfaceYAt(TANK.playerX) < mask.surfaceYAt(1200));
+  assert.ok(mask.surfaceYAt(TANK.enemyX) < mask.surfaceYAt(1200));
+  for (const x of [0, 400, 800, 1200, 1600, 2000, WORLD_WIDTH - 1]) {
+    const surface = mask.surfaceYAt(x);
+    assert.ok(surface > 0 && surface < TERRAIN.rockTopY, `рельеф на x=${x}: ${surface}`);
+    assert.equal(mask.cellAt(x, surface), TERRAIN_CELL.GROUND);
+  }
 
   // Глубокий слой — неразрушаемый камень.
-  assert.equal(mask.cellAt(480, TERRAIN.rockTopY - 2), TERRAIN_CELL.GROUND);
-  assert.equal(mask.cellAt(480, TERRAIN.rockTopY + 2), TERRAIN_CELL.ROCK);
-  assert.equal(mask.isSolid(480, TERRAIN.rockTopY + 2), true);
-  assert.equal(mask.cellAt(480, TERRAIN.acidTopY - 1), TERRAIN_CELL.ROCK);
+  assert.equal(mask.cellAt(WORLD_WIDTH / 2, TERRAIN.rockTopY - 2), TERRAIN_CELL.GROUND);
+  assert.equal(mask.cellAt(WORLD_WIDTH / 2, TERRAIN.rockTopY + 2), TERRAIN_CELL.ROCK);
+  assert.equal(mask.isSolid(WORLD_WIDTH / 2, TERRAIN.rockTopY + 2), true);
+  assert.equal(mask.cellAt(WORLD_WIDTH / 2, TERRAIN.acidTopY - 1), TERRAIN_CELL.ROCK);
 
   // Кислота — горизонтальная зона y >= acidTopY; она не solid.
   assert.equal(mask.isAcidAt(0, TERRAIN.acidTopY - 1), false);
   assert.equal(mask.isAcidAt(0, TERRAIN.acidTopY), true);
-  assert.equal(mask.isAcidAt(480, GAME.height - 1), true);
-  assert.equal(mask.isSolid(480, TERRAIN.acidTopY - 1), true);
-  assert.equal(mask.isSolid(480, TERRAIN.acidTopY), false);
-  assert.equal(mask.cellAt(480, TERRAIN.acidTopY), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.isAcidAt(WORLD_WIDTH / 2, GAME.height - 1), true);
+  assert.equal(mask.isSolid(WORLD_WIDTH / 2, TERRAIN.acidTopY - 1), true);
+  assert.equal(mask.isSolid(WORLD_WIDTH / 2, TERRAIN.acidTopY), false);
+  assert.equal(mask.cellAt(WORLD_WIDTH / 2, TERRAIN.acidTopY), TERRAIN_CELL.EMPTY);
 });
 
 test('destroyAt по грунту: круглый кратер, dirty-регион и симметрия', () => {
@@ -220,18 +228,18 @@ test('destroyAt в пустоте и вне границ не падает', () 
 
 test('surfaceYAt опускается после кратера под танком', () => {
   const mask = new TerrainMask();
-  const before = mask.surfaceYAt(150);
-  const enemySurfaceBefore = mask.surfaceYAt(810);
+  const before = mask.surfaceYAt(TANK.playerX);
+  const enemySurfaceBefore = mask.surfaceYAt(TANK.enemyX);
 
-  const dirty = mask.destroyAt(150, 450, TERRAIN.craterRadius);
+  const dirty = mask.destroyAt(TANK.playerX, 450, TERRAIN.craterRadius);
   assert.ok(dirty);
 
-  const after = mask.surfaceYAt(150);
+  const after = mask.surfaceYAt(TANK.playerX);
   assert.ok(after > before + TERRAIN.craterRadius / 2);
-  assert.equal(mask.isSolid(150, before), false);
-  assert.equal(mask.isSolid(150, after), true);
-  assert.equal(mask.cellAt(150, after), TERRAIN_CELL.GROUND);
-  assert.equal(mask.surfaceYAt(810), enemySurfaceBefore);
+  assert.equal(mask.isSolid(TANK.playerX, before), false);
+  assert.equal(mask.isSolid(TANK.playerX, after), true);
+  assert.equal(mask.cellAt(TANK.playerX, after), TERRAIN_CELL.GROUND);
+  assert.equal(mask.surfaceYAt(TANK.enemyX), enemySurfaceBefore);
 });
 
 test('cellAt, getCell и isSolid предсказуемы на границах и за ними', () => {
@@ -239,16 +247,16 @@ test('cellAt, getCell и isSolid предсказуемы на границах 
 
   // За пределами карты — EMPTY / не solid.
   assert.equal(mask.cellAt(-1, 500), TERRAIN_CELL.EMPTY);
-  assert.equal(mask.cellAt(GAME.width, 500), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.cellAt(WORLD_WIDTH, 500), TERRAIN_CELL.EMPTY);
   assert.equal(mask.cellAt(500, -1), TERRAIN_CELL.EMPTY);
   assert.equal(mask.cellAt(500, GAME.height), TERRAIN_CELL.EMPTY);
   assert.equal(mask.cellAt(0, 0), TERRAIN_CELL.EMPTY);
   assert.equal(
-    mask.cellAt(GAME.width - 1, GAME.height - 1),
+    mask.cellAt(WORLD_WIDTH - 1, GAME.height - 1),
     TERRAIN_CELL.EMPTY,
   );
   assert.equal(mask.isSolid(-1, 500), false);
-  assert.equal(mask.isSolid(GAME.width, 500), false);
+  assert.equal(mask.isSolid(WORLD_WIDTH, 500), false);
   assert.equal(mask.isSolid(500, GAME.height), false);
   assert.equal(mask.isSolid(0, 0), false);
 
@@ -270,7 +278,7 @@ test('cellAt, getCell и isSolid предсказуемы на границах 
   // surfaceYAt прижимает X к крайнему столбцу.
   assert.equal(mask.surfaceYAt(-100), mask.surfaceYAt(0));
   assert.equal(
-    mask.surfaceYAt(GAME.width + 100),
-    mask.surfaceYAt(GAME.width - 1),
+    mask.surfaceYAt(WORLD_WIDTH + 100),
+    mask.surfaceYAt(WORLD_WIDTH - 1),
   );
 });

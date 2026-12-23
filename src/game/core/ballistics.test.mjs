@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AIM, PROJECTILE, WIND } from '../constants.ts';
+import { AI_BEHAVIOR, AIM, PROJECTILE, WIND, WORLD_WIDTH } from '../constants.ts';
 import {
   computeLaunchVelocity,
   generateWind,
@@ -110,6 +110,51 @@ test('computeLaunchVelocity: скорость растёт с мощностью
       }
     }
   }
+});
+
+test('баллистика: максимальный выстрел уверенно достаёт через весь мир даже со встречным ветром', () => {
+  const dt = 1 / 240;
+  const startX = 80;
+  const startY = 440;
+  const groundY = 520;
+
+  function flightRange(angle, power, wind) {
+    const velocity = computeLaunchVelocity('player', angle, power);
+    const motion = { x: startX, y: startY, vx: velocity.vx, vy: velocity.vy };
+    const modifiers = {
+      gravity: PROJECTILE.gravity,
+      windAcceleration: windAcceleration(wind, true),
+    };
+    let t = 0;
+    while (t < 12) {
+      stepProjectile(motion, dt, modifiers);
+      t += dt;
+      if (motion.x >= WORLD_WIDTH) {
+        return { x: WORLD_WIDTH, time: t, reachedEdge: true };
+      }
+      if (motion.y >= groundY && motion.vy > 0) {
+        return { x: motion.x, time: t, reachedEdge: false };
+      }
+    }
+    return { x: motion.x, time: t, reachedEdge: false };
+  }
+
+  for (const angle of [45, 50, 55]) {
+    for (const wind of [0, WIND.min]) {
+      const result = flightRange(angle, AIM.maxPower, wind);
+      assert.ok(
+        result.reachedEdge || result.x >= WORLD_WIDTH - 80,
+        `угол ${angle}°, ветер ${wind}: дальность ${result.x.toFixed(0)} px`,
+      );
+    }
+  }
+
+  // Даже самая высокая дуга на максимуме укладывается в окно симуляции бота.
+  const highArc = flightRange(85, AIM.maxPower, 0);
+  assert.ok(
+    highArc.time <= AI_BEHAVIOR.simStepSec * AI_BEHAVIOR.simMaxSteps,
+    `полёт ${highArc.time.toFixed(2)} с дольше симуляции бота`,
+  );
 });
 
 test('stepProjectile: без ветра совпадает с ручным шагом и прежним циклом', () => {
@@ -231,11 +276,11 @@ test('reflectVelocity: отражает vy, гасит vx и vy на restitution
 
 test('generateWind: диапазон −10…+10, целые и анти-повтор на длинной серии', () => {
   const random = createRandom(42);
-  const positions = [40, 150, 480, 810, 920];
+  const positions = [40, 500, 1200, 1900, WORLD_WIDTH - 40];
   let previous = null;
 
   for (let i = 0; i < 600; i += 1) {
-    const wind = generateWind(previous, positions[i % positions.length], 960, random);
+    const wind = generateWind(previous, positions[i % positions.length], WORLD_WIDTH, random);
     assert.ok(Number.isInteger(wind), `ветер не целый: ${wind}`);
     assert.ok(wind >= WIND.min && wind <= WIND.max, `ветер вне диапазона: ${wind}`);
     if (previous !== null) {
@@ -251,8 +296,8 @@ test('generateWind: детерминированность при одинако
     const history = [];
     let previous = null;
     for (let i = 0; i < 120; i += 1) {
-      const activeX = i % 2 === 0 ? 60 : 900;
-      const wind = generateWind(previous, activeX, 960, random);
+      const activeX = i % 2 === 0 ? 60 : WORLD_WIDTH - 60;
+      const wind = generateWind(previous, activeX, WORLD_WIDTH, random);
       history.push(wind);
       previous = wind;
     }
@@ -264,21 +309,21 @@ test('generateWind: детерминированность при одинако
 test('generateWind: у левого края ветер «наружу» с шансом заменяется ветром к центру', () => {
   // 0.05 → базовый ветер −9 (влево, наружу); 0.0 < 0.65 → bias; 0.0 → +1.
   const biasedRandom = sequenceRandom([0.05, 0, 0]);
-  const wind = generateWind(null, 60, 960, biasedRandom);
+  const wind = generateWind(null, 60, WORLD_WIDTH, biasedRandom);
   assert.equal(wind, 1);
   assert.ok(wind > 0, 'ветер должен дуть к центру (вправо)');
   assert.equal(biasedRandom.calls(), 3);
 
   // Порог не сработал: 0.99 >= 0.65 → остаётся ветер «наружу» (−9), лишних вызовов нет.
   const unbiasedRandom = sequenceRandom([0.05, 0.99]);
-  assert.equal(generateWind(null, 60, 960, unbiasedRandom), -9);
+  assert.equal(generateWind(null, 60, WORLD_WIDTH, unbiasedRandom), -9);
   assert.equal(unbiasedRandom.calls(), 2);
 });
 
 test('generateWind: у правого края ветер «наружу» заменяется ветром влево (зеркально)', () => {
   // 0.99 → базовый ветер +10 (вправо, наружу); 0.0 < 0.65 → bias; 0.99 → −1.
   const biasedRandom = sequenceRandom([0.99, 0, 0.99]);
-  const wind = generateWind(null, 900, 960, biasedRandom);
+  const wind = generateWind(null, WORLD_WIDTH - 60, WORLD_WIDTH, biasedRandom);
   assert.equal(wind, -1);
   assert.ok(wind < 0, 'ветер должен дуть к центру (влево)');
   assert.equal(biasedRandom.calls(), 3);
@@ -287,46 +332,52 @@ test('generateWind: у правого края ветер «наружу» за�
 test('generateWind: bias работает только в пределах edgeMargin', () => {
   // activeX = edgeMargin + 1 — уже не край: ветер «наружу» остаётся, второй вызов не нужен.
   const insideRandom = sequenceRandom([0.05]);
-  assert.equal(generateWind(null, WIND.edgeMargin + 1, 960, insideRandom), -9);
+  assert.equal(generateWind(null, WIND.edgeMargin + 1, WORLD_WIDTH, insideRandom), -9);
   assert.equal(insideRandom.calls(), 1);
 
   // activeX = edgeMargin — ещё край: срабатывает порог и bias.
   const leftEdgeRandom = sequenceRandom([0.05, 0, 0]);
-  assert.equal(generateWind(null, WIND.edgeMargin, 960, leftEdgeRandom), 1);
+  assert.equal(generateWind(null, WIND.edgeMargin, WORLD_WIDTH, leftEdgeRandom), 1);
   assert.equal(leftEdgeRandom.calls(), 3);
 
-  // Справа граница: 960 − 140 = 820 — край, 819 — уже нет.
+  // Справа граница: WORLD_WIDTH − 140 — край, WORLD_WIDTH − 141 — уже нет.
   const rightEdgeRandom = sequenceRandom([0.99, 0, 0]);
-  assert.equal(generateWind(null, 960 - WIND.edgeMargin, 960, rightEdgeRandom), -10);
+  assert.equal(
+    generateWind(null, WORLD_WIDTH - WIND.edgeMargin, WORLD_WIDTH, rightEdgeRandom),
+    -10,
+  );
   const rightInsideRandom = sequenceRandom([0.99]);
-  assert.equal(generateWind(null, 960 - WIND.edgeMargin - 1, 960, rightInsideRandom), 10);
+  assert.equal(
+    generateWind(null, WORLD_WIDTH - WIND.edgeMargin - 1, WORLD_WIDTH, rightInsideRandom),
+    10,
+  );
 });
 
 test('generateWind: анти-повтор соблюдается вместе с bias и в центре', () => {
   // Слева previousWind = +1; база −9 (наружу), bias включён, первое значение +1 совпало
   // с прошлым ветром → выбор из [1..10] без +1 даёт +2.
   const biasRandom = sequenceRandom([0.05, 0, 0, 0]);
-  const biasWind = generateWind(1, 60, 960, biasRandom);
+  const biasWind = generateWind(1, 60, WORLD_WIDTH, biasRandom);
   assert.equal(biasWind, 2);
   assert.notEqual(biasWind, 1);
   assert.equal(biasRandom.calls(), 4);
 
   // Центр: база −9 совпала с previousWind = −9 → выбор из диапазона без −9 даёт −10.
   const centerRandom = sequenceRandom([0.05, 0]);
-  const centerWind = generateWind(-9, 480, 960, centerRandom);
+  const centerWind = generateWind(-9, WORLD_WIDTH / 2, WORLD_WIDTH, centerRandom);
   assert.equal(centerWind, -10);
   assert.notEqual(centerWind, -9);
   assert.equal(centerRandom.calls(), 2);
 
   // previousWind вне диапазона не совпадает ни с чем и не тратит лишний вызов.
   const outsideRandom = sequenceRandom([0.05]);
-  assert.equal(generateWind(99, 480, 960, outsideRandom), -9);
+  assert.equal(generateWind(99, WORLD_WIDTH / 2, WORLD_WIDTH, outsideRandom), -9);
   assert.equal(outsideRandom.calls(), 1);
 });
 
 test('generateWind: крайние значения random не ломают диапазон и анти-повтор', () => {
-  assert.equal(generateWind(null, 480, 960, () => 0), WIND.min);
-  assert.equal(generateWind(null, 480, 960, () => 1), WIND.max);
-  const wind = generateWind(WIND.max, 480, 960, () => 1);
+  assert.equal(generateWind(null, WORLD_WIDTH / 2, WORLD_WIDTH, () => 0), WIND.min);
+  assert.equal(generateWind(null, WORLD_WIDTH / 2, WORLD_WIDTH, () => 1), WIND.max);
+  const wind = generateWind(WIND.max, WORLD_WIDTH / 2, WORLD_WIDTH, () => 1);
   assert.equal(wind, WIND.max - 1);
 });

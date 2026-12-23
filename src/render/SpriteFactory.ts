@@ -53,6 +53,7 @@ const SIZE = {
   rocket: { w: 30, h: 12 },
   grenade: { w: 18, h: 18 },
   weaponIcon: { w: 40, h: 40 },
+  weaponSwitchIcon: { w: 24, h: 24 },
   pickupIcon: { w: 32, h: 32 },
   shadow: { w: 86, h: 18 },
 } as const;
@@ -138,6 +139,7 @@ const KEY = {
   iconGrenade: 'spr-icon-grenade',
   iconShotgun: 'spr-icon-shotgun',
   iconFallback: 'spr-icon-fallback',
+  iconWeaponSwitch: 'spr-icon-weapon-switch',
   boosterFallback: 'spr-booster-fallback',
   pickupMedkit: 'spr-pickup-medkit',
   pickupWeapon: 'spr-pickup-weapon',
@@ -1070,6 +1072,16 @@ function shadowSvg(): string {
   return svgDoc(SIZE.shadow.w, SIZE.shadow.h, body);
 }
 
+// Белая SVG-иконка смены оружия: две стрелки по кругу (viewBox 24×24, без заливки фона).
+function weaponSwitchIconSvg(): string {
+  const body = `
+  <path d="M 6.0 9.2 A 6.6 6.6 0 0 1 18.0 9.2" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+  <polygon points="15.7 9.8 19.4 12.1 19.9 7.8" fill="#ffffff"/>
+  <path d="M 18.0 14.8 A 6.6 6.6 0 0 1 6.0 14.8" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+  <polygon points="8.3 14.3 4.6 11.9 4.1 16.2" fill="#ffffff"/>`;
+  return svgDoc(SIZE.weaponSwitchIcon.w, SIZE.weaponSwitchIcon.h, body);
+}
+
 // Собирает полный реестр SVG-ассетов (один раз за жизнь страницы).
 function buildAssets(): readonly SvgAsset[] {
   const assets: SvgAsset[] = [
@@ -1084,6 +1096,7 @@ function buildAssets(): readonly SvgAsset[] {
     { key: KEY.iconGrenade, ...SIZE.weaponIcon, svg: grenadeIconSvg() },
     { key: KEY.iconShotgun, ...SIZE.weaponIcon, svg: shotgunIconSvg() },
     { key: KEY.iconFallback, ...SIZE.weaponIcon, svg: fallbackIconSvg() },
+    { key: KEY.iconWeaponSwitch, ...SIZE.weaponSwitchIcon, svg: weaponSwitchIconSvg() },
     {
       key: KEY.boosterFallback,
       ...SIZE.weaponIcon,
@@ -1242,6 +1255,18 @@ export class SpriteFactory {
     const display = size > 0 ? size : WEAPON_ICON_SIZE;
     return scene.add
       .image(0, 0, boosterIconKey(boosterId))
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(display, display);
+  }
+
+  /** Белая иконка смены оружия (две стрелки по кругу) для кнопки выбора оружия. */
+  static createWeaponSwitchIcon(
+    scene: Phaser.Scene,
+    size: number = SIZE.weaponSwitchIcon.w,
+  ): Phaser.GameObjects.Image {
+    const display = size > 0 ? size : SIZE.weaponSwitchIcon.w;
+    return scene.add
+      .image(0, 0, KEY.iconWeaponSwitch)
       .setOrigin(0.5, 0.5)
       .setDisplaySize(display, display);
   }

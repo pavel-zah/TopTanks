@@ -2,6 +2,7 @@
 
 export * from './tanks.ts';
 export * from './weapons.ts';
+export * from './balance.ts';
 export * from './progression.ts';
 export * from './economy.ts';
 export * from './achievements.ts';

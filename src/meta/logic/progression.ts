@@ -25,6 +25,7 @@ import {
 } from '../config/index.ts';
 import type { LeagueId } from '../config/economy.ts';
 import type { MasteryBonus } from '../config/progression.ts';
+import { TANK_HP_SCALE } from '../config/balance.ts';
 import { applyChestLoot, generateChestLoot } from './rewards.ts';
 import type {
   AchievementProgress,
@@ -42,8 +43,9 @@ const WEAPON_SLOTS_PER_TANK = 6;
 /** Максимум очков мастерства: 6 пушек × 5 уровней = 30. */
 export const MAX_MASTERY_UPGRADES = WEAPON_SLOTS_PER_TANK * META_WEAPON_MAX_LEVEL;
 
-/** Веса статов для рейтинга мощи (мощь = powerBase + взвешенный прирост от базы). */
-const POWER_WEIGHTS = { hp: 0.1, damage: 1, fuel: 0.2 } as const;
+/** Веса статов для рейтинга мощи (мощь = powerBase + взвешенный прирост от базы).
+ *  HP делится на TANK_HP_SCALE, чтобы «большие цифры» не раздували рейтинг и лиги. */
+const POWER_WEIGHTS = { hp: 0.1 / TANK_HP_SCALE, damage: 1, fuel: 0.2 } as const;
 
 /** Имя строки игрока в локальной таблице лиги. */
 export const PLAYER_LEAGUE_NAME = 'Вы';
