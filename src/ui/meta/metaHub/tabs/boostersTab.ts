@@ -56,7 +56,7 @@ const BOOSTERS_CSS = `
   height: 100%;
   min-width: 0;
   min-height: 0;
-  color: var(--tt-text);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-weight: 800;
 }
@@ -79,9 +79,7 @@ const BOOSTERS_CSS = `
   line-height: 1.05;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 5px 14px rgba(10, 4, 30, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-metahub-boost__slots-wrap {
@@ -91,17 +89,17 @@ const BOOSTERS_CSS = `
   min-width: 0;
 }
 .tt-metahub-boost__slots-label {
-  color: #ede9fe;
+  color: #ffffff;
   font-size: clamp(13px, 1.5vw, 16px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-metahub-boost__slots-label.is-full {
-  color: #bef264;
+  color: #ffffff;
 }
 .tt-metahub-boost__slots {
   display: flex;
@@ -123,7 +121,7 @@ const BOOSTERS_CSS = `
     0 4px 0 rgba(8, 3, 28, 0.55),
     0 6px 10px rgba(5, 2, 20, 0.35),
     inset 0 2px 0 rgba(255, 255, 255, 0.22);
-  color: #a78bfa;
+  color: #ffffff;
   cursor: pointer;
   transition:
     transform 0.08s ease,
@@ -165,7 +163,7 @@ const BOOSTERS_CSS = `
     inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 .tt-metahub-boost__slot:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 2px;
 }
 .tt-metahub-boost__shop.tt-btn {
@@ -194,7 +192,7 @@ const BOOSTERS_CSS = `
   height: 8px;
 }
 .tt-metahub-boost__scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(196, 181, 253, 0.42);
 }
 .tt-metahub-boost__scroll::-webkit-scrollbar-track {
@@ -224,7 +222,7 @@ const BOOSTERS_CSS = `
   min-height: 0;
   padding: 10px 10px 12px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 14px;
   overflow: hidden;
   color: #ffffff;
   background:
@@ -293,22 +291,22 @@ const BOOSTERS_CSS = `
   justify-content: center;
   min-width: 46px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: rgba(15, 8, 40, 0.72);
-  color: #fff7e6;
+  color: #ffffff;
   font-size: clamp(15px, 1.7vw, 19px);
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
     0 2px 0 rgba(8, 3, 28, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .tt-metahub-boost__count.is-empty {
-  color: #e2e8f0;
+  color: #ffffff;
 }
 .tt-metahub-boost__badge {
   display: inline-flex;
@@ -316,7 +314,7 @@ const BOOSTERS_CSS = `
   justify-content: center;
   gap: 4px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
   color: #ffffff;
   font-size: clamp(12px, 1.3vw, 14px);
@@ -324,7 +322,7 @@ const BOOSTERS_CSS = `
   line-height: 1.1;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
     0 2px 0 #3f6212,
@@ -348,7 +346,7 @@ const BOOSTERS_CSS = `
   width: clamp(48px, 16vh, 128px);
   height: clamp(48px, 16vh, 128px);
   margin: 0 auto;
-  border-radius: 50%;
+  border-radius: 12px;
   background: radial-gradient(
     circle at 50% 36%,
     rgba(255, 255, 255, 0.42),
@@ -376,7 +374,7 @@ const BOOSTERS_CSS = `
   letter-spacing: 0.02em;
   text-align: center;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
 }
 
@@ -390,7 +388,7 @@ const BOOSTERS_CSS = `
   overflow: hidden;
   border-radius: 10px;
   background: rgba(20, 12, 36, 0.56);
-  color: #fde047;
+  color: #ffffff;
   font-size: clamp(14px, 1.5vw, 19px);
   font-weight: 900;
   line-height: 1.1;
@@ -398,7 +396,7 @@ const BOOSTERS_CSS = `
   text-align: center;
   text-overflow: ellipsis;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
     inset 0 2px 4px rgba(0, 0, 0, 0.35),
@@ -410,12 +408,12 @@ const BOOSTERS_CSS = `
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: #fef3c7;
+  color: #ffffff;
   font-size: clamp(17px, 2vw, 24px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-metahub-boost__price svg {
@@ -425,7 +423,7 @@ const BOOSTERS_CSS = `
   height: clamp(20px, 2.4vw, 28px);
 }
 .tt-metahub-boost__price.is-short {
-  color: #fecaca;
+  color: #ffffff;
 }
 
 .tt-metahub-boost__actions {
@@ -439,7 +437,7 @@ const BOOSTERS_CSS = `
   min-height: 40px;
   padding: 7px 8px;
   gap: 6px;
-  border-radius: 13px;
+  border-radius: 12px;
   font-size: clamp(12px, 1.15vw, 15px);
   letter-spacing: 0.02em;
   box-shadow:
@@ -504,7 +502,7 @@ const BOOSTERS_CSS = `
   .tt-metahub-boost__card {
     gap: 4px;
     padding: 7px 7px 9px;
-    border-radius: 16px;
+    border-radius: 14px;
   }
   .tt-metahub-boost__top {
     min-height: 24px;
@@ -580,7 +578,7 @@ const BOOSTERS_CSS = `
     width: 34px;
     height: 34px;
     padding: 3px;
-    border-radius: 11px;
+    border-radius: 10px;
   }
   .tt-metahub-boost__shop.tt-btn {
     min-height: 34px;
@@ -596,7 +594,7 @@ const BOOSTERS_CSS = `
   .tt-metahub-boost__card {
     gap: 4px;
     padding: 6px 7px 8px;
-    border-radius: 16px;
+    border-radius: 14px;
     box-shadow:
       0 4px 0 var(--tt-boost-edge),
       0 8px 12px rgba(8, 3, 28, 0.38),
@@ -669,7 +667,7 @@ const BOOSTERS_CSS = `
   }
   .tt-metahub-boost__card {
     padding: 12px 12px 14px;
-    border-radius: 22px;
+    border-radius: 14px;
   }
   .tt-metahub-boost__btn.tt-btn {
     min-height: 44px;

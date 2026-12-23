@@ -12,7 +12,7 @@
      .floating-prop-btn — frameless-кнопка: крупная SVG-иллюстрация + тёмная плашка снизу;
      .upgrade-arrow-indicator — прыгающая жёлтая стрелка доступного апгрейда;
      .btn-sheen        — блик раз в 3s + «дыхание» доступной главной кнопки;
-     .tt-currency-pill — капсула валюты (иконка + число);
+     .tt-currency-pill — плашка валюты (Dark Scrim, иконка + белое число);
      .tt-modal-backdrop/.tt-modal — модальное окно (createModal);
      .tt-progress/.tt-progress__fill/.tt-badge — прогресс-бар и бейдж;
      .tt-title/.tt-subtitle/.tt-label/.tt-muted — типографика (Rubik 800/900).
@@ -27,19 +27,22 @@
   --tt-bg-mid: #3a1478;
   --tt-bg-bottom: #240b4d;
 
-  /* Поверхности, текст. Тонких рамок нет: контрастная подложка + тень. */
-  --tt-panel: rgba(20, 12, 36, 0.72);
-  --tt-panel-solid: #1a0f33;
-  --tt-panel-light: rgba(74, 40, 140, 0.55);
+  /* Поверхности: тёмное затемнение (Dark Scrim) и нейтральные тёмные тона. */
+  --tt-scrim: rgba(12, 16, 26, 0.58);
+  --tt-panel: rgba(12, 16, 26, 0.58);
+  --tt-panel-solid: #0c101a;
+  --tt-panel-light: rgba(30, 40, 60, 0.72);
   --tt-card: #5629a6;
   /* Переменные оставлены для совместимости со старыми экранами. */
-  --tt-panel-border: rgba(196, 181, 253, 0.32);
+  --tt-panel-border: rgba(255, 255, 255, 0.18);
   --tt-panel-highlight: rgba(255, 255, 255, 0.18);
-  --tt-text: #fff7e6;
-  --tt-text-soft: #ede9fe;
-  --tt-text-muted: #ddd6fe;
-  --tt-text-dark: #2e1065;
-  --tt-shadow: rgba(8, 3, 28, 0.5);
+  /* Весь текст в меню и HUD — только чисто белый. */
+  --tt-text: #ffffff;
+  --tt-text-soft: #ffffff;
+  --tt-text-muted: #ffffff;
+  --tt-text-dark: #ffffff;
+  --tt-shadow: rgba(0, 0, 0, 0.45);
+  --tt-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   --tt-danger: #ef4444;
 
   /* Акцентные цвета (валюты, состояния). */
@@ -67,11 +70,14 @@
   --tt-red-bottom: #dc2626;
   --tt-red-edge: #7f1d1d;
 
-  /* Скругления и ритм. */
-  --tt-radius-sm: 10px;
-  --tt-radius-md: 16px;
-  --tt-radius-lg: 24px;
-  --tt-radius-pill: 999px;
+  /* Скругления: строгая шкала 6 / 8 / 10 / 12 / 14 px (без круглых pill-форм). */
+  --tt-radius-sm: 6px;
+  --tt-radius-label: 8px;
+  --tt-radius-md: 10px;
+  --tt-radius-lg: 12px;
+  --tt-radius-xl: 14px;
+  /* Совместимый алиас: теперь 10px, а не «таблетка». */
+  --tt-radius-pill: 10px;
   --tt-gap-xs: 4px;
   --tt-gap-sm: 8px;
   --tt-gap-md: 12px;
@@ -109,7 +115,7 @@ body[data-app-screen="battle"] {
     calc(10px + var(--tt-safe-right))
     calc(8px + var(--tt-safe-bottom))
     calc(10px + var(--tt-safe-left));
-  color: var(--tt-text);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-weight: 800;
   line-height: 1.25;
@@ -228,9 +234,7 @@ body[data-app-screen="battle"] #meta-modals {
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: #ffffff;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 5px 14px rgba(10, 4, 30, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-subtitle {
@@ -238,8 +242,8 @@ body[data-app-screen="battle"] #meta-modals {
   font-size: clamp(15px, 2vw, 20px);
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: var(--tt-text-soft);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-label {
@@ -247,18 +251,18 @@ body[data-app-screen="battle"] #meta-modals {
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--tt-text-soft);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-muted {
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-weight: 800;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-text-shadow {
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-sr-only {
@@ -309,23 +313,25 @@ body[data-app-screen="battle"] #meta-modals {
   margin-left: auto;
 }
 
-/* Тёмная полупрозрачная панель: без рамки, контрастная подложка + тень. */
+/* Тёмная полупрозрачная панель (Dark Scrim): без рамки, скругление 14px. */
 .tt-panel {
   position: relative;
   min-width: 0;
   padding: var(--tt-gap-md);
-  color: var(--tt-text);
+  color: #ffffff;
   background: var(--tt-panel);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--tt-radius-xl);
   box-shadow:
-    0 12px 26px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.08);
+    0 10px 24px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tt-panel--tight {
   padding: var(--tt-gap-sm) 10px;
-  border-radius: 16px;
+  border-radius: var(--tt-radius-md);
 }
 
 .tt-panel__title {
@@ -334,8 +340,8 @@ body[data-app-screen="battle"] #meta-modals {
   font-weight: 900;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: var(--tt-text);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 /* Карточка (танк, награда, товар магазина): сочный лавандовый градиент без рамки. */
@@ -343,12 +349,12 @@ body[data-app-screen="battle"] #meta-modals {
   position: relative;
   min-width: 0;
   padding: var(--tt-gap-md);
-  color: var(--tt-text);
+  color: #ffffff;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 42%),
     linear-gradient(165deg, #8b5cf6 0%, #6d28d9 68%, #5b21b6 100%);
   border: 0;
-  border-radius: var(--tt-radius-md);
+  border-radius: var(--tt-radius-lg);
   box-shadow:
     0 5px 0 #3f1a8a,
     0 10px 18px rgba(8, 3, 28, 0.4),
@@ -374,7 +380,7 @@ body[data-app-screen="battle"] #meta-modals {
 }
 
 .tt-card--selectable:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 3px;
 }
 
@@ -397,7 +403,7 @@ body[data-app-screen="battle"] #meta-modals {
   -webkit-overflow-scrolling: touch;
   padding-right: 2px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.32) transparent;
 }
 
 /* Горизонтальный скролл (карусель танков, шкала прогресса). */
@@ -412,7 +418,7 @@ body[data-app-screen="battle"] #meta-modals {
   padding-bottom: 6px;
   touch-action: pan-x;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.32) transparent;
 }
 
 .tt-scroll-y::-webkit-scrollbar,
@@ -425,8 +431,8 @@ body[data-app-screen="battle"] #meta-modals {
 .tt-scroll-y::-webkit-scrollbar-thumb,
 .tt-scroll-x::-webkit-scrollbar-thumb,
 .tt-modal__body::-webkit-scrollbar-thumb {
-  background: rgba(196, 181, 253, 0.42);
-  border-radius: var(--tt-radius-pill);
+  background: rgba(255, 255, 255, 0.32);
+  border-radius: var(--tt-radius-sm);
 }
 
 .tt-scroll-y::-webkit-scrollbar-track,
@@ -496,17 +502,17 @@ body[data-app-screen="battle"] #meta-modals {
   height: 12px;
   overflow: hidden;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(10, 4, 30, 0.62);
+  border-radius: var(--tt-radius-sm);
+  background: rgba(12, 16, 26, 0.72);
   box-shadow:
-    inset 0 3px 5px rgba(0, 0, 0, 0.5),
+    inset 0 2px 4px rgba(0, 0, 0, 0.5),
     0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .tt-progress__fill {
   height: 100%;
   width: 0%;
-  border-radius: inherit;
+  border-radius: var(--tt-radius-sm);
   background: linear-gradient(180deg, var(--tt-lime-top), var(--tt-lime-bottom));
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4);
   transition: width 0.25s ease;
@@ -528,15 +534,15 @@ body[data-app-screen="battle"] #meta-modals {
   min-width: 26px;
   padding: 3px 10px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.78);
+  border-radius: var(--tt-radius-sm);
+  background: rgba(12, 16, 26, 0.78);
   color: #ffffff;
   font-size: 13px;
   font-weight: 900;
   line-height: 1.2;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 2px 0 rgba(8, 3, 28, 0.5),
+    0 2px 0 rgba(0, 0, 0, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
@@ -561,7 +567,7 @@ body[data-app-screen="battle"] #meta-modals {
   --tt-btn-top: var(--tt-lime-top);
   --tt-btn-bottom: var(--tt-lime-bottom);
   --tt-btn-edge: var(--tt-lime-edge);
-  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -571,7 +577,7 @@ body[data-app-screen="battle"] #meta-modals {
   margin: 0;
   padding: 12px 22px;
   border: 0;
-  border-radius: var(--tt-radius-md);
+  border-radius: var(--tt-radius-lg);
   background: linear-gradient(180deg, var(--tt-btn-top) 0%, var(--tt-btn-bottom) 100%);
   color: #ffffff;
   font-family: var(--tt-font);
@@ -634,7 +640,7 @@ body[data-app-screen="battle"] #meta-modals {
   gap: 6px;
   min-height: 38px;
   padding: 7px 13px;
-  border-radius: 12px;
+  border-radius: var(--tt-radius-md);
   font-size: 14px;
   letter-spacing: 0.03em;
 }
@@ -642,7 +648,7 @@ body[data-app-screen="battle"] #meta-modals {
 .tt-btn--md {
   min-height: 52px;
   padding: 12px 22px;
-  border-radius: 16px;
+  border-radius: var(--tt-radius-lg);
   font-size: 19px;
 }
 
@@ -650,7 +656,7 @@ body[data-app-screen="battle"] #meta-modals {
   gap: 12px;
   min-height: 66px;
   padding: 16px 32px;
-  border-radius: 20px;
+  border-radius: var(--tt-radius-lg);
   font-size: 24px;
   letter-spacing: 0.05em;
 }
@@ -692,7 +698,7 @@ body[data-app-screen="battle"] #meta-modals {
 }
 
 .tt-btn:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 3px;
 }
 
@@ -709,8 +715,8 @@ body[data-app-screen="battle"] #meta-modals {
 
 /* --- Пульсирующий бейдж уведомлений --------------------------------------- */
 
-/* Объёмный красный шар с белым «!» (SVG создаёт NotificationDot.ts);
-   раз в 2s от бейджа расходится световое кольцо и сам бейдж коротко покачивается. */
+/* Гранёный квадратный бейдж с белым «!» (SVG создаёт NotificationDot.ts);
+   раз в 2s от бейджа расходится квадратное световое кольцо и сам бейдж коротко покачивается. */
 .tt-dot {
   position: absolute;
   top: -6px;
@@ -721,7 +727,7 @@ body[data-app-screen="battle"] #meta-modals {
   height: 22px;
   pointer-events: none;
   transform-origin: 50% 50%;
-  filter: drop-shadow(0 2px 3px rgba(8, 3, 28, 0.55));
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
   animation: tt-dot-wiggle 2s ease-in-out infinite;
 }
 
@@ -737,8 +743,7 @@ body[data-app-screen="battle"] #meta-modals {
   position: absolute;
   inset: 1px;
   border: 2px solid rgba(248, 113, 113, 0.95);
-  border-radius: 50%;
-  box-shadow: 0 0 8px rgba(248, 113, 113, 0.7);
+  border-radius: var(--tt-radius-sm);
   pointer-events: none;
   opacity: 0;
   animation: tt-dot-ring 2s ease-out infinite;
@@ -899,10 +904,11 @@ body[data-app-screen="battle"] #meta-modals {
   margin: 0;
   padding: 0;
   border: none;
-  border-radius: 18px;
+  border-radius: var(--tt-radius-lg);
   background: transparent;
   box-shadow: none;
   color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   font-family: var(--tt-font);
   text-align: center;
   cursor: pointer;
@@ -938,6 +944,23 @@ body[data-app-screen="battle"] #meta-modals {
   overflow: visible;
 }
 
+/* Единая утилита тёмной плашки-подписи (Dark Scrim, 8px): используется для подписей под иконками. */
+.scrim-label,
+.floating-prop-btn__plate {
+  border: none;
+  border-radius: var(--tt-radius-label);
+  background: var(--tt-scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.scrim-label {
+  padding: 4px 10px 5px;
+}
+
 .floating-prop-btn__plate {
   position: relative;
   z-index: 1;
@@ -948,12 +971,6 @@ body[data-app-screen="battle"] #meta-modals {
   max-width: 100%;
   margin-top: -12px;
   padding: 4px 10px 5px;
-  border-radius: 999px;
-  background: rgba(15, 8, 40, 0.74);
-  box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.6),
-    0 6px 10px rgba(8, 3, 28, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   pointer-events: none;
   transition:
     background 0.14s ease,
@@ -967,7 +984,7 @@ body[data-app-screen="battle"] #meta-modals {
   }
 
   .floating-prop-btn:hover .floating-prop-btn__plate {
-    background: rgba(22, 12, 56, 0.86);
+    background: rgba(20, 26, 40, 0.72);
   }
 }
 
@@ -982,11 +999,11 @@ body[data-app-screen="battle"] #meta-modals {
 }
 
 .floating-prop-btn:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 4px;
 }
 
-/* --- Капсула валюты ------------------------------------------------------- */
+/* --- Плашка валюты (Dark Scrim, 10px) ------------------------------------- */
 
 .tt-currency-pill {
   display: inline-flex;
@@ -995,16 +1012,16 @@ body[data-app-screen="battle"] #meta-modals {
   min-height: 38px;
   padding: 4px 14px 4px 7px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: linear-gradient(180deg, rgba(78, 44, 156, 0.92), rgba(24, 12, 58, 0.96));
-  box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.55),
-    0 6px 12px rgba(5, 2, 20, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.22);
-  color: var(--tt-text);
+  border-radius: var(--tt-radius-md);
+  background: var(--tt-scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  box-shadow: none;
+  color: #ffffff;
   font-size: 16px;
   font-weight: 900;
   line-height: 1;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   user-select: none;
   -webkit-user-select: none;
@@ -1024,21 +1041,16 @@ body[data-app-screen="battle"] #meta-modals {
 }
 
 .tt-currency-pill__value {
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
-.tt-currency-pill--coins .tt-currency-pill__value {
-  color: #fef3c7;
-}
-
-.tt-currency-pill--parts .tt-currency-pill__value {
-  color: #e2e8f0;
-}
-
+.tt-currency-pill--coins .tt-currency-pill__value,
+.tt-currency-pill--parts .tt-currency-pill__value,
 .tt-currency-pill--gems .tt-currency-pill__value {
-  color: #fae8ff;
+  color: #ffffff;
 }
 
 /* --- Модальные окна ------------------------------------------------------- */
@@ -1070,12 +1082,12 @@ body[data-app-screen="battle"] #meta-modals {
   max-height: 100%;
   min-height: 0;
   padding: 16px 18px 18px;
-  color: var(--tt-text);
+  color: #ffffff;
   background:
     radial-gradient(120% 80% at 50% 0%, rgba(139, 92, 246, 0.35), transparent 60%),
     linear-gradient(180deg, #3d1f82 0%, #2a1460 42%, #1d0f45 100%);
   border: 4px solid var(--tt-purple-top);
-  border-radius: var(--tt-radius-lg);
+  border-radius: var(--tt-radius-xl);
   box-shadow:
     0 8px 0 #2a1659,
     0 26px 60px rgba(4, 2, 18, 0.7),
@@ -1100,13 +1112,13 @@ body[data-app-screen="battle"] #meta-modals {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  color: var(--tt-text);
+  color: #ffffff;
   font-size: clamp(20px, 2.8vw, 28px);
   font-weight: 900;
   line-height: 1.12;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-modal__close {
@@ -1118,19 +1130,18 @@ body[data-app-screen="battle"] #meta-modals {
   height: 40px;
   margin-left: auto;
   padding: 0;
-  border: 3px solid rgba(255, 255, 255, 0.35);
-  border-radius: 50%;
-  background: linear-gradient(180deg, var(--tt-purple-top), var(--tt-purple-bottom));
+  border: 0;
+  border-radius: var(--tt-radius-md);
+  background: var(--tt-scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   color: #ffffff;
   cursor: pointer;
-  box-shadow:
-    0 4px 0 var(--tt-purple-edge),
-    0 7px 10px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.4);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   transition:
+    background 0.12s ease,
     transform 0.08s ease,
-    box-shadow 0.08s ease,
-    filter 0.12s ease;
+    box-shadow 0.08s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -1141,18 +1152,16 @@ body[data-app-screen="battle"] #meta-modals {
 }
 
 .tt-modal__close:hover {
-  filter: brightness(1.1);
+  background: rgba(20, 26, 40, 0.72);
 }
 
 .tt-modal__close:active {
-  transform: translateY(3px);
-  box-shadow:
-    0 1px 0 var(--tt-purple-edge),
-    inset 0 2px 0 rgba(255, 255, 255, 0.3);
+  transform: translateY(2px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
 .tt-modal__close:focus-visible {
-  outline: 3px solid #fde047;
+  outline: 3px solid #ffffff;
   outline-offset: 2px;
 }
 
@@ -1164,7 +1173,7 @@ body[data-app-screen="battle"] #meta-modals {
   overscroll-behavior: contain;
   padding: 2px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.32) transparent;
 }
 
 @keyframes tt-fade-in {
@@ -1222,8 +1231,8 @@ body[data-app-screen="battle"] #meta-modals {
 
   .tt-currency-pill__icon,
   .tt-currency-pill__icon svg {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
   }
 
   .tt-btn {
@@ -1281,12 +1290,12 @@ body[data-app-screen="battle"] #meta-modals {
 
   .tt-panel {
     padding: var(--tt-gap-sm);
-    border-radius: 18px;
+    border-radius: var(--tt-radius-lg);
   }
 
   .tt-card {
     padding: var(--tt-gap-sm);
-    border-radius: 14px;
+    border-radius: var(--tt-radius-lg);
   }
 
   .tt-currency-pill {
@@ -1294,29 +1303,26 @@ body[data-app-screen="battle"] #meta-modals {
     padding: 2px 10px 2px 5px;
     gap: 5px;
     font-size: 13px;
-    box-shadow:
-      0 2px 0 rgba(8, 3, 28, 0.55),
-      0 4px 8px rgba(5, 2, 20, 0.32),
-      inset 0 2px 0 rgba(255, 255, 255, 0.2);
+    box-shadow: none;
   }
 
   .tt-currency-pill__icon,
   .tt-currency-pill__icon svg {
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
   }
 
   .tt-btn {
     min-height: 46px;
     padding: 9px 16px;
-    border-radius: 14px;
+    border-radius: var(--tt-radius-lg);
     font-size: 16px;
   }
 
   .tt-btn--lg {
     min-height: 54px;
     padding: 12px 24px;
-    border-radius: 18px;
+    border-radius: var(--tt-radius-lg);
     font-size: 20px;
   }
 
@@ -1344,7 +1350,7 @@ body[data-app-screen="battle"] #meta-modals {
   .tt-modal {
     padding: 10px 12px 12px;
     border-width: 3px;
-    border-radius: 18px;
+    border-radius: var(--tt-radius-xl);
   }
 
   .tt-modal__header {
@@ -1354,9 +1360,7 @@ body[data-app-screen="battle"] #meta-modals {
   .tt-modal__close {
     width: 32px;
     height: 32px;
-    box-shadow:
-      0 3px 0 var(--tt-purple-edge),
-      inset 0 2px 0 rgba(255, 255, 255, 0.36);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
   }
 }
 

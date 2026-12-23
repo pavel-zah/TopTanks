@@ -19,8 +19,8 @@ const XP_BAR_LABEL = 'Опыт';
 // Маленький щит лиги: цвет задаётся через currentColor из конфига дивизиона.
 const LEAGUE_SHIELD_SVG = `
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-  <path d="M12 2.4l8 3v5.5c0 4.8-3.2 8.5-8 10.7-4.8-2.2-8-5.9-8-10.7V5.4z" fill="currentColor" stroke="rgba(20,8,50,0.55)" stroke-width="1.4" stroke-linejoin="round"/>
-  <path d="M12 6.2l1.3 2.7 3 .4-2.2 2 .6 2.9L12 12.8 9.3 14.2l.6-2.9-2.2-2 3-.4z" fill="rgba(255,255,255,0.88)"/>
+  <path d="M12 2.4 20 5.4V14L12 21.4 4 14V5.4Z" fill="currentColor" stroke="rgba(20,8,50,0.55)" stroke-width="1.4" stroke-linejoin="miter"/>
+  <path d="M12 6.2 13.5 9.4 17 9.8 14.4 12.3 15.1 15.8 12 14.1 8.9 15.8 9.6 12.3 7 9.8 10.5 9.4Z" fill="rgba(255,255,255,0.88)"/>
 </svg>`;
 
 const PROFILE_CSS = `
@@ -34,10 +34,10 @@ const PROFILE_CSS = `
   min-width: 0;
   padding: 1px 8px 1px 1px;
   border: 0;
-  border-radius: 16px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)),
-    linear-gradient(180deg, rgba(76, 42, 156, 0.68), rgba(22, 11, 54, 0.88));
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   box-shadow:
     0 2px 8px rgba(8, 3, 28, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -53,7 +53,7 @@ const PROFILE_CSS = `
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 10px;
   background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -63,7 +63,7 @@ const PROFILE_CSS = `
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: 10px;
   filter: drop-shadow(0 2px 4px rgba(8, 3, 28, 0.45));
   transition: transform 0.12s ease, filter 0.12s ease;
 }
@@ -80,7 +80,7 @@ const PROFILE_CSS = `
   transform: scale(0.97);
 }
 .tt-profile__avatar-btn:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: -2px;
 }
 .tt-profile__info {
@@ -96,7 +96,7 @@ const PROFILE_CSS = `
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--tt-text);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-weight: 700;
   text-align: left;
@@ -105,7 +105,7 @@ const PROFILE_CSS = `
   touch-action: manipulation;
 }
 .tt-profile__info:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: -1px;
 }
 .tt-profile__row {
@@ -118,27 +118,28 @@ const PROFILE_CSS = `
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: #fff7e6;
+  color: #ffffff;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.55);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-profile__info:hover .tt-profile__name {
-  color: #fef08a;
+  color: #ffffff;
 }
 .tt-profile__level {
   flex: 0 0 auto;
   padding: 1px 6px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.62);
-  color: #fef08a;
+  border-radius: 6px;
+  background: rgba(12, 16, 26, 0.62);
+  color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   line-height: 1.25;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-profile__xp {
@@ -146,8 +147,8 @@ const PROFILE_CSS = `
   display: block;
   height: 5px;
   overflow: hidden;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(10, 4, 30, 0.62);
+  border-radius: 6px;
+  background: rgba(12, 16, 26, 0.62);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 .tt-profile__xp-fill {
@@ -164,7 +165,7 @@ const PROFILE_CSS = `
   align-items: center;
   gap: 4px;
   min-width: 0;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.2;
@@ -185,19 +186,20 @@ const PROFILE_CSS = `
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  color: #ffffff;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tt-profile__league-rank {
   flex: 0 0 auto;
-  color: #fef08a;
+  color: #ffffff;
   font-weight: 800;
   white-space: nowrap;
 }
 .tt-profile__trophies {
   flex: 0 0 auto;
   margin-left: auto;
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

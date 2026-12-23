@@ -49,23 +49,25 @@ const AVATARS_CSS = `
 }
 .tt-avatars__hint {
   margin: 0;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-avatars__counter {
   flex: 0 0 auto;
   padding: 3px 10px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
+  border-radius: 8px;
   background: rgba(15, 8, 40, 0.6);
-  color: #fef3c7;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-avatars__grid {
   display: grid;
@@ -83,11 +85,11 @@ const AVATARS_CSS = `
   margin: 0;
   padding: 8px 5px 7px;
   border: 2px solid rgba(196, 181, 253, 0.22);
-  border-radius: 16px;
+  border-radius: 14px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)),
     rgba(31, 17, 72, 0.78);
-  color: var(--tt-text);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-weight: 700;
   text-align: center;
@@ -134,7 +136,7 @@ const AVATARS_CSS = `
   transform: translateY(1px);
 }
 .tt-avatars__card:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 2px;
 }
 .tt-avatars__art {
@@ -167,9 +169,9 @@ const AVATARS_CSS = `
   height: 28px;
   margin: -14px 0 0 -14px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 8px;
   background: rgba(14, 7, 36, 0.84);
-  color: #ede9fe;
+  color: #ffffff;
   box-shadow:
     0 2px 6px rgba(0, 0, 0, 0.45),
     inset 0 0 0 2px rgba(196, 181, 253, 0.35);
@@ -191,7 +193,7 @@ const AVATARS_CSS = `
   width: 22px;
   height: 22px;
   border: 2px solid #ffffff;
-  border-radius: 50%;
+  border-radius: 6px;
   background: linear-gradient(180deg, #a3e635, #65a30d);
   color: #ffffff;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
@@ -205,34 +207,36 @@ const AVATARS_CSS = `
 .tt-avatars__name {
   max-width: 100%;
   overflow: hidden;
-  color: #fff7e6;
+  color: #ffffff;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.5);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-avatars__rarity {
-  color: var(--rarity-color, #c4b5fd);
+  color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-avatars__status {
   min-height: 12px;
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-size: 10px;
   font-weight: 600;
   line-height: 1.25;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-avatars__status--locked {
-  color: #fda4af;
+  color: #ffffff;
 }
 .tt-avatars__card.is-selected .tt-avatars__status {
-  color: #bef264;
+  color: #ffffff;
   font-weight: 800;
 }
 @media (max-width: 600px) {

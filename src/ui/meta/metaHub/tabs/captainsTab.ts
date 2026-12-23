@@ -90,6 +90,7 @@ const CAPTAINS_CSS = `
   height: 100%;
   min-width: 0;
   min-height: 0;
+  color: #ffffff;
 }
 .tt-metahub-captains__head {
   display: flex;
@@ -109,9 +110,7 @@ const CAPTAINS_CSS = `
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 5px 12px rgba(10, 4, 30, 0.4);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captains__badge {
   display: inline-flex;
@@ -119,7 +118,7 @@ const CAPTAINS_CSS = `
   gap: 8px;
   flex: 0 0 auto;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%);
   box-shadow:
     0 4px 0 #4c1d95,
@@ -132,7 +131,7 @@ const CAPTAINS_CSS = `
   letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captains__badge svg {
   display: block;
@@ -145,8 +144,8 @@ const CAPTAINS_CSS = `
     0 4px 0 #92400e,
     0 8px 12px rgba(8, 3, 28, 0.4),
     inset 0 2px 0 rgba(255, 255, 255, 0.45);
-  color: #3b2004;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-metahub-captains__body {
@@ -165,7 +164,7 @@ const CAPTAINS_CSS = `
   flex: 0 0 auto;
   min-width: 0;
   padding: 8px 14px;
-  border-radius: 16px;
+  border-radius: 14px;
   background: linear-gradient(180deg, rgba(78, 44, 156, 0.92), rgba(24, 12, 58, 0.96));
   box-shadow:
     0 5px 0 rgba(8, 3, 28, 0.55),
@@ -181,7 +180,8 @@ const CAPTAINS_CSS = `
   height: 40px;
   border-radius: 12px;
   background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
-  color: #3b2004;
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 #b45309,
     inset 0 2px 0 rgba(255, 255, 255, 0.5);
@@ -199,22 +199,22 @@ const CAPTAINS_CSS = `
 }
 .tt-metahub-captains__lock-title {
   margin: 0;
-  color: #fde68a;
+  color: #ffffff;
   font-size: clamp(13px, 1.4vw, 16px);
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captains__lock-text {
   margin: 0;
-  color: #fff7e6;
+  color: #ffffff;
   font-size: clamp(11px, 1.2vw, 13px);
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.02em;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-metahub-captains__grid {
@@ -237,7 +237,7 @@ const CAPTAINS_CSS = `
 }
 .tt-metahub-captains__grid::-webkit-scrollbar-thumb {
   background: rgba(196, 181, 253, 0.42);
-  border-radius: 999px;
+  border-radius: 6px;
 }
 .tt-metahub-captains__grid::-webkit-scrollbar-track {
   background: transparent;
@@ -253,7 +253,7 @@ const CAPTAINS_CSS = `
   min-height: 0;
   padding: 12px 14px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 14px;
   color: #ffffff;
   background:
     radial-gradient(circle at 92% 4%, rgba(255, 255, 255, 0.2), transparent 42%),
@@ -317,7 +317,7 @@ const CAPTAINS_CSS = `
   flex: 0 0 auto;
   width: 52px;
   height: 52px;
-  border-radius: 15px;
+  border-radius: 12px;
   background:
     radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 58%),
     var(--cap-color);
@@ -338,7 +338,7 @@ const CAPTAINS_CSS = `
   justify-content: center;
   border-radius: inherit;
   background: rgba(10, 4, 28, 0.7);
-  color: #fef3c7;
+  color: #ffffff;
 }
 .tt-metahub-captain-card__emblem-lock svg {
   display: block;
@@ -363,11 +363,11 @@ const CAPTAINS_CSS = `
   text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captain-card__rarity {
   overflow: hidden;
-  color: var(--cap-color);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 900;
   line-height: 1.15;
@@ -375,7 +375,7 @@ const CAPTAINS_CSS = `
   text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captain-card__status {
   display: inline-flex;
@@ -383,14 +383,14 @@ const CAPTAINS_CSS = `
   gap: 4px;
   flex: 0 0 auto;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 6px;
   font-size: 11px;
   font-weight: 900;
   line-height: 1.15;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captain-card__status svg {
   display: block;
@@ -399,16 +399,16 @@ const CAPTAINS_CSS = `
 }
 .tt-metahub-captain-card__status--active {
   background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
-  color: #3b2004;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 2px 0 #b45309,
     inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 .tt-metahub-captain-card__status--unlocked {
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
-  color: #1a2e05;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 2px 0 #3f6212,
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
@@ -416,6 +416,7 @@ const CAPTAINS_CSS = `
 .tt-metahub-captain-card__status--hire {
   background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
   color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 2px 0 #075985,
     inset 0 1px 0 rgba(255, 255, 255, 0.45);
@@ -424,7 +425,7 @@ const CAPTAINS_CSS = `
 .tt-metahub-captain-card__bonus {
   margin: 0;
   overflow: hidden;
-  color: #fde047;
+  color: #ffffff;
   font-size: clamp(18px, 1.9vw, 26px);
   font-weight: 900;
   line-height: 1.05;
@@ -432,17 +433,15 @@ const CAPTAINS_CSS = `
   text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 0 12px rgba(253, 224, 71, 0.3);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captain-card__desc {
   margin: 0;
-  color: #f5f0ff;
+  color: #ffffff;
   font-size: clamp(13px, 1.3vw, 15px);
   font-weight: 800;
   line-height: 1.25;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-metahub-captain-card__footer {
@@ -464,14 +463,15 @@ const CAPTAINS_CSS = `
   gap: 4px;
   flex: 0 0 auto;
   padding: 3px 10px 3px 5px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: rgba(15, 8, 40, 0.62);
-  color: #fff7e6;
+  color: #ffffff;
   font-size: 16px;
   font-weight: 900;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 rgba(8, 3, 28, 0.5),
     inset 0 2px 0 rgba(255, 255, 255, 0.2);
@@ -482,10 +482,10 @@ const CAPTAINS_CSS = `
   height: 18px;
 }
 .tt-metahub-captain-cost.is-free {
-  color: #d9f99d;
+  color: #ffffff;
 }
 .tt-metahub-captain-cost.is-short {
-  color: #fecaca;
+  color: #ffffff;
   background: rgba(127, 29, 29, 0.62);
   box-shadow:
     0 3px 0 rgba(69, 10, 10, 0.7),
@@ -496,21 +496,21 @@ const CAPTAINS_CSS = `
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: #fde68a;
+  color: #ffffff;
   font-size: clamp(12px, 1.3vw, 15px);
   font-weight: 900;
   line-height: 1.15;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-captain-card__locked svg {
   display: block;
   flex: 0 0 auto;
   width: 1.2em;
   height: 1.2em;
-  color: #fde68a;
+  color: #ffffff;
 }
 
 @media (max-height: 560px) {
@@ -536,7 +536,7 @@ const CAPTAINS_CSS = `
   .tt-metahub-captains__lock-icon {
     width: 30px;
     height: 30px;
-    border-radius: 9px;
+    border-radius: 8px;
   }
   .tt-metahub-captains__lock-icon svg {
     width: 18px;
@@ -564,7 +564,7 @@ const CAPTAINS_CSS = `
   .tt-metahub-captain-card__emblem {
     width: 38px;
     height: 38px;
-    border-radius: 11px;
+    border-radius: 10px;
   }
   .tt-metahub-captain-card__emblem > svg {
     width: 25px;
@@ -650,7 +650,7 @@ const CAPTAINS_CSS = `
   .tt-metahub-captains__lock {
     gap: 6px;
     padding: 4px 8px;
-    border-radius: 11px;
+    border-radius: 10px;
     box-shadow:
       0 3px 0 rgba(8, 3, 28, 0.55),
       inset 0 2px 0 rgba(255, 255, 255, 0.18);
@@ -684,7 +684,7 @@ const CAPTAINS_CSS = `
   .tt-metahub-captain-card {
     gap: 3px;
     padding: 6px 7px;
-    border-radius: 13px;
+    border-radius: 12px;
     box-shadow:
       0 4px 0 #3f1a8a,
       0 6px 10px rgba(8, 3, 28, 0.35),
@@ -751,7 +751,7 @@ const CAPTAINS_CSS = `
   .tt-metahub-captain-card__footer .tt-btn {
     min-height: 28px;
     padding: 4px 7px;
-    border-radius: 9px;
+    border-radius: 10px;
     font-size: 10.5px;
     letter-spacing: 0;
     gap: 3px;

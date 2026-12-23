@@ -47,12 +47,12 @@ const EMPTY_INVENTORY_TOAST = 'Бустеры покупаются в магаз
 
 const CHEVRON_LEFT_SVG = `
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-  <path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter"/>
 </svg>`;
 
 const CHEVRON_RIGHT_SVG = `
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-  <path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter"/>
 </svg>`;
 
 interface BoosterVisual {
@@ -63,15 +63,15 @@ interface BoosterVisual {
 const BOOSTER_VISUALS: Readonly<Record<BoosterId, BoosterVisual>> = {
   armor_plate: {
     shortName: 'Броня',
-    svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.6 19 5.4v5.2c0 4.4-2.9 7.9-7 9.9-4.1-2-7-5.5-7-9.9V5.4z" fill="currentColor"/><path d="M12 6.4v7.2M8.4 10h7.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.6"/></svg>`,
+    svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.6 19 5.4v8.6L12 21.9 5 14V5.4z" fill="currentColor"/><path d="M12 6.4v7.2M8.4 10h7.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="butt" opacity="0.6"/></svg>`,
   },
   double_tank: {
     shortName: 'Бак',
-    svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.4 5.6V3.6h4.2v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 5.6h9.2l2.8 2.8v10.2c0 1.2-1 2.2-2.2 2.2H7c-1.2 0-2.2-1-2.2-2.2V7.8C4.8 6.6 5.8 5.6 7 5.6z" fill="currentColor"/><path d="M8.4 11h6v4.2h-6z" fill="#ffffff" opacity="0.5"/></svg>`,
+    svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9.4" y="2.6" width="5.2" height="3" rx="1" fill="currentColor"/><path d="M5 6.4h14l1.4 3V19l-2.4 2.4H6L3.6 19V9.4z" fill="currentColor"/><rect x="8" y="11" width="8" height="4.4" rx="1" fill="#ffffff" opacity="0.5"/></svg>`,
   },
   laser_ballistics: {
     shortName: 'Лазер',
-    svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1.8v4.2M12 18v4.2M1.8 12H6M18 12h4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+    svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/><path d="M12 1.8v4.6M12 17.6v4.6M1.8 12h4.6M17.6 12h4.6M5.2 5.2l3.2 3.2M15.6 15.6l3.2 3.2M18.8 5.2l-3.2 3.2M8.4 15.6l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="butt"/></svg>`,
   },
   super_charge: {
     shortName: 'Заряд',

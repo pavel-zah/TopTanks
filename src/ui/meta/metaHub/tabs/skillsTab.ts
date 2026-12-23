@@ -89,6 +89,7 @@ const SKILLS_CSS = `
   height: 100%;
   min-width: 0;
   min-height: 0;
+  color: #ffffff;
 }
 .tt-metahub-skills__head {
   display: flex;
@@ -108,9 +109,7 @@ const SKILLS_CSS = `
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 5px 12px rgba(10, 4, 30, 0.4);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-skills__progress {
   display: inline-flex;
@@ -118,7 +117,7 @@ const SKILLS_CSS = `
   gap: 8px;
   flex: 0 0 auto;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%);
   box-shadow:
     0 4px 0 #4c1d95,
@@ -131,7 +130,7 @@ const SKILLS_CSS = `
   letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-skills__progress svg {
   display: block;
@@ -159,7 +158,7 @@ const SKILLS_CSS = `
 }
 .tt-metahub-skills__grid::-webkit-scrollbar-thumb {
   background: rgba(196, 181, 253, 0.42);
-  border-radius: 999px;
+  border-radius: 6px;
 }
 .tt-metahub-skills__grid::-webkit-scrollbar-track {
   background: transparent;
@@ -176,7 +175,7 @@ const SKILLS_CSS = `
   min-height: 0;
   padding: 12px 16px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 14px;
   color: #ffffff;
   background:
     radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.22), transparent 42%),
@@ -223,7 +222,7 @@ const SKILLS_CSS = `
   flex: 0 0 auto;
   width: 56px;
   height: 56px;
-  border-radius: 15px;
+  border-radius: 12px;
   background:
     radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 58%),
     var(--skill-accent);
@@ -254,7 +253,7 @@ const SKILLS_CSS = `
   text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-skill-card__pips {
   display: flex;
@@ -267,7 +266,7 @@ const SKILLS_CSS = `
   flex: 0 0 auto;
   width: 11px;
   height: 11px;
-  border-radius: 3px;
+  border-radius: 2px;
   transform: rotate(45deg);
   background: #2a1460;
   box-shadow:
@@ -291,35 +290,33 @@ const SKILLS_CSS = `
   text-align: right;
 }
 .tt-metahub-skill-card__bonus-value {
-  color: #fde047;
+  color: #ffffff;
   font-size: clamp(26px, 2.8vw, 36px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  text-shadow:
-    0 3px 0 rgba(0, 0, 0, 0.35),
-    0 0 14px rgba(253, 224, 71, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-skill-card__bonus-label {
-  color: #fff7d6;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-metahub-skill-card__desc {
   margin: 0;
-  color: #f5f0ff;
+  color: #ffffff;
   font-size: clamp(13px, 1.3vw, 15px);
   font-weight: 800;
   line-height: 1.25;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-metahub-skill-card__footer {
@@ -350,14 +347,15 @@ const SKILLS_CSS = `
   gap: 4px;
   flex: 0 0 auto;
   padding: 3px 9px 3px 5px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: rgba(15, 8, 40, 0.62);
-  color: #fff7e6;
+  color: #ffffff;
   font-size: 16px;
   font-weight: 900;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 rgba(8, 3, 28, 0.5),
     inset 0 2px 0 rgba(255, 255, 255, 0.2);
@@ -368,7 +366,7 @@ const SKILLS_CSS = `
   height: 18px;
 }
 .tt-metahub-skill-cost.is-short {
-  color: #fecaca;
+  color: #ffffff;
   background: rgba(127, 29, 29, 0.62);
   box-shadow:
     0 3px 0 rgba(69, 10, 10, 0.7),
@@ -395,7 +393,7 @@ const SKILLS_CSS = `
   .tt-metahub-skill-card {
     gap: 6px;
     padding: 9px 11px;
-    border-radius: 15px;
+    border-radius: 14px;
   }
   .tt-metahub-skill-card__top {
     gap: 8px;
@@ -403,7 +401,7 @@ const SKILLS_CSS = `
   .tt-metahub-skill-card__icon {
     width: 42px;
     height: 42px;
-    border-radius: 11px;
+    border-radius: 10px;
   }
   .tt-metahub-skill-card__icon svg {
     width: 28px;
@@ -476,7 +474,7 @@ const SKILLS_CSS = `
   .tt-metahub-skill-card {
     gap: 4px;
     padding: 6px 7px;
-    border-radius: 13px;
+    border-radius: 12px;
     box-shadow:
       0 4px 0 #3f1a8a,
       0 6px 10px rgba(8, 3, 28, 0.35),
@@ -549,7 +547,7 @@ const SKILLS_CSS = `
   .tt-metahub-skill-card__footer .tt-btn {
     min-height: 28px;
     padding: 4px 7px;
-    border-radius: 9px;
+    border-radius: 10px;
     font-size: 11px;
     letter-spacing: 0;
     gap: 4px;

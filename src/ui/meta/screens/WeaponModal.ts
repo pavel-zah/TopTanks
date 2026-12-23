@@ -46,6 +46,7 @@ const WEAPON_MODAL_CSS = `
 .tt-modal.tt-weapon-modal {
   width: min(1040px, 100%);
   padding: 14px 16px 16px;
+  border-radius: 14px;
 }
 .tt-weapon {
   display: flex;
@@ -70,7 +71,7 @@ const WEAPON_MODAL_CSS = `
   min-width: 0;
   padding: 14px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 14px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 38%),
     linear-gradient(165deg, #7c3aed 0%, #5b21b6 58%, #4c1d95 100%);
@@ -94,18 +95,16 @@ const WEAPON_MODAL_CSS = `
   letter-spacing: 0.03em;
   line-height: 1.1;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__mastery-count {
   flex: 0 0 auto;
-  color: #fde047;
+  color: #ffffff;
   font-size: clamp(20px, 2.2vw, 27px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 0 12px rgba(253, 224, 71, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__mastery .tt-progress {
   height: 14px;
@@ -127,7 +126,7 @@ const WEAPON_MODAL_CSS = `
   border: 0;
   border-radius: 12px;
   background: rgba(15, 8, 40, 0.42);
-  color: #ede9fe;
+  color: #ffffff;
   transition: background 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
 }
 .tt-weapon__bonus.is-active {
@@ -139,7 +138,7 @@ const WEAPON_MODAL_CSS = `
 }
 .tt-weapon__bonus.is-next {
   background: linear-gradient(180deg, rgba(253, 224, 71, 0.34), rgba(245, 158, 11, 0.28));
-  color: #fffbe6;
+  color: #ffffff;
   box-shadow:
     inset 0 0 0 3px #fde047,
     0 3px 0 rgba(120, 70, 6, 0.55);
@@ -152,13 +151,14 @@ const WEAPON_MODAL_CSS = `
   flex: 0 0 auto;
   min-width: 40px;
   padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(10, 4, 30, 0.62);
-  color: #fde68a;
+  color: #ffffff;
   font-size: 14px;
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-weapon__bonus-threshold .tt-icon {
@@ -167,11 +167,11 @@ const WEAPON_MODAL_CSS = `
 }
 .tt-weapon__bonus.is-active .tt-weapon__bonus-threshold {
   background: #365314;
-  color: #ecfccb;
+  color: #ffffff;
 }
 .tt-weapon__bonus.is-next .tt-weapon__bonus-threshold {
-  background: #fde047;
-  color: #3b2004;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
 }
 .tt-weapon__bonus-text {
   flex: 1 1 auto;
@@ -179,7 +179,7 @@ const WEAPON_MODAL_CSS = `
   font-size: clamp(13px, 1.4vw, 15px);
   font-weight: 800;
   line-height: 1.2;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__bonus-state {
   display: inline-flex;
@@ -195,13 +195,13 @@ const WEAPON_MODAL_CSS = `
   height: 100%;
 }
 .tt-weapon__bonus.is-active .tt-weapon__bonus-state {
-  color: #ecfccb;
+  color: #ffffff;
 }
 .tt-weapon__bonus.is-next .tt-weapon__bonus-state {
-  color: #fffbe6;
+  color: #ffffff;
 }
 .tt-weapon__bonus.is-locked .tt-weapon__bonus-state {
-  color: #c4b5fd;
+  color: #ffffff;
 }
 
 /* Правая колонка: крупные яркие карточки оружия */
@@ -227,7 +227,7 @@ const WEAPON_MODAL_CSS = `
   letter-spacing: 0.03em;
   line-height: 1.15;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__list {
   display: flex;
@@ -243,7 +243,7 @@ const WEAPON_MODAL_CSS = `
   min-width: 0;
   padding: 8px 10px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 12px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 42%),
     linear-gradient(165deg, #6d28d9 0%, #4c1d95 100%);
@@ -294,7 +294,7 @@ const WEAPON_MODAL_CSS = `
   width: clamp(44px, 5vw, 58px);
   height: clamp(44px, 5vw, 58px);
   border: 0;
-  border-radius: 15px;
+  border-radius: 12px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, #38bdf8 0%, #1d4ed8 100%);
@@ -330,7 +330,7 @@ const WEAPON_MODAL_CSS = `
   line-height: 1.12;
   letter-spacing: 0.01em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
 }
 .tt-weapon__pips-row {
@@ -358,12 +358,12 @@ const WEAPON_MODAL_CSS = `
   box-shadow: 0 0 8px rgba(168, 85, 247, 0.7);
 }
 .tt-weapon__level-text {
-  color: #fef3c7;
+  color: #ffffff;
   font-size: clamp(12px, 1.25vw, 15px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-weapon__state-chip {
@@ -373,16 +373,17 @@ const WEAPON_MODAL_CSS = `
   flex: 0 0 auto;
   padding: 2px 8px;
   border: 0;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #fde047, #f59e0b);
-  color: #3b2004;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #d97706, #b45309);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.03em;
   line-height: 1.3;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
-  box-shadow: 0 2px 0 #b45309;
+  box-shadow: 0 2px 0 #78350f;
 }
 .tt-weapon__state-chip.is-lock {
   background: rgba(10, 4, 30, 0.68);
@@ -415,26 +416,26 @@ const WEAPON_MODAL_CSS = `
   justify-content: center;
   gap: 3px;
   flex: 0 0 auto;
-  color: #fef3c7;
+  color: #ffffff;
   font-size: clamp(12px, 1.3vw, 15px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__cost .tt-icon {
   width: ${COST_ICON_SIZE}px;
   height: ${COST_ICON_SIZE}px;
 }
 .tt-weapon__cost.is-short {
-  color: #fca5a5;
+  color: #ffffff;
 }
 .tt-weapon__cost.is-max {
-  color: #a3e635;
+  color: #ffffff;
 }
 .tt-weapon__cost.is-locked {
-  color: #fde68a;
+  color: #ffffff;
 }
 .tt-weapon__actions .tt-btn {
   width: 100%;
@@ -442,9 +443,11 @@ const WEAPON_MODAL_CSS = `
   min-height: 34px;
   padding: 6px 10px;
   gap: 6px;
-  border-radius: 11px;
+  border-radius: 10px;
+  color: #ffffff;
   font-size: clamp(12px, 1.25vw, 16px);
   letter-spacing: 0.02em;
+  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 var(--tt-btn-edge),
     0 6px 10px rgba(8, 3, 28, 0.4),
@@ -477,12 +480,12 @@ const WEAPON_MODAL_CSS = `
 
 .tt-weapon__hint {
   min-height: 20px;
-  color: #fde047;
+  color: #ffffff;
   font-size: clamp(13px, 1.5vw, 16px);
   font-weight: 900;
   line-height: 1.25;
   text-align: center;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -504,7 +507,7 @@ const WEAPON_MODAL_CSS = `
   .tt-weapon__mastery {
     padding: 8px;
     gap: 5px;
-    border-radius: 16px;
+    border-radius: 12px;
     box-shadow:
       0 3px 0 #361270,
       0 6px 12px rgba(8, 3, 28, 0.38),
@@ -525,7 +528,7 @@ const WEAPON_MODAL_CSS = `
   .tt-weapon__bonus {
     padding: 3px 5px;
     gap: 5px;
-    border-radius: 9px;
+    border-radius: 8px;
   }
   .tt-weapon__bonus.is-active {
     box-shadow:

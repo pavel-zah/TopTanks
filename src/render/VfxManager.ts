@@ -98,7 +98,7 @@ const TEXT_COLORS = {
   damage: THEME.colors.ui.textLight,
   crit: '#ffd166',
   heal: THEME.colors.ui.green,
-  pickupFallback: THEME.colors.ui.gold,
+  pickupFallback: THEME.colors.ui.textLight,
 } as const;
 
 // Всплывающий урон: крупные жирные цифры с pop-эффектом 0.6 -> 1.2 -> 1.0.

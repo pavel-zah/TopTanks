@@ -157,8 +157,25 @@ const HANGAR_CSS = `
 .tt-hangar__topbar .tt-btn--sm {
   min-height: 38px;
   padding: 6px 12px;
-  border-radius: 12px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 14px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-hangar__topbar .tt-btn--sm .tt-btn__icon {
+  color: #ffffff;
+}
+.tt-hangar__topbar .tt-btn--sm:active:not(:disabled):not(.is-disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.tt-hangar__topbar .tt-btn--sm:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
 }
 
 .tt-hangar__body {
@@ -235,7 +252,7 @@ const HANGAR_CSS = `
   min-height: 38px;
   margin-top: -12px;
   padding: 13px 6px 6px;
-  border-radius: 16px;
+  border-radius: 12px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
@@ -274,7 +291,7 @@ const HANGAR_CSS = `
   outline: none;
 }
 .tt-hangar__nav:focus-visible .tt-hangar__nav-plate {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 4px;
 }
 .tt-hangar__nav-label {
@@ -287,9 +304,7 @@ const HANGAR_CSS = `
   line-height: 1.1;
   text-transform: uppercase;
   text-align: center;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.4),
-    0 1px 4px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -359,7 +374,6 @@ const HANGAR_CSS = `
   top: 46%;
   width: min(88%, 440px);
   aspect-ratio: 16 / 10;
-  border-radius: 50%;
   background: radial-gradient(
     closest-side,
     rgba(255, 214, 150, 0.55),
@@ -377,7 +391,6 @@ const HANGAR_CSS = `
   bottom: 4%;
   width: min(66%, 320px);
   height: clamp(10px, 2vh, 20px);
-  border-radius: 50%;
   background: radial-gradient(closest-side, rgba(10, 4, 22, 0.72), rgba(10, 4, 22, 0.25) 60%, transparent 100%);
   transform: translateX(-50%);
   pointer-events: none;
@@ -483,7 +496,7 @@ const HANGAR_CSS = `
   top: 0;
   width: var(--spark-size, 10px);
   height: var(--spark-size, 10px);
-  border-radius: 50%;
+  border-radius: 0;
   background: radial-gradient(circle at 35% 30%, #fffde7 0%, #fde047 42%, #f59e0b 78%, rgba(180, 83, 9, 0) 100%);
   box-shadow: 0 0 10px rgba(253, 224, 71, 0.9);
   opacity: 0;
@@ -496,7 +509,6 @@ const HANGAR_CSS = `
   right: -140%;
   top: 40%;
   height: 22%;
-  border-radius: 50%;
   background: linear-gradient(90deg, transparent, rgba(253, 224, 71, 0.9), transparent);
   transform: rotate(-45deg);
   opacity: 0.7;
@@ -540,7 +552,7 @@ const HANGAR_CSS = `
   aspect-ratio: 1 / 1;
   padding: 0;
   border: 0;
-  border-radius: clamp(10px, 1vw, 15px);
+  border-radius: 12px;
   background: none;
   color: #ffffff;
   font-family: var(--tt-font);
@@ -630,13 +642,13 @@ const HANGAR_CSS = `
   outline: none;
 }
 .tt-hangar__weapon:focus-visible .tt-hangar__weapon-icon {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 2px;
 }
 .tt-hangar__weapon.is-selected .tt-hangar__weapon-icon {
   box-shadow:
-    0 0 0 3px #fde047,
-    0 0 16px rgba(253, 224, 71, 0.7),
+    0 0 0 3px #ffffff,
+    0 0 16px rgba(255, 255, 255, 0.55),
     0 4px 0 var(--wp-edge),
     inset 0 2px 0 rgba(255, 255, 255, 0.5);
 }
@@ -674,13 +686,13 @@ const HANGAR_CSS = `
   align-items: center;
   gap: 2px;
   padding: 1px 5px;
-  border-radius: 999px;
-  background: rgba(10, 4, 30, 0.72);
+  border-radius: 6px;
+  background: rgba(12, 16, 26, 0.58);
   color: #ffffff;
   font-size: clamp(10px, 1.1vw, 13px);
   font-weight: 900;
   line-height: 1.1;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-hangar__weapon-req .tt-icon {
   width: 1em;
@@ -698,14 +710,14 @@ const HANGAR_CSS = `
   gap: 3px;
   height: auto;
   padding: clamp(5px, 1vh, 8px) 2px clamp(4px, 0.8vh, 6px);
-  border-radius: 0 0 clamp(10px, 1vw, 15px) clamp(10px, 1vw, 15px);
+  border-radius: 0 0 12px 12px;
   background: linear-gradient(180deg, rgba(10, 4, 30, 0) 0%, rgba(10, 4, 30, 0.72) 58%);
   pointer-events: none;
 }
 .tt-hangar__pip {
   width: clamp(4px, 0.55vw, 7px);
   height: clamp(4px, 0.55vw, 7px);
-  border-radius: 1.5px;
+  border-radius: 2px;
   background: rgba(10, 4, 30, 0.7);
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.42);
   transform: rotate(45deg);
@@ -732,9 +744,9 @@ const HANGAR_CSS = `
   min-height: 0;
   padding: clamp(10px, 1.6vh, 16px);
   border: 0;
-  border-radius: 20px;
+  border-radius: 14px;
   background: rgba(20, 12, 36, 0.72);
-  color: var(--tt-text);
+  color: #ffffff;
   overflow: hidden;
   box-shadow:
     0 12px 26px rgba(8, 3, 28, 0.45),
@@ -761,15 +773,16 @@ const HANGAR_CSS = `
   min-width: 34px;
   height: 34px;
   padding: 0 8px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #fde047, #f59e0b);
-  color: #3b2004;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #7c3aed, #4c1d95);
+  color: #ffffff;
   font-size: 17px;
   font-weight: 900;
   line-height: 1;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 3px 0 #b45309,
-    inset 0 2px 0 rgba(255, 255, 255, 0.5);
+    0 3px 0 #2e1065,
+    inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 .tt-hangar__name {
   margin: 0;
@@ -782,7 +795,7 @@ const HANGAR_CSS = `
   letter-spacing: 0.02em;
   text-overflow: ellipsis;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-hangar__power {
@@ -792,22 +805,23 @@ const HANGAR_CSS = `
   flex: 0 0 auto;
   min-height: 32px;
   padding: 4px 10px 4px 7px;
-  border-radius: 999px;
-  background: rgba(15, 8, 40, 0.72);
-  color: #fde68a;
+  border: none;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: clamp(14px, 1.5vw, 19px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.12),
-    0 3px 0 rgba(8, 3, 28, 0.55);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(4px);
 }
 .tt-hangar__power .tt-icon {
   width: clamp(18px, 2vw, 24px);
   height: clamp(18px, 2vw, 24px);
-  color: #fbbf24;
+  color: #ffffff;
 }
 
 .tt-hangar__star-progress {
@@ -877,22 +891,20 @@ const HANGAR_CSS = `
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-hangar__stat-delta {
   flex: 0 0 auto;
   margin-left: auto;
   min-width: 2.6em;
-  color: #a3e635;
+  color: #ffffff;
   font-size: clamp(14px, 1.7vw, 22px);
   font-weight: 900;
   line-height: 1;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.3),
-    0 0 10px rgba(163, 230, 53, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-hangar__stat-delta.is-empty {
   visibility: hidden;
@@ -902,10 +914,8 @@ const HANGAR_CSS = `
   animation: tt-hangar-stat-flash 0.85s ease-out;
 }
 .tt-hangar__stat.is-upgraded .tt-hangar__stat-value {
-  color: #bef264;
-  text-shadow:
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 0 14px rgba(163, 230, 53, 0.85);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   animation: tt-hangar-stat-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes tt-hangar-stat-flash {
@@ -947,7 +957,7 @@ const HANGAR_CSS = `
   gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
-  color: #fef3c7;
+  color: #ffffff;
 }
 .tt-hangar__cost .tt-icon {
   flex: 0 0 auto;
@@ -963,13 +973,13 @@ const HANGAR_CSS = `
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-hangar__cost.is-short {
-  color: #fca5a5;
+  color: #ffffff;
 }
 .tt-hangar__cost.is-max {
-  color: #fde047;
+  color: #ffffff;
 }
 .tt-hangar__upgrade-btn-wrap {
   position: relative;
@@ -987,8 +997,10 @@ const HANGAR_CSS = `
   min-height: clamp(38px, 5.6vh, 54px);
   padding: 8px 10px;
   gap: 5px;
-  border-radius: 14px;
+  border-radius: 12px;
+  color: #ffffff;
   font-size: clamp(13px, 1.5vw, 21px);
+  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-hangar__upgrade-btn .tt-btn__icon svg {
   width: 1.05em;
@@ -1027,7 +1039,7 @@ const HANGAR_CSS = `
   height: 5px;
 }
 .tt-hangar__carousel::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(196, 181, 253, 0.42);
 }
 .tt-hangar__tank-card {
@@ -1041,7 +1053,7 @@ const HANGAR_CSS = `
   height: clamp(96px, 24vh, 145px);
   padding: clamp(5px, 0.8vh, 8px) clamp(6px, 1vw, 12px) clamp(5px, 0.8vh, 9px);
   border: 0;
-  border-radius: 18px;
+  border-radius: 12px;
   color: #ffffff;
   font-family: var(--tt-font);
   text-align: center;
@@ -1069,7 +1081,7 @@ const HANGAR_CSS = `
   transition-duration: 0.06s;
 }
 .tt-hangar__tank-card:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 3px;
 }
 /* Карточка танка, который можно купить: мягкое золотое свечение и вращающиеся лучи. */
@@ -1100,7 +1112,6 @@ const HANGAR_CSS = `
   top: 50%;
   width: 190%;
   aspect-ratio: 1 / 1;
-  border-radius: 50%;
   background: repeating-conic-gradient(
     from 0deg,
     rgba(255, 251, 235, 0.32) 0deg 11deg,
@@ -1170,12 +1181,13 @@ const HANGAR_CSS = `
   min-width: 22px;
   padding: 2px 6px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #fde047, #f59e0b);
-  color: #3b2004;
+  background: linear-gradient(180deg, #7c3aed, #4c1d95);
+  color: #ffffff;
   font-size: clamp(10px, 1vw, 13px);
   font-weight: 900;
   line-height: 1.1;
-  box-shadow: 0 2px 0 #b45309;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 0 #2e1065;
   pointer-events: none;
 }
 .tt-hangar__tank-element {
@@ -1189,9 +1201,8 @@ const HANGAR_CSS = `
   width: clamp(24px, 2.4vw, 32px);
   height: clamp(24px, 2.4vw, 32px);
   padding: 3px;
-  border-radius: 50%;
-  background: rgba(20, 12, 36, 0.38);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
   pointer-events: none;
 }
 .tt-hangar__tank-element svg {
@@ -1240,8 +1251,10 @@ const HANGAR_CSS = `
   padding: 3px 4px;
   gap: 3px;
   border-radius: 10px;
+  color: #ffffff;
   font-size: clamp(10px, 1vw, 13px);
   letter-spacing: 0.02em;
+  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 var(--tt-btn-edge),
     0 5px 9px rgba(8, 3, 28, 0.4),
@@ -1268,17 +1281,16 @@ const HANGAR_CSS = `
   max-width: calc(100% - 24px);
   padding: 8px 18px;
   border: 0;
-  border-radius: 999px;
-  background: rgba(14, 7, 34, 0.96);
-  color: var(--tt-text);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 14px;
   font-weight: 800;
   line-height: 1.3;
   text-align: center;
-  box-shadow:
-    0 4px 0 rgba(4, 2, 14, 0.55),
-    0 10px 24px rgba(0, 0, 0, 0.5),
-    inset 0 2px 0 rgba(255, 255, 255, 0.16);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(4px);
   pointer-events: none;
   opacity: 0;
   transform: translate(-50%, 6px);
@@ -1300,9 +1312,7 @@ const HANGAR_CSS = `
     gap: 5px;
     border-radius: 10px;
     font-size: 11px;
-    box-shadow:
-      0 3px 0 var(--tt-btn-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
   }
   .tt-hangar__body { gap: 6px; }
 
@@ -1316,7 +1326,7 @@ const HANGAR_CSS = `
     min-height: 26px;
     margin-top: -8px;
     padding: 9px 3px 3px;
-    border-radius: 11px;
+    border-radius: 10px;
     box-shadow:
       0 3px 0 #075985,
       0 5px 8px rgba(8, 3, 28, 0.4),
@@ -1335,7 +1345,7 @@ const HANGAR_CSS = `
   .tt-hangar__weapon { border-radius: 10px; }
   .tt-hangar__weapon.is-selected .tt-hangar__weapon-icon {
     box-shadow:
-      0 0 0 2px #fde047,
+      0 0 0 2px #ffffff,
       0 3px 0 var(--wp-edge),
       inset 0 1px 0 rgba(255, 255, 255, 0.45);
   }
@@ -1350,7 +1360,7 @@ const HANGAR_CSS = `
     width: clamp(210px, 34vw, 236px);
     padding: 8px;
     gap: 4px;
-    border-radius: 16px;
+    border-radius: 14px;
   }
   .tt-hangar__head { gap: 5px; }
   .tt-hangar__identity { gap: 5px; }
@@ -1361,8 +1371,8 @@ const HANGAR_CSS = `
     border-radius: 8px;
     font-size: 12px;
     box-shadow:
-      0 2px 0 #b45309,
-      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      0 2px 0 #2e1065,
+      inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
   .tt-hangar__name { font-size: 15px; }
   .tt-hangar__power {
@@ -1370,9 +1380,7 @@ const HANGAR_CSS = `
     padding: 2px 7px 2px 5px;
     gap: 3px;
     font-size: 12px;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.1),
-      0 2px 0 rgba(8, 3, 28, 0.5);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
   }
   .tt-hangar__power .tt-icon { width: 15px; height: 15px; }
   .tt-hangar__star-progress { gap: 5px; }
@@ -1431,7 +1439,7 @@ const HANGAR_CSS = `
     height: 96px;
     min-width: 88px;
     padding: 5px;
-    border-radius: 13px;
+    border-radius: 12px;
     box-shadow:
       0 4px 0 #4c1d95,
       0 6px 10px rgba(8, 3, 28, 0.4),
@@ -1451,7 +1459,7 @@ const HANGAR_CSS = `
     padding: 1px 4px;
     border-radius: 6px;
     font-size: 9px;
-    box-shadow: 0 1px 0 #b45309;
+    box-shadow: 0 1px 0 #2e1065;
   }
   .tt-hangar__tank-element {
     top: 4px;

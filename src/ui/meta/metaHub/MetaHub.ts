@@ -85,7 +85,7 @@ export function mountMetaHub(
   const backButton = el(
     'button',
     {
-      className: 'tt-btn tt-btn--neutral tt-btn--sm tt-metahub__back',
+      className: 'tt-metahub__back',
       attrs: {
         type: 'button',
         'aria-label': 'Назад к карте кампании',
@@ -100,12 +100,13 @@ export function mountMetaHub(
     icon('back', BACK_ICON_SIZE),
   );
 
+  const xpLevelEl = el('span', { className: 'tt-metahub__xp-level' });
   const xpStar = el(
     'span',
     { className: 'tt-metahub__xp-star', attrs: { 'aria-hidden': 'true' } },
     icon('star', XP_ICON_SIZE),
+    xpLevelEl,
   );
-  const xpLevelEl = el('span', { className: 'tt-metahub__xp-level' });
   const xpFill = el('div', { className: 'tt-progress__fill' });
   const xpBar = el(
     'div',
@@ -125,7 +126,7 @@ export function mountMetaHub(
     'div',
     { className: 'tt-metahub__xp' },
     xpStar,
-    el('div', { className: 'tt-metahub__xp-info' }, xpLevelEl, xpBar),
+    el('div', { className: 'tt-metahub__xp-info' }, xpBar),
   );
 
   const coinsPill: CurrencyPillHandle = createCurrencyPill({
@@ -282,7 +283,7 @@ export function mountMetaHub(
     const percent = clamp((xp / xpForNext) * 100, 0, 100);
     const xpText = `${formatNumber(xp)} / ${formatNumber(xpForNext)} XP`;
 
-    xpLevelEl.textContent = `Ур. ${level}`;
+    xpLevelEl.textContent = String(level);
     xpFill.style.width = `${percent.toFixed(1)}%`;
     xpBar.setAttribute('aria-valuemax', String(xpForNext));
     xpBar.setAttribute('aria-valuenow', String(xp));

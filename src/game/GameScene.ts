@@ -218,6 +218,11 @@ const SETTING_TITLES: Readonly<Record<SettingKey, string>> = {
 
 // Короткие алиасы палитры UI из дизайн-системы (используются в HUD сцены).
 const UI = THEME.colors.ui;
+const ACTORS = THEME.colors.actors;
+
+// Единое тёмное затемнение (Dark Scrim) для HUD-подложек: rgba(12, 16, 26, 0.58).
+const HUD_SCRIM_COLOR = 0x0c101a;
+const HUD_SCRIM_ALPHA = 0.58;
 
 // Вершины звезды с чередованием внешнего и внутреннего радиусов (искры и эмблемы).
 function buildStarPoints(
@@ -277,7 +282,7 @@ const RESULT_UI = {
   cardHeight: 400,
   cardX: GAME.width / 2,
   cardY: 315,
-  cardRadius: 26,
+  cardRadius: 14,
   cardEdgeDepth: 6,
   iconY: -120,
   iconGlowRadius: 56,
@@ -294,7 +299,7 @@ const RESULT_UI = {
   statWidth: 160,
   statHeight: 72,
   statGap: 14,
-  statRadius: 14,
+  statRadius: 10,
   statValueY: 78,
   statValueSize: 26,
   statLabelY: 106,
@@ -302,7 +307,7 @@ const RESULT_UI = {
   buttonY: 157,
   buttonWidth: 260,
   buttonHeight: 56,
-  buttonRadius: 22,
+  buttonRadius: 12,
   buttonFontSize: 21,
   popInScale: 0.92,
   popInMs: 200,
@@ -310,9 +315,9 @@ const RESULT_UI = {
 
 // Оформление оверлеев меню/паузы/настроек в единой тёмной теме Tank Stars.
 const OVERLAY_LAYOUT = {
-  panelRadius: 24,
+  panelRadius: 14,
   panelEdgeDepth: 6,
-  panelBorderWidth: 2,
+  panelBorderWidth: 1,
   titleStroke: 7,
   titleShadowOffsetY: 4,
   titleShadowBlur: 10,
@@ -322,20 +327,20 @@ const OVERLAY_LAYOUT = {
   sparkleInsetY: 32,
   menuPrimaryWidth: 300,
   menuPrimaryHeight: 56,
-  menuPrimaryRadius: 22,
+  menuPrimaryRadius: 12,
   menuSecondaryWidth: 300,
   menuSecondaryHeight: 46,
-  menuSecondaryRadius: 18,
+  menuSecondaryRadius: 12,
   pauseButtonWidth: 300,
   pauseButtonHeight: 46,
-  pauseButtonRadius: 18,
-  settingsRowRadius: 14,
+  pauseButtonRadius: 10,
+  settingsRowRadius: 10,
   settingsRowEdgeDepth: 4,
   settingsRowPaddingLeft: 20,
   settingsRowPaddingRight: 12,
   settingsPillWidth: 78,
   settingsPillHeight: 28,
-  settingsPillRadius: 14,
+  settingsPillRadius: 6,
   settingsPillFontSize: 13,
   settingsPillOffsetY: -2,
 } as const;
@@ -438,9 +443,8 @@ const BOOSTER_HUD = {
   minIconSize: 14,
   gap: 4,
   padding: 3,
-  radius: 7,
-  borderWidth: 1.5,
-  backgroundAlpha: 0.82,
+  radius: 10,
+  backgroundAlpha: 0.58,
   rowGapFromUtility: 1.6,
 } as const;
 
@@ -2153,10 +2157,8 @@ export class GameScene extends Phaser.Scene {
     this.boosterHudIcons.forEach((icon, index) => {
       const frameX = startX + index * step;
       const frameY = centerY - frameSize / 2;
-      g.fillStyle(toPhaserColor(UI.panel), BOOSTER_HUD.backgroundAlpha);
+      g.fillStyle(HUD_SCRIM_COLOR, BOOSTER_HUD.backgroundAlpha);
       g.fillRoundedRect(frameX, frameY, frameSize, frameSize, BOOSTER_HUD.radius * L.scale);
-      g.lineStyle(BOOSTER_HUD.borderWidth * L.scale, toPhaserColor(UI.gold), 0.85);
-      g.strokeRoundedRect(frameX, frameY, frameSize, frameSize, BOOSTER_HUD.radius * L.scale);
       icon.setPosition(frameX + frameSize / 2, centerY).setDisplaySize(iconSize, iconSize);
     });
   }
@@ -2248,7 +2250,7 @@ export class GameScene extends Phaser.Scene {
     this.layoutWeaponSelector();
   }
 
-  /** Фон панели выбора оружия: тень, тёмная панель, светлая кромка и верхний блик. */
+  /** Фон панели выбора оружия: лёгкая тень и нейтральная тёмная scrim-подложка без рамки. */
   private drawWeaponSelectorPanel(
     g: Phaser.GameObjects.Graphics,
     width: number,
@@ -2258,17 +2260,13 @@ export class GameScene extends Phaser.Scene {
     const halfW = width / 2;
     const halfH = height / 2;
     g.clear();
-    g.fillStyle(toPhaserColor(UI.panelEdge), 0.7);
+    g.fillStyle(0x000000, 0.28);
     g.fillRoundedRect(-halfW, -halfH + 5, width, height, radius);
-    g.fillStyle(toPhaserColor(UI.panel), 0.96);
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
     g.fillRoundedRect(-halfW, -halfH, width, height, radius);
-    g.lineStyle(2, toPhaserColor(UI.panelLight), 0.9);
-    g.strokeRoundedRect(-halfW + 1, -halfH + 1, width - 2, height - 2, Math.max(0, radius - 1));
-    g.fillStyle(0xffffff, 0.06);
-    g.fillRoundedRect(-halfW + 10, -halfH + 4, width - 20, 12, 6);
   }
 
-  /** Рисует фон и рамку карточки активного оружия и круглый бейдж боезапаса. */
+  /** Рисует фон карточки активного оружия и скруглённый квадратный бейдж боезапаса. */
   private drawWeaponCard(available: boolean): void {
     if (!this.weaponCardRoot) return;
     const L = this.hud;
@@ -2282,21 +2280,10 @@ export class GameScene extends Phaser.Scene {
     const faceRadius = Math.min(radius, faceHeight / 2);
 
     g.clear();
-    // Тёмная нижняя грань «пухлой» карточки.
+    // Тёмная нижняя грань и нейтральная scrim-подложка карточки.
     g.fillStyle(toPhaserColor(UI.panelEdge), 1);
     g.fillRoundedRect(-half, -half, size, size, radius);
-    // Лицевая часть с мягким градиентом.
-    g.fillStyle(toPhaserColor(UI.panel), 1);
-    g.fillGradientStyle(
-      toPhaserColor(UI.panelLight),
-      toPhaserColor(UI.panelLight),
-      toPhaserColor(UI.panel),
-      toPhaserColor(UI.panel),
-      1,
-      1,
-      1,
-      1,
-    );
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
     g.fillRoundedRect(-half, -half, size, faceHeight, faceRadius);
     g.fillStyle(0xffffff, 0.08);
     g.fillRoundedRect(
@@ -2306,24 +2293,45 @@ export class GameScene extends Phaser.Scene {
       faceHeight * 0.3,
       Math.max(2, faceRadius - 5 * s),
     );
-    // Светлая рамка (золотая, когда открыт выбор оружия).
-    g.lineStyle(
-      L.cardBorderWidth,
-      toPhaserColor(this.weaponSelectorOpen ? UI.gold : UI.panelLight),
-      available ? 0.95 : 0.45,
-    );
-    g.strokeRoundedRect(-half + 1, -half + 1, size - 2, faceHeight - 2, Math.max(0, faceRadius - 1));
+    // Аккуратный акцент только при открытом селекторе.
+    if (this.weaponSelectorOpen) {
+      g.lineStyle(2, toPhaserColor(UI.green), 0.9);
+      g.strokeRoundedRect(
+        -half + 1,
+        -half + 1,
+        size - 2,
+        faceHeight - 2,
+        Math.max(0, faceRadius - 1),
+      );
+    }
 
-    // Бейдж боезапаса в правом верхнем углу поверх иконки.
+    // Бейдж боезапаса (скруглённый квадрат) в правом верхнем углу поверх иконки.
     const badgeR = L.cardBadgeRadius;
     const badgeX = half - badgeR - L.cardBadgeInset;
     const badgeY = -half + badgeR + L.cardBadgeInset;
+    const badgeRadius = Math.min(6, badgeR);
     const badge = this.weaponCardBadgeGraphics;
     badge.clear();
     badge.fillStyle(toPhaserColor(UI.hpBack), 0.94);
-    badge.fillCircle(badgeX, badgeY, badgeR);
-    badge.lineStyle(1.5, toPhaserColor(available ? UI.gold : UI.textMuted), available ? 0.9 : 0.5);
-    badge.strokeCircle(badgeX, badgeY, badgeR);
+    badge.fillRoundedRect(
+      badgeX - badgeR,
+      badgeY - badgeR,
+      badgeR * 2,
+      badgeR * 2,
+      badgeRadius,
+    );
+    badge.lineStyle(
+      1.5,
+      toPhaserColor(available ? UI.textLight : UI.textMuted),
+      available ? 0.8 : 0.4,
+    );
+    badge.strokeRoundedRect(
+      badgeX - badgeR + 0.75,
+      badgeY - badgeR + 0.75,
+      badgeR * 2 - 1.5,
+      badgeR * 2 - 1.5,
+      Math.max(0, badgeRadius - 0.75),
+    );
     this.weaponCardAmmoText.setPosition(badgeX, badgeY);
     this.weaponCardAmmoText.setColor(available ? UI.textLight : UI.textMuted);
     this.weaponCardRoot.setAlpha(available ? 1 : 0.72);
@@ -2346,7 +2354,7 @@ export class GameScene extends Phaser.Scene {
     this.weaponCardIcon = icon;
   }
 
-  /** Стиль строки панели выбора оружия: выбранная — золотой акцент, недоступная — приглушена. */
+  /** Стиль строки панели выбора оружия: выбранная — лаймовый акцент, недоступная — приглушена. */
   private drawWeaponSelectorRow(
     row: WeaponSelectorRowView,
     selected: boolean,
@@ -2361,22 +2369,16 @@ export class GameScene extends Phaser.Scene {
 
     g.clear();
     if (selected) {
-      g.fillStyle(toPhaserColor(UI.panelLight), 0.98);
+      g.fillStyle(toPhaserColor(UI.green), 0.24);
       g.fillRoundedRect(-halfW, -halfH, w, h, radius);
-      g.lineStyle(2, toPhaserColor(UI.gold), 0.95);
-      g.strokeRoundedRect(-halfW + 1, -halfH + 1, w - 2, h - 2, Math.max(0, radius - 1));
-      g.fillStyle(toPhaserColor(UI.gold), 1);
-      g.fillRoundedRect(-halfW + 4, -halfH + 7, 4, h - 14, 2);
+      g.fillStyle(toPhaserColor(UI.green), 1);
+      g.fillRoundedRect(-halfW + 4, -halfH + 7, 4, Math.max(2, h - 14), 2);
     } else if (available) {
-      g.fillStyle(toPhaserColor(UI.panelLight), 0.5);
+      g.fillStyle(0xffffff, 0.08);
       g.fillRoundedRect(-halfW, -halfH, w, h, radius);
-      g.lineStyle(1, toPhaserColor(UI.panelEdge), 0.9);
-      g.strokeRoundedRect(-halfW + 1, -halfH + 1, w - 2, h - 2, Math.max(0, radius - 1));
     } else {
-      g.fillStyle(toPhaserColor(UI.panel), 0.55);
+      g.fillStyle(0x000000, 0.28);
       g.fillRoundedRect(-halfW, -halfH, w, h, radius);
-      g.lineStyle(1, toPhaserColor(UI.panelEdge), 0.6);
-      g.strokeRoundedRect(-halfW + 1, -halfH + 1, w - 2, h - 2, Math.max(0, radius - 1));
     }
   }
 
@@ -2444,10 +2446,10 @@ export class GameScene extends Phaser.Scene {
         row.statusText.setText(`${Math.max(0, remaining)}`);
       }
 
-      row.nameText.setColor(selected ? UI.gold : available ? UI.textLight : UI.textMuted);
-      row.statusText.setColor(selected ? UI.gold : UI.textMuted);
-      row.nameText.setAlpha(available ? 1 : 0.55);
-      row.statusText.setAlpha(available ? 1 : 0.55);
+      row.nameText.setColor(UI.textLight);
+      row.statusText.setColor(UI.textLight);
+      row.nameText.setAlpha(selected || available ? 1 : 0.55);
+      row.statusText.setAlpha(selected || available ? 1 : 0.55);
       row.icon.setAlpha(available ? 1 : 0.35);
       this.drawWeaponSelectorRow(row, selected, available);
 
@@ -2528,7 +2530,7 @@ export class GameScene extends Phaser.Scene {
     ]);
 
     this.resultTitle = this.add
-      .text(0, RESULT_UI.titleY, '', textStyle(RESULT_UI.titleFontSize, UI.gold))
+      .text(0, RESULT_UI.titleY, '', textStyle(RESULT_UI.titleFontSize, UI.textLight))
       .setOrigin(0.5)
       .setStroke(UI.panelEdge, RESULT_UI.titleStroke)
       .setShadow(
@@ -2647,7 +2649,7 @@ export class GameScene extends Phaser.Scene {
     );
     // Верхний глянцевый блик.
     g.fillStyle(0xffffff, 0.07);
-    g.fillRoundedRect(-halfW + 14, -halfH + 6, width - 28, 18, 9);
+    g.fillRoundedRect(-halfW + 14, -halfH + 6, width - 28, 18, 6);
     // Внутренняя светлая кромка.
     g.lineStyle(2, 0xffffff, 0.14);
     g.strokeRoundedRect(
@@ -2674,20 +2676,23 @@ export class GameScene extends Phaser.Scene {
     const cardHalfH = RESULT_UI.cardHeight / 2;
 
     glow.clear();
-    // Многослойное мягкое свечение за заголовком.
+    // Многослойное геометрическое свечение за заголовком (скруглённые плашки).
     glow.fillStyle(outer, 0.05);
-    glow.fillEllipse(0, RESULT_UI.titleGlowY, cardHalfW * 2 - 70, 140);
+    glow.fillRoundedRect(-cardHalfW + 35, RESULT_UI.titleGlowY - 70, cardHalfW * 2 - 70, 140, 14);
     glow.fillStyle(accent, 0.07);
-    glow.fillEllipse(0, RESULT_UI.titleGlowY, cardHalfW * 2 - 170, 108);
+    glow.fillRoundedRect(-cardHalfW + 85, RESULT_UI.titleGlowY - 54, cardHalfW * 2 - 170, 108, 12);
     glow.fillStyle(accent, 0.1);
-    glow.fillEllipse(0, RESULT_UI.titleGlowY, cardHalfW * 2 - 280, 76);
-    // Свечение вокруг иконки.
+    glow.fillRoundedRect(-cardHalfW + 140, RESULT_UI.titleGlowY - 38, cardHalfW * 2 - 280, 76, 10);
+    // Свечение вокруг иконки: вложенные скруглённые квадраты вместо кругов.
+    const glowOuter = RESULT_UI.iconGlowRadius + 20;
+    const glowMid = RESULT_UI.iconGlowRadius;
+    const glowInner = RESULT_UI.iconGlowRadius - 16;
     glow.fillStyle(accent, 0.05);
-    glow.fillCircle(0, RESULT_UI.iconY, RESULT_UI.iconGlowRadius + 20);
+    glow.fillRoundedRect(-glowOuter, RESULT_UI.iconY - glowOuter, glowOuter * 2, glowOuter * 2, 14);
     glow.fillStyle(accent, 0.08);
-    glow.fillCircle(0, RESULT_UI.iconY, RESULT_UI.iconGlowRadius);
+    glow.fillRoundedRect(-glowMid, RESULT_UI.iconY - glowMid, glowMid * 2, glowMid * 2, 12);
     glow.fillStyle(accent, 0.12);
-    glow.fillCircle(0, RESULT_UI.iconY, RESULT_UI.iconGlowRadius - 16);
+    glow.fillRoundedRect(-glowInner, RESULT_UI.iconY - glowInner, glowInner * 2, glowInner * 2, 10);
     // Лучи-искры вокруг верхней части иконки.
     const rayAngles = [-150, -120, -90, -60, -30];
     for (const deg of rayAngles) {
@@ -2735,13 +2740,13 @@ export class GameScene extends Phaser.Scene {
         };
 
     g.clear();
-    // Ручки кубка (кольца; внутреннюю половину перекроет чаша).
+    // Угловатые ручки кубка (скруглённые прямоугольные скобы; внутреннюю часть перекроет чаша).
     g.lineStyle(6, toPhaserColor(palette.dark), 1);
-    g.strokeCircle(cx - 23, cy - 22, 11);
-    g.strokeCircle(cx + 23, cy - 22, 11);
+    g.strokeRoundedRect(cx - 36, cy - 33, 16, 22, 4);
+    g.strokeRoundedRect(cx + 20, cy - 33, 16, 22, 4);
     // Тень-основание под кубком.
     g.fillStyle(toPhaserColor(UI.panelEdge), 0.55);
-    g.fillEllipse(cx, cy + 33, 56, 12);
+    g.fillRoundedRect(cx - 28, cy + 27, 56, 12, 4);
     // Ножка и подставка.
     g.fillStyle(toPhaserColor(palette.dark), 1);
     g.fillRoundedRect(cx - 5, cy + 2, 10, 18, 3);
@@ -2863,7 +2868,7 @@ export class GameScene extends Phaser.Scene {
     layer.root.add(panel);
   }
 
-  /** Тёмная фиолетово-синяя панель оверлея: тень, градиент, блик, свечение и рамка. */
+  /** Тёмная нейтральная панель оверлея: тень, градиент, блик и геометрическое свечение. */
   private drawOverlayPanelCard(
     g: Phaser.GameObjects.Graphics,
     width: number,
@@ -2875,7 +2880,7 @@ export class GameScene extends Phaser.Scene {
     const radius = OVERLAY_LAYOUT.panelRadius;
     const faceHeight = height - OVERLAY_LAYOUT.panelEdgeDepth;
     const faceRadius = Math.min(radius, faceHeight / 2);
-    const accent = toPhaserColor(UI.gold);
+    const accent = toPhaserColor(UI.textLight);
 
     g.clear();
     // Тень под панелью.
@@ -2884,7 +2889,7 @@ export class GameScene extends Phaser.Scene {
     // Тёмная нижняя грань.
     g.fillStyle(toPhaserColor(UI.panelEdge), 1);
     g.fillRoundedRect(-halfW, -halfH, width, height, radius);
-    // Лицевая часть: градиент panelLight → panel.
+    // Лицевая часть: нейтральный тёмный градиент panelLight → panel.
     g.fillGradientStyle(
       toPhaserColor(UI.panelLight),
       toPhaserColor(UI.panelLight),
@@ -2898,26 +2903,30 @@ export class GameScene extends Phaser.Scene {
     g.fillRoundedRect(-halfW, -halfH, width, faceHeight, faceRadius);
     // Верхний глянцевый блик.
     g.fillStyle(0xffffff, 0.07);
-    g.fillRoundedRect(-halfW + 14, -halfH + 5, width - 28, 16, 8);
-    // Мягкое золотое свечение за заголовком.
+    g.fillRoundedRect(-halfW + 14, -halfH + 5, width - 28, 16, 6);
+    // Геометрическое свечение за заголовком (скруглённые плашки вместо овалов).
+    const glowW = width - OVERLAY_LAYOUT.glowWidthInset;
+    const glowH = OVERLAY_LAYOUT.glowHeight;
     g.fillStyle(accent, 0.04);
-    g.fillEllipse(0, glowLocalY, width - OVERLAY_LAYOUT.glowWidthInset, OVERLAY_LAYOUT.glowHeight);
-    g.fillStyle(accent, 0.06);
-    g.fillEllipse(
-      0,
-      glowLocalY,
-      width - OVERLAY_LAYOUT.glowWidthInset - 80,
-      OVERLAY_LAYOUT.glowHeight - 26,
+    g.fillRoundedRect(-glowW / 2, glowLocalY - glowH / 2, glowW, glowH, 14);
+    g.fillStyle(accent, 0.05);
+    g.fillRoundedRect(
+      -(glowW - 80) / 2,
+      glowLocalY - (glowH - 26) / 2,
+      glowW - 80,
+      glowH - 26,
+      12,
     );
-    g.fillStyle(accent, 0.08);
-    g.fillEllipse(
-      0,
-      glowLocalY,
-      width - OVERLAY_LAYOUT.glowWidthInset - 170,
-      OVERLAY_LAYOUT.glowHeight - 52,
+    g.fillStyle(accent, 0.07);
+    g.fillRoundedRect(
+      -(glowW - 170) / 2,
+      glowLocalY - (glowH - 52) / 2,
+      glowW - 170,
+      glowH - 52,
+      10,
     );
-    // Внутренняя светлая кромка.
-    g.lineStyle(OVERLAY_LAYOUT.panelBorderWidth, 0xffffff, 0.12);
+    // Внутренняя светлая кромка без цветной рамки.
+    g.lineStyle(OVERLAY_LAYOUT.panelBorderWidth, 0xffffff, 0.1);
     g.strokeRoundedRect(
       -halfW + 2,
       -halfH + 2,
@@ -2925,9 +2934,6 @@ export class GameScene extends Phaser.Scene {
       faceHeight - 4,
       Math.max(0, faceRadius - 2),
     );
-    // Тонкая золотая рамка по контуру.
-    g.lineStyle(OVERLAY_LAYOUT.panelBorderWidth, accent, 0.42);
-    g.strokeRoundedRect(-halfW + 1, -halfH + 1, width - 2, height - 2, Math.max(0, radius - 1));
     // Декоративные искры в верхних углах.
     drawSparkle(
       g,
@@ -3010,59 +3016,33 @@ export class GameScene extends Phaser.Scene {
     return button;
   }
 
-  /** Строка-переключатель настроек: тёмная карточка и пилюля состояния справа. */
+  /** Строка-переключатель настроек: нейтральная scrim-карточка и прямоугольный индикатор состояния. */
   private drawSettingRow(g: Phaser.GameObjects.Graphics, enabled: boolean): void {
     const width = SETTINGS_UI.rowWidth;
     const height = SETTINGS_UI.rowHeight;
     const halfW = width / 2;
     const halfH = height / 2;
     const radius = OVERLAY_LAYOUT.settingsRowRadius;
-    const faceHeight = height - OVERLAY_LAYOUT.settingsRowEdgeDepth;
-    const faceRadius = Math.min(radius, faceHeight / 2);
 
     g.clear();
-    // Нижняя грань строки.
-    g.fillStyle(toPhaserColor(UI.panelEdge), 0.95);
+    // Нейтральная тёмная scrim-подложка строки без цветной рамки.
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
     g.fillRoundedRect(-halfW, -halfH, width, height, radius);
-    // Лицевая часть.
-    g.fillStyle(toPhaserColor(enabled ? UI.panelLight : UI.panel), 0.95);
-    g.fillRoundedRect(-halfW, -halfH, width, faceHeight, faceRadius);
-    // Верхний блик.
-    g.fillStyle(0xffffff, 0.05);
-    g.fillRoundedRect(-halfW + 6, -halfH + 3, width - 12, 10, 5);
-    // Рамка: золотая у включённой настройки, приглушённая у выключенной.
-    g.lineStyle(1.5, toPhaserColor(enabled ? UI.gold : UI.panelLight), enabled ? 0.9 : 0.55);
-    g.strokeRoundedRect(
-      -halfW + 1,
-      -halfH + 1,
-      width - 2,
-      faceHeight - 2,
-      Math.max(0, faceRadius - 1),
-    );
     if (enabled) {
-      g.fillStyle(toPhaserColor(UI.gold), 0.95);
-      g.fillRoundedRect(-halfW + 5, -halfH + 10, 4, height - 24, 2);
+      g.fillStyle(toPhaserColor(UI.green), 0.95);
+      g.fillRoundedRect(-halfW + 5, -halfH + 10, 4, height - 20, 2);
     }
-    // Пилюля состояния справа.
+    // Индикатор состояния справа: зелёный при включении, нейтральный тёмный при выключении.
     const pillW = OVERLAY_LAYOUT.settingsPillWidth;
     const pillH = OVERLAY_LAYOUT.settingsPillHeight;
-    const pillR = OVERLAY_LAYOUT.settingsPillRadius;
+    const pillR = Math.min(OVERLAY_LAYOUT.settingsPillRadius, pillH / 2);
     const pillX = halfW - OVERLAY_LAYOUT.settingsRowPaddingRight - pillW / 2;
     const pillY = OVERLAY_LAYOUT.settingsPillOffsetY;
-    g.fillStyle(toPhaserColor(enabled ? UI.gold : UI.panelEdge), enabled ? 1 : 0.85);
+    g.fillStyle(toPhaserColor(enabled ? ACTORS.acid.mid : UI.panelLight), 1);
     g.fillRoundedRect(pillX - pillW / 2, pillY - pillH / 2, pillW, pillH, pillR);
     if (enabled) {
-      g.fillStyle(0xffffff, 0.28);
+      g.fillStyle(0xffffff, 0.24);
       g.fillRoundedRect(pillX - pillW / 2 + 4, pillY - pillH / 2 + 3, pillW - 8, 8, 4);
-    } else {
-      g.lineStyle(1, toPhaserColor(UI.panelLight), 0.8);
-      g.strokeRoundedRect(
-        pillX - pillW / 2 + 0.5,
-        pillY - pillH / 2 + 0.5,
-        pillW - 1,
-        pillH - 1,
-        pillR,
-      );
     }
   }
 
@@ -3083,7 +3063,7 @@ export class GameScene extends Phaser.Scene {
       MENU_UI.titleY,
       'TOPTANKS',
       MENU_UI.titleFontSize,
-      UI.gold,
+      UI.textLight,
     );
     this.styleOverlayTitle(title);
     this.addOverlayText(
@@ -3170,7 +3150,7 @@ export class GameScene extends Phaser.Scene {
       PAUSE_UI.titleY,
       'ПАУЗА',
       PAUSE_UI.titleFontSize,
-      UI.gold,
+      UI.textLight,
     );
     this.styleOverlayTitle(title);
     this.pauseInfoText = this.addOverlayText(
@@ -3261,7 +3241,7 @@ export class GameScene extends Phaser.Scene {
       SETTINGS_UI.titleY,
       'НАСТРОЙКИ',
       SETTINGS_UI.titleFontSize,
-      UI.gold,
+      UI.textLight,
     );
     this.styleOverlayTitle(title);
 
@@ -3287,7 +3267,7 @@ export class GameScene extends Phaser.Scene {
           cx + pillX,
           contentY,
           'ВКЛ',
-          textStyle(OVERLAY_LAYOUT.settingsPillFontSize, UI.panelEdge),
+          textStyle(OVERLAY_LAYOUT.settingsPillFontSize, UI.textLight),
         )
         .setOrigin(0.5, 0.5);
       const hitArea = this.add
@@ -3399,8 +3379,7 @@ export class GameScene extends Phaser.Scene {
   private updateLevelInfoTexts(): void {
     if (!this.level) return;
     const info = this.getLevelPhaseLabel();
-    const color =
-      getAiPhase(this.campaign.wins) === 2 ? THEME.colors.actors.enemy.light : UI.textLight;
+    const color = UI.textLight;
     if (this.menuInfoText) {
       this.menuInfoText.setText(info);
       this.menuInfoText.setColor(color);
@@ -3415,9 +3394,9 @@ export class GameScene extends Phaser.Scene {
     for (const row of this.settingsRows) {
       const enabled = this.settings[row.key];
       row.label.setText(row.title);
-      row.label.setColor(enabled ? UI.textLight : UI.textMuted);
+      row.label.setColor(UI.textLight);
       row.stateText.setText(enabled ? 'ВКЛ' : 'ВЫКЛ');
-      row.stateText.setColor(enabled ? UI.panelEdge : UI.textMuted);
+      row.stateText.setColor(UI.textLight);
       row.redraw(enabled);
     }
   }
@@ -3628,19 +3607,13 @@ export class GameScene extends Phaser.Scene {
     const g = this.turnTimerGraphics;
     g.clear();
 
-    // Тёмная таблетка таймера + внутренняя кромка и трек полосы.
-    g.fillStyle(toPhaserColor(UI.hpBack), 0.72);
-    g.fillRoundedRect(L.timerX, L.timerY, L.timerWidth, L.timerHeight, L.timerHeight / 2);
-    g.lineStyle(1, 0xffffff, 0.12);
-    g.strokeRoundedRect(
-      L.timerX + 0.5,
-      L.timerY + 0.5,
-      L.timerWidth - 1,
-      L.timerHeight - 1,
-      Math.max(0, L.timerHeight / 2 - 0.5),
-    );
+    // Тёмная scrim-плашка таймера со скруглением по шкале и трек полосы (без рамки).
+    const plateRadius = Math.min(10 * L.scale, 14, L.timerHeight / 2);
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
+    g.fillRoundedRect(L.timerX, L.timerY, L.timerWidth, L.timerHeight, plateRadius);
 
     const barHeight = L.timerBarHeight;
+    const barRadius = Math.min(6, barHeight / 2);
     const barX = L.timerX + L.timerBarInsetX;
     const barY = L.timerY + L.timerHeight - barHeight - L.timerBarInsetBottom;
     g.fillStyle(toPhaserColor(UI.panelEdge), 0.9);
@@ -3649,12 +3622,12 @@ export class GameScene extends Phaser.Scene {
       barY,
       L.timerBarWidth,
       barHeight,
-      barHeight / 2,
+      barRadius,
     );
 
     if (!this.isPlayerControl()) {
       this.turnTimerText.setText('ВРЕМЯ —');
-      this.turnTimerText.setColor(UI.textMuted);
+      this.turnTimerText.setColor(UI.textLight);
       return;
     }
 
@@ -3663,7 +3636,7 @@ export class GameScene extends Phaser.Scene {
     const seconds = Math.ceil(leftMs / 1000);
     const warning = leftMs <= TURN.timerWarnSec * 1000;
     this.turnTimerText.setText(`ВРЕМЯ ${seconds}`);
-    this.turnTimerText.setColor(warning ? UI.red : UI.textLight);
+    this.turnTimerText.setColor(UI.textLight);
 
     const ratio = totalMs > 0 ? Phaser.Math.Clamp(leftMs / totalMs, 0, 1) : 0;
     if (ratio > 0) {
@@ -3673,7 +3646,7 @@ export class GameScene extends Phaser.Scene {
         barY,
         Math.max(barHeight, L.timerBarWidth * ratio),
         barHeight,
-        barHeight / 2,
+        barRadius,
       );
     }
   }
@@ -3729,7 +3702,7 @@ export class GameScene extends Phaser.Scene {
         : 0;
 
     g.fillStyle(toPhaserColor(UI.hpBack), 0.85);
-    g.fillRoundedRect(x, y, barWidth, barHeight, barHeight / 2);
+    g.fillRoundedRect(x, y, barWidth, barHeight, Math.min(6, barHeight / 2));
     if (ratio > 0) {
       g.fillStyle(toPhaserColor(UI.gold), 1);
       g.fillRoundedRect(
@@ -3737,7 +3710,7 @@ export class GameScene extends Phaser.Scene {
         y + inset,
         Math.max(2, innerWidth * ratio),
         barHeight - inset * 2,
-        Math.max(1, (barHeight - inset * 2) / 2),
+        Math.min(6, Math.max(1, (barHeight - inset * 2) / 2)),
       );
     }
 
@@ -6384,7 +6357,7 @@ export class GameScene extends Phaser.Scene {
       accentColor,
     );
     const label = this.add
-      .text(8, 0, weapon.name, textStyle(BOT_FX.badgeTextSize, '#fff4dc'))
+      .text(8, 0, weapon.name, textStyle(BOT_FX.badgeTextSize, UI.textLight))
       .setOrigin(0.5)
       .setResolution(this.desiredWorldTextResolution());
     container.add([background, accent, label]);
@@ -6423,7 +6396,7 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0, 0.5);
     fill.scaleX = 0;
     const label = this.add
-      .text(0, BOT_FX.powerTextOffsetY, 'СИЛА 0', textStyle(BOT_FX.powerTextSize, '#fff4dc'))
+      .text(0, BOT_FX.powerTextOffsetY, 'СИЛА 0', textStyle(BOT_FX.powerTextSize, UI.textLight))
       .setOrigin(0.5)
       .setResolution(this.desiredWorldTextResolution());
     container.add([background, barBack, fill, label]);
@@ -6636,7 +6609,7 @@ export class GameScene extends Phaser.Scene {
       this.resultButton.setLabel('ПОВТОРИТЬ (R)');
     }
 
-    this.resultTitle.setColor(playerWon ? UI.gold : THEME.colors.actors.enemy.light);
+    this.resultTitle.setColor(UI.textLight);
     this.updateResultStats();
     this.drawResultVisuals(playerWon);
 
@@ -7203,7 +7176,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Круглый цветной бейдж у внешнего края HP-полосы с белым силуэтом щита. */
+  /** Скруглённый квадратный бейдж у внешнего края HP-полосы с белым силуэтом щита. */
   private drawShieldBadge(
     g: Phaser.GameObjects.Graphics,
     cx: number,
@@ -7212,17 +7185,26 @@ export class GameScene extends Phaser.Scene {
     lightHex: string,
   ): void {
     const r = this.hud.hpBadgeRadius;
+    const radius = Math.min(6, r);
+    const innerR = Math.max(0, radius - 1.5);
     const main = toPhaserColor(mainHex);
     const light = toPhaserColor(lightHex);
 
     g.fillStyle(toPhaserColor(UI.hpBack), 0.9);
-    g.fillCircle(cx, cy, r);
+    g.fillRoundedRect(cx - r, cy - r, r * 2, r * 2, radius);
     g.fillStyle(main, 1);
-    g.fillCircle(cx, cy, r - 2.5);
+    g.fillRoundedRect(cx - r + 2.5, cy - r + 2.5, (r - 2.5) * 2, (r - 2.5) * 2, innerR);
     g.fillStyle(light, 0.45);
-    g.fillEllipse(cx, cy - (r - 2.5) * 0.42, (r - 3) * 1.4, (r - 3) * 0.62);
+    const glossW = Math.max(2, (r - 6) * 2);
+    g.fillRoundedRect(
+      cx - glossW / 2,
+      cy - r + 5,
+      glossW,
+      Math.max(2, (r - 5) * 0.5),
+      Math.max(1, radius - 2),
+    );
     g.lineStyle(1.5, light, 0.75);
-    g.strokeCircle(cx, cy, r - 2.5);
+    g.strokeRoundedRect(cx - r + 2.5, cy - r + 2.5, (r - 2.5) * 2, (r - 2.5) * 2, innerR);
 
     // Белый силуэт щита с маленьким цветным крестом внутри.
     const s = r * 0.5;
@@ -7257,12 +7239,11 @@ export class GameScene extends Phaser.Scene {
     this.statusText.setFontSize(Math.max(L.statusMinSize, Math.round(L.statusSize * scale)));
   }
 
-  /** Строка HUD «УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N» (в фазе 2 выделяется цветом). */
+  /** Строка HUD «УРОВЕНЬ N/4 · НАЗВАНИЕ · ФАЗА N» (белый текст). */
   private updateLevelHud(): void {
     if (!this.levelText || !this.level) return;
-    const phase = getAiPhase(this.campaign.wins);
     this.levelText.setText(this.getLevelPhaseLabel());
-    this.levelText.setColor(phase === 2 ? UI.red : UI.textMuted);
+    this.levelText.setColor(UI.textLight);
   }
 
   /** Перерисовывает шкалу ветра; вызывается только при смене ветра (начало хода). */
@@ -7280,16 +7261,8 @@ export class GameScene extends Phaser.Scene {
     const maxLength = barWidth / 2 - L.windArrowReserve;
 
     g.clear();
-    g.fillStyle(toPhaserColor(UI.hpBack), 0.72);
-    g.fillRoundedRect(x, y, barWidth, barHeight, barHeight / 2);
-    g.lineStyle(1, 0xffffff, 0.12);
-    g.strokeRoundedRect(
-      x + 0.5,
-      y + 0.5,
-      barWidth - 1,
-      barHeight - 1,
-      Math.max(0, barHeight / 2 - 0.5),
-    );
+    g.fillStyle(HUD_SCRIM_COLOR, HUD_SCRIM_ALPHA);
+    g.fillRoundedRect(x, y, barWidth, barHeight, Math.min(6, barHeight / 2));
     // Центральная отметка.
     g.fillStyle(toPhaserColor(UI.textLight), 0.85);
     g.fillRect(centerX - 1, y - 2, 2, barHeight + 4);
@@ -7336,9 +7309,9 @@ export class GameScene extends Phaser.Scene {
     const barY = L.moveY - barHeight / 2;
 
     g.clear();
-    // Трек внутри тёмной капсулы.
+    // Трек внутри тёмной scrim-подложки.
     g.fillStyle(toPhaserColor(UI.hpBack), 0.55);
-    g.fillRoundedRect(barX, barY, barWidth, barHeight, barHeight / 2);
+    g.fillRoundedRect(barX, barY, barWidth, barHeight, Math.min(6, barHeight / 2));
 
     const ratio = Phaser.Math.Clamp(
       this.playerFuel / Math.max(1, this.playerMaxFuel),
@@ -7347,7 +7320,7 @@ export class GameScene extends Phaser.Scene {
     );
     if (ratio > 0) {
       const fillW = Math.max(barHeight, barWidth * ratio);
-      const radius = Math.min(barHeight / 2, fillW / 2);
+      const radius = Math.min(6, barHeight / 2, fillW / 2);
       g.fillStyle(toPhaserColor(UI.fireTop), 1);
       g.fillGradientStyle(
         toPhaserColor(UI.fireTop),

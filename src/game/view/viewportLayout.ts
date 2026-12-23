@@ -205,7 +205,7 @@ const HUD_DESIGN = {
   hpBarTop: 20,
   hpBarMarginX: 58,
   hpBarInset: 3,
-  hpBarRadius: 12,
+  hpBarRadius: 6,
   hpBadgeRadius: 18,
   hpBadgeCenterX: 34,
   hpBadgeCenterY: 32,
@@ -216,7 +216,7 @@ const HUD_DESIGN = {
   centerPillWidth: 310,
   centerPillHeight: 54,
   centerPillY: 37,
-  centerPillRadius: 18,
+  centerPillRadius: 10,
   statusOffsetY: -9,
   statusSize: 17,
   statusMinSize: 11,
@@ -246,7 +246,7 @@ const HUD_DESIGN = {
   pauseGapAbove: 8,
   aimPillWidth: 86,
   aimPillHeight: 50,
-  aimPillRadius: 14,
+  aimPillRadius: 10,
   aimPillLeftX: 20,
   aimPillGap: 10,
   aimPillBottomOffset: 104,
@@ -264,7 +264,7 @@ const HUD_DESIGN = {
   moveSize: 46,
   moveMarginLeft: 18,
   moveGap: 8,
-  moveRadius: 14,
+  moveRadius: 10,
   moveFontSize: 20,
   fuelWidth: 200,
   fuelHeight: 28,
@@ -275,7 +275,7 @@ const HUD_DESIGN = {
   fuelBarHeight: 10,
   minFuelWidth: 96,
   cardSize: 62,
-  cardRadius: 14,
+  cardRadius: 12,
   cardIconSize: 38,
   cardBadgeRadius: 10,
   cardBadgeInset: 3,
@@ -283,7 +283,7 @@ const HUD_DESIGN = {
   cardBorderWidth: 2,
   fireWidth: 160,
   fireHeight: 60,
-  fireRadius: 22,
+  fireRadius: 12,
   fireFontSize: 28,
   cardFireGap: 14,
   bottomMargin: 14,
@@ -293,7 +293,7 @@ const HUD_DESIGN = {
   selectorRowGap: 4,
   selectorPadding: 8,
   selectorGap: 12,
-  selectorRadius: 16,
+  selectorRadius: 14,
   selectorRowRadius: 10,
   selectorIconSize: 28,
   selectorIconInset: 16,
@@ -483,6 +483,7 @@ export function computeHudLayout(input: {
   const pauseY =
     timerY + timerHeight + HUD_DESIGN.pauseGapAbove * scale + pauseHeight / 2;
   const pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, controlScale);
+  const pauseRadius = Math.min(10 * scale, 14, pauseHeight / 2);
 
   const topHudBottom =
     Math.max(
@@ -678,7 +679,7 @@ export function computeHudLayout(input: {
     pauseY,
     pauseWidth,
     pauseHeight,
-    pauseRadius: pauseHeight / 2,
+    pauseRadius,
     pauseFontSize,
     anglePillX,
     powerPillX,

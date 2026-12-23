@@ -63,7 +63,7 @@ const PROGRESSION_CSS = `
   height: 100%;
   min-width: 0;
   min-height: 0;
-  color: var(--tt-text);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-weight: 800;
 }
@@ -85,14 +85,12 @@ const PROGRESSION_CSS = `
   min-height: 46px;
   padding: 5px 16px 5px 8px;
   border: 0;
-  border-radius: 999px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 48%),
-    linear-gradient(180deg, rgba(78, 44, 156, 0.94), rgba(24, 12, 58, 0.96));
-  box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.55),
-    0 8px 14px rgba(5, 2, 20, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: none;
+  color: #ffffff;
   min-width: 0;
 }
 .tt-metahub-prog__level-star {
@@ -109,13 +107,13 @@ const PROGRESSION_CSS = `
   height: 100%;
 }
 .tt-metahub-prog__level-num {
-  color: #fef3c7;
+  color: #ffffff;
   font-size: clamp(17px, 2vw, 22px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-metahub-prog__xp {
@@ -129,7 +127,7 @@ const PROGRESSION_CSS = `
   width: clamp(84px, 13vw, 170px);
   height: 12px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(10, 4, 30, 0.66);
   box-shadow:
     inset 0 3px 5px rgba(0, 0, 0, 0.55),
@@ -144,13 +142,13 @@ const PROGRESSION_CSS = `
   transition: width 0.25s ease;
 }
 .tt-metahub-prog__xp-text {
-  color: #fff7e6;
+  color: #ffffff;
   font-size: clamp(13px, 1.5vw, 16px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-metahub-prog__counter {
@@ -162,14 +160,14 @@ const PROGRESSION_CSS = `
   min-height: 44px;
   padding: 6px 16px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 10px;
   color: #ffffff;
   font-size: clamp(14px, 1.6vw, 18px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
     0 4px 0 rgba(8, 3, 28, 0.55),
@@ -199,7 +197,7 @@ const PROGRESSION_CSS = `
 }
 .tt-metahub-prog__counter.is-done {
   background: linear-gradient(180deg, rgba(78, 44, 156, 0.94), rgba(24, 12, 58, 0.96));
-  color: #ecfccb;
+  color: #ffffff;
 }
 
 /* --- Горизонтальная лента наград ------------------------------------------ */
@@ -222,16 +220,16 @@ const PROGRESSION_CSS = `
   scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
 }
 .tt-metahub-prog__scroll:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: -3px;
-  border-radius: 16px;
+  border-radius: 14px;
 }
 .tt-metahub-prog__scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 .tt-metahub-prog__scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(196, 181, 253, 0.42);
 }
 .tt-metahub-prog__scroll::-webkit-scrollbar-track {
@@ -271,17 +269,17 @@ const PROGRESSION_CSS = `
   min-height: clamp(108px, 20vh, 220px);
   padding: 6px 8px 8px;
   border: 0;
-  border-radius: 22px;
+  border-radius: 14px;
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #ddd6fe 0%, #c4b5fd 46%, #a78bfa 100%);
+    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 34%),
+    linear-gradient(165deg, #7c5cd6 0%, #5b3fb8 100%);
   box-shadow:
-    0 7px 0 #7c3aed,
+    0 7px 0 #3f1a8a,
     0 14px 22px rgba(8, 3, 28, 0.42),
-    inset 0 3px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -3px 0 rgba(76, 29, 149, 0.2);
+    inset 0 2px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -3px 0 rgba(29, 13, 70, 0.3);
   transition:
     transform 0.12s ease,
     box-shadow 0.12s ease,
@@ -289,37 +287,37 @@ const PROGRESSION_CSS = `
 }
 .tt-metahub-prog__card.is-available {
   background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #ede9fe 0%, #c4b5fd 44%, #a78bfa 100%);
+    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 34%),
+    linear-gradient(165deg, #8b5cf6 0%, #6d28d9 100%);
   box-shadow:
     0 0 0 5px #fde047,
-    0 8px 0 #7c3aed,
+    0 8px 0 #4c1d95,
     0 18px 26px rgba(8, 3, 28, 0.45),
-    inset 0 3px 0 rgba(255, 255, 255, 0.65);
+    inset 0 2px 0 rgba(255, 255, 255, 0.4);
   animation: tt-metahub-prog-ready 1.8s ease-in-out infinite;
 }
 .tt-metahub-prog__card.is-claimed {
   background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #b8a8e8 0%, #9d8bd6 50%, #8672c2 100%);
+    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 34%),
+    linear-gradient(165deg, #6b5aa8 0%, #4f4080 100%);
   box-shadow:
-    0 6px 0 #5b3fa0,
+    0 6px 0 #3a2d66,
     0 12px 18px rgba(8, 3, 28, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -2px 0 rgba(46, 16, 101, 0.2);
+    inset 0 2px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 0 rgba(20, 12, 36, 0.24);
 }
 .tt-metahub-prog__card.is-locked {
   background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #9f93c9 0%, #8073ae 55%, #665a94 100%);
+    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 34%),
+    linear-gradient(165deg, #6d5cae 0%, #4f4182 100%);
   box-shadow:
-    0 6px 0 #463a73,
+    0 6px 0 #3a2d66,
     0 12px 18px rgba(8, 3, 28, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -2px 0 rgba(20, 12, 36, 0.2);
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -2px 0 rgba(20, 12, 36, 0.24);
 }
 
 @keyframes tt-metahub-prog-ready {
@@ -327,16 +325,16 @@ const PROGRESSION_CSS = `
   100% {
     box-shadow:
       0 0 0 5px #fde047,
-      0 8px 0 #7c3aed,
+      0 8px 0 #4c1d95,
       0 18px 26px rgba(8, 3, 28, 0.45),
-      inset 0 3px 0 rgba(255, 255, 255, 0.65);
+      inset 0 2px 0 rgba(255, 255, 255, 0.4);
   }
   50% {
     box-shadow:
       0 0 0 7px #fef08a,
-      0 8px 0 #7c3aed,
+      0 8px 0 #4c1d95,
       0 20px 30px rgba(253, 224, 71, 0.36),
-      inset 0 3px 0 rgba(255, 255, 255, 0.65);
+      inset 0 2px 0 rgba(255, 255, 255, 0.4);
   }
 }
 
@@ -354,15 +352,15 @@ const PROGRESSION_CSS = `
   align-items: center;
   justify-content: center;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(46, 16, 101, 0.92);
-  color: #fff7e6;
+  color: #ffffff;
   font-size: clamp(12px, 1.5vh, 15px);
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
     0 2px 0 rgba(20, 8, 50, 0.5),
@@ -375,7 +373,7 @@ const PROGRESSION_CSS = `
   flex: 0 0 auto;
   width: clamp(28px, 4.4vh, 38px);
   height: clamp(28px, 4.4vh, 38px);
-  border-radius: 50%;
+  border-radius: 8px;
   box-shadow:
     0 3px 0 rgba(8, 3, 28, 0.5),
     inset 0 2px 0 rgba(255, 255, 255, 0.35);
@@ -387,11 +385,11 @@ const PROGRESSION_CSS = `
 }
 .tt-metahub-prog__stamp.is-claimed {
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
-  color: #1a2e05;
+  color: #ffffff;
 }
 .tt-metahub-prog__stamp.is-locked {
   background: linear-gradient(180deg, #4c1d95 0%, #2e1065 100%);
-  color: #ede9fe;
+  color: #ffffff;
 }
 
 .tt-metahub-prog__card-body {
@@ -412,11 +410,11 @@ const PROGRESSION_CSS = `
   flex: 0 0 auto;
   width: clamp(42px, 17vh, 138px);
   height: clamp(42px, 17vh, 138px);
-  border-radius: 50%;
+  border-radius: 12px;
   background: radial-gradient(
     circle at 50% 36%,
-    rgba(255, 255, 255, 0.78),
-    rgba(255, 255, 255, 0.2) 55%,
+    rgba(255, 255, 255, 0.42),
+    rgba(255, 255, 255, 0.12) 55%,
     rgba(255, 255, 255, 0) 72%
   );
   filter: drop-shadow(0 6px 6px rgba(46, 16, 101, 0.35));
@@ -438,7 +436,7 @@ const PROGRESSION_CSS = `
 .tt-metahub-prog__card-value {
   max-width: 100%;
   overflow: hidden;
-  color: #2e1065;
+  color: #ffffff;
   font-size: clamp(20px, 4vh, 34px);
   font-weight: 900;
   line-height: 1.05;
@@ -447,13 +445,13 @@ const PROGRESSION_CSS = `
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   font-variant-numeric: tabular-nums;
 }
 .tt-metahub-prog__card.is-claimed .tt-metahub-prog__card-value,
 .tt-metahub-prog__card.is-locked .tt-metahub-prog__card-value {
   color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 /* --- Непрерывная шкала со звёздами-узлами --------------------------------- */
@@ -482,13 +480,13 @@ const PROGRESSION_CSS = `
   transform: translateY(-50%);
 }
 .tt-metahub-prog__col:first-child .tt-metahub-prog__line {
-  border-radius: 999px 0 0 999px;
+  border-radius: 6px 0 0 6px;
 }
 .tt-metahub-prog__col:last-child .tt-metahub-prog__line {
-  border-radius: 0 999px 999px 0;
+  border-radius: 0 6px 6px 0;
 }
 .tt-metahub-prog__col:only-child .tt-metahub-prog__line {
-  border-radius: 999px;
+  border-radius: 6px;
 }
 .tt-metahub-prog__line-fill {
   display: block;
@@ -520,19 +518,19 @@ const PROGRESSION_CSS = `
 .tt-metahub-prog__node-num {
   position: relative;
   z-index: 1;
-  color: #3b0764;
+  color: #ffffff;
   font-size: clamp(14px, 2.4vh, 22px);
   font-weight: 900;
   line-height: 1;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   font-variant-numeric: tabular-nums;
 }
 .tt-metahub-prog__node.is-locked svg {
   filter: grayscale(0.9) brightness(0.55) drop-shadow(0 3px 3px rgba(8, 3, 28, 0.45));
 }
 .tt-metahub-prog__node.is-locked .tt-metahub-prog__node-num {
-  color: #f5f3ff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-prog__node.is-current svg {
   filter: drop-shadow(0 0 10px rgba(253, 224, 71, 0.95)) drop-shadow(0 4px 4px rgba(8, 3, 28, 0.45));
@@ -563,7 +561,7 @@ const PROGRESSION_CSS = `
   min-height: clamp(38px, 6.5vh, 54px);
   padding: 8px 12px;
   gap: 8px;
-  border-radius: 15px;
+  border-radius: 12px;
   font-size: clamp(15px, 1.8vw, 20px);
 }
 .tt-metahub-prog__claim.tt-btn .tt-btn__icon svg {
@@ -578,7 +576,7 @@ const PROGRESSION_CSS = `
   width: 100%;
   min-height: clamp(38px, 6.5vh, 54px);
   padding: 8px 10px;
-  border-radius: 15px;
+  border-radius: 12px;
   font-size: clamp(14px, 1.7vw, 18px);
   font-weight: 900;
   line-height: 1.1;
@@ -586,7 +584,7 @@ const PROGRESSION_CSS = `
   text-align: center;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 4px 0 rgba(8, 3, 28, 0.55),
     inset 0 2px 0 rgba(255, 255, 255, 0.28);
@@ -599,14 +597,14 @@ const PROGRESSION_CSS = `
 }
 .tt-metahub-prog__status.is-claimed {
   background: linear-gradient(180deg, #65a30d 0%, #365314 100%);
-  color: #ecfccb;
+  color: #ffffff;
   box-shadow:
     0 4px 0 #1a2e05,
     inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 .tt-metahub-prog__status.is-locked {
   background: linear-gradient(180deg, #4c1d95 0%, #2e1065 100%);
-  color: #ddd6fe;
+  color: #ffffff;
   box-shadow:
     0 4px 0 #1e0b45,
     inset 0 2px 0 rgba(255, 255, 255, 0.22);
@@ -621,7 +619,7 @@ const PROGRESSION_CSS = `
   }
   .tt-metahub-prog__card {
     width: calc(100% - 12px);
-    border-radius: 18px;
+    border-radius: 14px;
     padding: 5px 6px 7px;
   }
   .tt-metahub-prog__action {
@@ -657,7 +655,7 @@ const PROGRESSION_CSS = `
     gap: 6px;
   }
   .tt-metahub-prog__level {
-    min-height: 34px;
+    min-height: 44px;
     gap: 6px;
     padding: 3px 10px 3px 6px;
   }
@@ -696,7 +694,7 @@ const PROGRESSION_CSS = `
   .tt-metahub-prog__card {
     width: calc(100% - 10px);
     min-height: 100px;
-    border-radius: 16px;
+    border-radius: 14px;
     padding: 5px 6px 6px;
     box-shadow:
       0 5px 0 #7c3aed,
@@ -706,22 +704,22 @@ const PROGRESSION_CSS = `
   .tt-metahub-prog__card.is-available {
     box-shadow:
       0 0 0 4px #fde047,
-      0 5px 0 #7c3aed,
+      0 5px 0 #4c1d95,
       0 10px 16px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.6);
+      inset 0 2px 0 rgba(255, 255, 255, 0.38);
     animation: none;
   }
   .tt-metahub-prog__card.is-claimed {
     box-shadow:
-      0 5px 0 #5b3fa0,
+      0 5px 0 #3a2d66,
       0 8px 12px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.36);
+      inset 0 2px 0 rgba(255, 255, 255, 0.24);
   }
   .tt-metahub-prog__card.is-locked {
     box-shadow:
-      0 5px 0 #463a73,
+      0 5px 0 #3a2d66,
       0 8px 12px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.28);
+      inset 0 2px 0 rgba(255, 255, 255, 0.22);
   }
   .tt-metahub-prog__card-top {
     min-height: 20px;
@@ -765,14 +763,14 @@ const PROGRESSION_CSS = `
     min-height: 34px;
     padding: 6px 8px;
     gap: 5px;
-    border-radius: 11px;
+    border-radius: 10px;
     font-size: 13px;
   }
   .tt-metahub-prog__status {
     min-height: 34px;
     padding: 5px 6px;
     gap: 5px;
-    border-radius: 11px;
+    border-radius: 10px;
     font-size: 12px;
   }
   .tt-metahub-prog__status svg {
@@ -792,7 +790,7 @@ const PROGRESSION_CSS = `
     width: clamp(170px, 16cqw, 210px);
   }
   .tt-metahub-prog__card {
-    border-radius: 24px;
+    border-radius: 14px;
     padding: 8px 10px 10px;
   }
   .tt-metahub-prog__card-value {

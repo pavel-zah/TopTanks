@@ -151,23 +151,23 @@ const LOOT_CSS = `
   justify-content: center;
   max-width: 100%;
   padding: 7px 34px;
-  color: #3b2004;
+  color: #ffffff;
   background: linear-gradient(180deg, #fef08a 0%, #fbbf24 56%, #d97706 100%);
   font-size: clamp(20px, 4vw, 30px);
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%, 14px 50%);
   filter: drop-shadow(0 3px 0 #92400e) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
   animation: tt-loot-ribbon-in 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
 
 .tt-loot-ribbon--lose {
-  color: #fff1f2;
+  color: #ffffff;
   background: linear-gradient(180deg, #fca5a5 0%, #ef4444 55%, #991b1b 100%);
-  text-shadow: 0 1px 0 rgba(127, 29, 29, 0.75);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   filter: drop-shadow(0 3px 0 #7f1d1d) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
 }
 
@@ -185,7 +185,7 @@ const LOOT_CSS = `
 .tt-loot-rays {
   position: absolute;
   inset: -14px;
-  border-radius: 50%;
+  border-radius: 12px;
   background: repeating-conic-gradient(
     from 0deg,
     rgba(253, 224, 71, 0.5) 0 9deg,
@@ -201,7 +201,7 @@ const LOOT_CSS = `
   position: absolute;
   width: 118px;
   height: 118px;
-  border-radius: 50%;
+  border-radius: 12px;
   background: radial-gradient(
     circle,
     rgba(253, 224, 71, 0.55),
@@ -237,13 +237,13 @@ const LOOT_CSS = `
   width: 92px;
   height: 92px;
   border: 2px solid rgba(248, 113, 113, 0.5);
-  border-radius: 50%;
+  border-radius: 12px;
   background: radial-gradient(
     circle at 50% 35%,
     rgba(248, 113, 113, 0.38),
     rgba(46, 16, 101, 0.86) 68%
   );
-  color: #fecaca;
+  color: #ffffff;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.16),
     0 8px 18px rgba(8, 3, 28, 0.42);
@@ -263,21 +263,22 @@ const LOOT_CSS = `
   line-height: 1.1;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(20, 8, 50, 0.6);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
 }
 
 .tt-loot-hint {
   margin: 0;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.3;
   text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-loot-hint--error {
-  color: #fecaca;
+  color: #ffffff;
 }
 
 .tt-loot-summary {
@@ -303,12 +304,15 @@ const LOOT_CSS = `
   gap: 5px;
   padding: 3px 10px 3px 5px;
   border: 0;
-  border-radius: 999px;
-  background: rgba(14, 7, 36, 0.66);
-  color: #fff7e6;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.2;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
@@ -333,11 +337,12 @@ const LOOT_CSS = `
 }
 
 .tt-loot-level-text {
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-loot-level-up {
@@ -345,14 +350,15 @@ const LOOT_CSS = `
   align-items: center;
   gap: 5px;
   padding: 2px 10px 2px 6px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: linear-gradient(180deg, #fde047, #eab308);
-  color: #3b2004;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 2px 0 #a16207,
     0 0 14px rgba(253, 224, 71, 0.5);
@@ -388,9 +394,9 @@ const LOOT_CSS = `
   height: clamp(126px, 24vh, 168px);
   padding: 0;
   border: 0;
-  border-radius: var(--tt-radius-md);
+  border-radius: 12px;
   background: none;
-  color: var(--tt-text);
+  color: #ffffff;
   font: inherit;
   perspective: 900px;
   cursor: pointer;
@@ -403,7 +409,7 @@ const LOOT_CSS = `
 }
 
 .tt-loot-card:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: 3px;
 }
 
@@ -440,7 +446,7 @@ const LOOT_CSS = `
   gap: 4px;
   padding: 7px 6px;
   overflow: hidden;
-  border-radius: var(--tt-radius-md);
+  border-radius: 12px;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -495,7 +501,7 @@ const LOOT_CSS = `
 .tt-loot-card__flash {
   position: absolute;
   inset: -8%;
-  border-radius: 50%;
+  border-radius: 12px;
   background: radial-gradient(
     circle,
     #ffffff 0%,
@@ -556,17 +562,19 @@ const LOOT_CSS = `
 
 .tt-loot-card__reward-kind {
   max-width: 100%;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 11.5px;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-loot-card__reward-rarity {
   max-width: 100%;
   overflow: hidden;
+  color: #ffffff;
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1.1;
@@ -574,7 +582,7 @@ const LOOT_CSS = `
   text-transform: uppercase;
   white-space: nowrap;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.6);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-loot-card__reward-label {
@@ -589,18 +597,16 @@ const LOOT_CSS = `
   line-height: 1.12;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.6);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
 }
 
 .tt-loot-card__reward-value {
-  color: #fde047;
+  color: #ffffff;
   font-size: clamp(16px, 2.4vw, 22px);
   font-weight: 800;
   line-height: 1;
-  text-shadow:
-    0 2px 0 rgba(20, 8, 50, 0.65),
-    0 0 12px rgba(253, 224, 71, 0.4);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 
@@ -845,7 +851,7 @@ const LOOT_CSS = `
   .tt-loot-actions .tt-btn--lg {
     min-height: 42px;
     padding: 7px 16px;
-    border-radius: 16px;
+    border-radius: 12px;
     font-size: 16px;
   }
 
@@ -1084,7 +1090,7 @@ function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards
           text: view.rarityLabel,
         });
         if (view.rarityColor) {
-          rarityEl.style.color = view.rarityColor;
+          rarityEl.style.color = '#ffffff';
         }
         tags.append(rarityEl);
       }

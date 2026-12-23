@@ -1,4 +1,4 @@
-// Менеджер тост-уведомлений мета-меню (S6a): стек тёмных капсул с aria-live,
+// Менеджер тост-уведомлений мета-меню (S6a): стек тёмных плашек с aria-live,
 // автозакрытием, тонами и поддержкой prefers-reduced-motion.
 // Стили инжектятся один раз в <head> и переиспользуются всеми экранами.
 
@@ -42,13 +42,16 @@ const TOAST_CSS = `
   max-width: 100%;
   padding: 9px 16px;
   border: 0;
-  border-radius: 999px;
-  background: rgba(14, 7, 36, 0.94);
-  color: var(--tt-text);
+  border-radius: var(--tt-radius-md, 10px);
+  background: rgba(12, 16, 26, 0.86);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
   text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
   animation: tt-toast-in 0.18s ease-out;
   transition:
@@ -61,15 +64,15 @@ const TOAST_CSS = `
 }
 .tt-toast--success {
   background: rgba(6, 46, 32, 0.95);
-  color: #ecfdf5;
+  color: #ffffff;
 }
 .tt-toast--reward {
   background: rgba(58, 32, 6, 0.95);
-  color: #fef9c3;
+  color: #ffffff;
 }
 .tt-toast--warning {
   background: rgba(66, 28, 12, 0.95);
-  color: #ffedd5;
+  color: #ffffff;
 }
 @keyframes tt-toast-in {
   from {

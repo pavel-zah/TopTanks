@@ -1,8 +1,8 @@
 import type Phaser from 'phaser';
 import { THEME, textStyle, toPhaserColor } from './theme';
 
-// Переиспользуемые Phaser-примитивы HUD в стиле Tank Stars:
-// «пухлая» 3D-кнопка, тёмная полупрозрачная «таблетка» и хелперы мобильного масштаба.
+// Переиспользуемые Phaser-примитивы HUD: скруглённая 3D-кнопка, тёмная
+// полупрозрачная scrim-подложка и хелперы мобильного масштаба.
 
 export type Button3DScheme = 'fire' | 'secondary' | 'green' | 'danger' | 'gold';
 
@@ -15,9 +15,9 @@ export interface Button3DOptions {
   height: number;
   label?: string;
   fontSize?: number;
-  /** Цветовая схема; по умолчанию 'fire' (главная жёлтая кнопка). */
+  /** Цветовая схема; по умолчанию 'fire' (главная салатовая кнопка). */
   scheme?: Button3DScheme;
-  /** Радиус скругления; по умолчанию «таблетка» (height / 2). */
+  /** Радиус скругления; по умолчанию 12, ограничивается шкалой 6–14. */
   radius?: number;
   onClick?: () => void;
   /** Ключ уже загруженной текстуры иконки (слева от подписи или по центру). */
@@ -46,11 +46,11 @@ export interface PillOptions {
   y: number;
   width: number;
   height: number;
-  /** Радиус скругления; по умолчанию height / 2. */
+  /** Радиус скругления; по умолчанию 10 (не капсула). */
   radius?: number;
-  /** Прозрачность всей «таблетки» (0..1); по умолчанию 1. */
+  /** Прозрачность всей подложки (0..1); по умолчанию 1. */
   alpha?: number;
-  /** Яркость внутренней кромки и верхнего блика (0.12–0.2); по умолчанию 0.16. */
+  /** Оставлен для совместимости API: подложка рисуется без рамки и блика. */
   borderAlpha?: number;
 }
 
@@ -72,6 +72,8 @@ interface ButtonSchemeColors {
 
 // Геометрия и поведение 3D-кнопки.
 const BUTTON_3D = {
+  defaultRadius: 12,
+  maxRadius: 14,
   edgeDepth: 5,
   pressOffset: 3,
   highlightAlpha: 0.35,
@@ -82,15 +84,13 @@ const BUTTON_3D = {
   minFontSize: 12,
   maxFontSize: 48,
   glossHeightRatio: 0.34,
+  glossRadius: 6,
   hitAlpha: 0.001,
 } as const;
 
-// Параметры подложки-«таблетки».
+// Параметры подложки HUD (чистое затемнение без рамки и блика).
 const PILL = {
-  defaultBorderAlpha: 0.16,
-  rimAlphaRatio: 0.6,
-  glossInset: 3,
-  glossHeightRatio: 0.28,
+  defaultRadius: 10,
 } as const;
 
 // Порог мобильного HUD: сенсорный экран компактнее десктопного.
@@ -106,38 +106,38 @@ const ACTORS = THEME.colors.actors;
 // Оттенки схем кнопок: светлый верх -> основной цвет -> тёмная нижняя грань.
 const BUTTON_SCHEMES: Record<Button3DScheme, ButtonSchemeColors> = {
   fire: {
-    top: UI.fireTop,
-    bottom: UI.fireBottom,
-    edge: UI.fireEdge,
-    highlight: '#fff7c2',
-    text: UI.fireText,
+    top: UI.green,
+    bottom: ACTORS.acid.mid,
+    edge: ACTORS.acid.dark,
+    highlight: '#ffffff',
+    text: UI.textLight,
   },
   secondary: {
     top: UI.panelLight,
     bottom: UI.panel,
     edge: UI.panelEdge,
-    highlight: '#d6ccff',
+    highlight: '#ffffff',
     text: UI.textLight,
   },
   green: {
     top: '#86efac',
     bottom: ACTORS.acid.mid,
     edge: ACTORS.acid.dark,
-    highlight: '#dcfce7',
+    highlight: '#ffffff',
     text: UI.textLight,
   },
   danger: {
     top: ACTORS.enemy.light,
     bottom: ACTORS.enemy.dark,
     edge: ACTORS.enemy.shadow,
-    highlight: '#ffe0e0',
+    highlight: '#ffffff',
     text: UI.textLight,
   },
   gold: {
     top: ACTORS.player.light,
     bottom: UI.gold,
     edge: ACTORS.player.shadow,
-    highlight: '#fff7d6',
+    highlight: '#ffffff',
     text: UI.textLight,
   },
 };
@@ -150,7 +150,7 @@ function clamp01(value: number): number {
 function parseRgba(css: string): { color: number; alpha: number } {
   const match = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(css);
   if (!match) {
-    return { color: 0x0f172a, alpha: 0.72 };
+    return { color: 0x0c101a, alpha: 0.58 };
   }
 
   const r = Number(match[1] ?? 0);
@@ -177,7 +177,15 @@ function drawButtonSurface(
   const left = -width / 2;
   const top = -height / 2;
   const faceHeight = Math.max(1, height - edgeDepth);
-  const outerRadius = Math.max(0, Math.min(radiusOption ?? height / 2, width / 2, height / 2));
+  const outerRadius = Math.max(
+    0,
+    Math.min(
+      radiusOption ?? BUTTON_3D.defaultRadius,
+      BUTTON_3D.maxRadius,
+      width / 2,
+      height / 2,
+    ),
+  );
   const faceRadius = Math.min(outerRadius, faceHeight / 2);
 
   g.clear();
@@ -209,18 +217,17 @@ function drawButtonSurface(
       top + glossTop,
       glossWidth,
       glossHeight,
-      Math.min(faceRadius, glossHeight / 2),
+      Math.min(faceRadius, BUTTON_3D.glossRadius),
     );
   }
 }
 
-// Подложка-«таблетка»: тёмная заливка THEME.colors.ui.pill, внутренняя кромка и блик.
+// Подложка HUD: чистое тёмное затемнение (Dark Scrim) без рамки и верхнего блика.
 function drawPillBackground(
   g: Phaser.GameObjects.Graphics,
   width: number,
   height: number,
   radius: number,
-  borderAlpha: number,
 ): void {
   const left = -width / 2;
   const top = -height / 2;
@@ -229,41 +236,6 @@ function drawPillBackground(
   g.clear();
   g.fillStyle(PILL_FILL.color, PILL_FILL.alpha);
   g.fillRoundedRect(left, top, width, height, r);
-
-  if (borderAlpha <= 0) {
-    return;
-  }
-
-  // Тонкая светлая внутренняя кромка по контуру.
-  const inset = 1;
-  const innerRadius = Math.max(0, r - inset);
-  g.lineStyle(1, 0xffffff, clamp01(borderAlpha * PILL.rimAlphaRatio));
-  g.strokeRoundedRect(
-    left + inset,
-    top + inset,
-    width - inset * 2,
-    height - inset * 2,
-    innerRadius,
-  );
-
-  // Верхний глянцевый блик.
-  const glossInset = Math.min(PILL.glossInset, width / 4);
-  const glossWidth = width - glossInset * 2;
-  const glossHeight = Math.max(
-    2,
-    Math.min(height * PILL.glossHeightRatio, height - glossInset * 2 - 2),
-  );
-
-  if (glossWidth > 2 && glossHeight > 1) {
-    g.fillStyle(0xffffff, borderAlpha);
-    g.fillRoundedRect(
-      left + glossInset,
-      top + glossInset,
-      glossWidth,
-      glossHeight,
-      Math.min(innerRadius, glossHeight / 2),
-    );
-  }
 }
 
 /** Сенсорный ввод: coarse-указатель или поддержка тач-точек (телефоны и планшеты). */
@@ -439,7 +411,6 @@ export function create3DButton(scene: Phaser.Scene, opts: Button3DOptions): Butt
  * Контейнер root позиционируется в (x, y) как центр.
  */
 export function createPill(scene: Phaser.Scene, opts: PillOptions): Pill {
-  const borderAlpha = clamp01(opts.borderAlpha ?? PILL.defaultBorderAlpha);
   const root = scene.add.container(opts.x, opts.y);
   const background = scene.add.graphics();
   root.add(background);
@@ -448,7 +419,7 @@ export function createPill(scene: Phaser.Scene, opts: PillOptions): Pill {
   let height = opts.height;
 
   const redraw = (): void => {
-    drawPillBackground(background, width, height, opts.radius ?? height / 2, borderAlpha);
+    drawPillBackground(background, width, height, opts.radius ?? PILL.defaultRadius);
     root.setSize(width, height);
   };
 

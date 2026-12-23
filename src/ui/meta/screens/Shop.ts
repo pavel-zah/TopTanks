@@ -13,7 +13,7 @@ import {
   icon,
   tankSvg,
 } from '../index';
-import type { Button3DHandle, NotificationDotHandle } from '../index';
+import type { Button3DHandle, IconName, NotificationDotHandle } from '../index';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
 import {
   BOOSTER_DEFS,
@@ -67,18 +67,13 @@ type ShopChestKind = 'free' | 'heroic' | 'epic';
 
 const SHOP_CHEST_KINDS: readonly ShopChestKind[] = ['free', 'heroic', 'epic'];
 
-// Процедурные иконки бустеров (совпадают по смыслу с слотами бустеров в хабе).
-const BOOSTER_VISUALS: Readonly<Record<BoosterId, string>> = {
-  armor_plate:
-    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.6 19 5.4v5.2c0 4.4-2.9 7.9-7 9.9-4.1-2-7-5.5-7-9.9V5.4z" fill="currentColor"/><path d="M12 6.4v7.2M8.4 10h7.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.6"/></svg>',
-  double_tank:
-    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.4 5.6V3.6h4.2v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 5.6h9.2l2.8 2.8v10.2c0 1.2-1 2.2-2.2 2.2H7c-1.2 0-2.2-1-2.2-2.2V7.8C4.8 6.6 5.8 5.6 7 5.6z" fill="currentColor"/><path d="M8.4 11h6v4.2h-6z" fill="#ffffff" opacity="0.5"/></svg>',
-  laser_ballistics:
-    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1.8v4.2M12 18v4.2M1.8 12H6M18 12h4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
-  super_charge:
-    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.6 2.2 5.4 13.6h5.1l-1.1 8.2 8.4-11.8h-5.2z" fill="currentColor"/></svg>',
-  repair_kit:
-    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2.8" width="6" height="18.4" rx="2" fill="currentColor"/><rect x="2.8" y="9" width="18.4" height="6" rx="2" fill="currentColor"/></svg>',
+// Геометрические иконки бустеров из общего набора icons.ts.
+const BOOSTER_ICONS: Readonly<Record<BoosterId, IconName>> = {
+  armor_plate: 'booster-armor',
+  double_tank: 'booster-fuel',
+  laser_ballistics: 'booster-aim',
+  super_charge: 'booster-charge',
+  repair_kit: 'booster-repair',
 };
 
 interface BoosterView {
@@ -93,12 +88,44 @@ interface BoosterView {
 }
 
 const SHOP_CSS = `
+.tt-shop-screen { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
+.tt-shop-screen .tt-card { border-radius: 12px; }
+.tt-shop-screen .tt-panel { border-radius: 14px; }
+.tt-shop-screen .tt-panel--tight { border-radius: 12px; }
+.tt-shop-screen .tt-btn { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
+.tt-shop-screen .tt-btn--sm { border-radius: 10px; }
+.tt-shop-screen .tt-btn--md { border-radius: 12px; }
+.tt-shop-screen .tt-btn--neutral {
+  border: none;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+.tt-shop-screen .tt-btn--neutral:hover:not(:disabled) { filter: brightness(1.12); }
+.tt-shop-screen .tt-btn--neutral:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+.tt-shop-screen .tt-progress { border-radius: 6px; }
+.tt-shop-screen .tt-progress__fill { border-radius: 6px; }
+.tt-shop-topbar .tt-currency-pill {
+  border: none;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+}
+.tt-shop-topbar .tt-currency-pill__value { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
 .tt-shop-topbar__left { flex: 0 1 auto; }
 .tt-shop-topbar__right { margin-left: auto; flex-wrap: nowrap; }
 .tt-shop-title {
   margin: 0;
+  color: #ffffff;
   font-size: clamp(19px, 2.8vw, 28px);
   letter-spacing: 0.05em;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 
@@ -111,9 +138,9 @@ const SHOP_CSS = `
   max-width: 100%;
   padding: 4px;
   border: 0;
-  border-radius: var(--tt-radius-md);
-  background: rgba(15, 8, 40, 0.55);
-  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.32);
+  border-radius: 12px;
+  background: rgba(12, 16, 26, 0.58);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
 .tt-shop-tab {
   position: relative;
@@ -126,13 +153,14 @@ const SHOP_CSS = `
   border: 2px solid transparent;
   border-radius: 12px;
   background: transparent;
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -145,24 +173,23 @@ const SHOP_CSS = `
   touch-action: manipulation;
 }
 .tt-shop-tab svg { display: block; width: 17px; height: 17px; flex: 0 0 auto; }
-.tt-shop-tab:hover:not(.is-active) { color: var(--tt-text-soft); background: rgba(124, 92, 214, 0.2); }
+.tt-shop-tab:hover:not(.is-active) { color: #ffffff; background: rgba(255, 255, 255, 0.1); }
 .tt-shop-tab.is-active {
-  border-color: rgba(253, 224, 71, 0.85);
-  background: linear-gradient(180deg, #7c5cd6 0%, #4c2e96 100%);
+  border-color: rgba(56, 189, 248, 0.85);
+  background: rgba(12, 16, 26, 0.82);
   color: #ffffff;
-  text-shadow: 0 2px 0 rgba(20, 8, 50, 0.55);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 3px 0 #2a1659,
-    0 5px 10px rgba(8, 3, 28, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .tt-shop-tab.is-active:active {
   transform: translateY(2px);
   box-shadow:
-    0 1px 0 #2a1659,
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    0 1px 4px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.tt-shop-tab:focus-visible { outline: 3px solid #fef08a; outline-offset: 2px; }
+.tt-shop-tab:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
 .tt-shop-tab .tt-dot { top: -4px; right: -4px; }
 
 .tt-shop-body {
@@ -191,7 +218,7 @@ const SHOP_CSS = `
 .tt-shop-panel::-webkit-scrollbar { width: 8px; }
 .tt-shop-panel::-webkit-scrollbar-thumb {
   background: rgba(196, 181, 253, 0.42);
-  border-radius: var(--tt-radius-pill);
+  border-radius: 6px;
 }
 
 /* --- Вкладка «Сундуки» ---------------------------------------------------- */
@@ -208,23 +235,10 @@ const SHOP_CSS = `
   margin: auto;
 }
 .tt-shop-chest {
-  --shop-accent: #a3e635;
-  --shop-accent-soft: rgba(163, 230, 53, 0.22);
-  --shop-accent-border: rgba(163, 230, 53, 0.52);
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-}
-.tt-shop-chest--heroic {
-  --shop-accent: #38bdf8;
-  --shop-accent-soft: rgba(56, 189, 248, 0.22);
-  --shop-accent-border: rgba(56, 189, 248, 0.52);
-}
-.tt-shop-chest--epic {
-  --shop-accent: #e879f9;
-  --shop-accent-soft: rgba(232, 121, 249, 0.24);
-  --shop-accent-border: rgba(232, 121, 249, 0.55);
 }
 .tt-shop-chest__head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .tt-shop-chest__icon {
@@ -235,9 +249,9 @@ const SHOP_CSS = `
   flex: 0 0 auto;
   width: 56px;
   height: 56px;
-  border: 2px solid var(--shop-accent-border);
-  border-radius: 16px;
-  background: radial-gradient(circle at 50% 42%, var(--shop-accent-soft), rgba(15, 8, 40, 0.72) 78%);
+  border: 0;
+  border-radius: 12px;
+  background: rgba(12, 16, 26, 0.58);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.16),
     0 4px 10px rgba(8, 3, 28, 0.35);
@@ -252,11 +266,11 @@ const SHOP_CSS = `
   line-height: 1.15;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.55);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-chest__desc {
   margin: 0;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
@@ -276,8 +290,8 @@ const SHOP_CSS = `
   overflow: hidden;
   border: 0;
   border-radius: 8px;
-  background: rgba(12, 6, 32, 0.45);
-  color: var(--tt-text-soft);
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.2;
@@ -287,19 +301,20 @@ const SHOP_CSS = `
 .tt-shop-loot span { overflow: hidden; text-overflow: ellipsis; }
 .tt-shop-chest__note {
   min-height: 15px;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-chest__note.is-ready { color: #fde047; text-shadow: 0 1px 0 rgba(20, 8, 50, 0.5); }
-.tt-shop-chest__note.is-short { color: #fca5a5; }
+.tt-shop-chest__note.is-ready { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
+.tt-shop-chest__note.is-short { color: #ffffff; }
 .tt-shop-meter { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tt-shop-meter__label {
   flex: 0 0 auto;
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.2;
@@ -325,17 +340,18 @@ const SHOP_CSS = `
   min-height: 28px;
   padding: 2px 8px 2px 5px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.6);
-  color: #fef3c7;
+  border-radius: 8px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-price svg { display: block; width: 17px; height: 17px; }
-.tt-shop-price.is-short { background: rgba(127, 29, 29, 0.55); color: #fca5a5; }
+.tt-shop-price.is-short { background: rgba(127, 29, 29, 0.55); color: #ffffff; }
 .tt-shop-chest.is-ready {
   animation: tt-shop-ready-pulse 1.4s ease-in-out infinite;
 }
@@ -376,18 +392,19 @@ const SHOP_CSS = `
   min-width: 0;
 }
 .tt-shop-showcase__title {
-  color: var(--tt-text);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-showcase__timer {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #fef3c7;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.2;
@@ -397,7 +414,7 @@ const SHOP_CSS = `
 .tt-shop-showcase__progress { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tt-shop-showcase__label {
   flex: 0 0 auto;
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.2;
@@ -415,9 +432,9 @@ const SHOP_CSS = `
   grid-column: 1 / -1;
   padding: 24px 12px;
   border: 0;
-  border-radius: var(--tt-radius-md);
-  background: rgba(15, 8, 40, 0.35);
-  color: var(--tt-text-muted);
+  border-radius: 12px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   text-align: center;
@@ -443,7 +460,7 @@ const SHOP_CSS = `
   gap: 4px;
   min-width: 0;
   overflow: hidden;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 11.5px;
   font-weight: 800;
   line-height: 1.2;
@@ -464,9 +481,9 @@ const SHOP_CSS = `
   gap: 3px;
   padding: 2px 7px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
+  border-radius: 8px;
   background: rgba(63, 98, 18, 0.55);
-  color: #d9f99d;
+  color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   line-height: 1.2;
@@ -497,7 +514,7 @@ const SHOP_CSS = `
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.5);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-card__meta {
   display: flex;
@@ -509,7 +526,7 @@ const SHOP_CSS = `
 .tt-shop-card__meta-text {
   min-width: 0;
   overflow: hidden;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 12.5px;
   font-weight: 800;
   line-height: 1.2;
@@ -521,7 +538,7 @@ const SHOP_CSS = `
   align-items: center;
   gap: 3px;
   flex: 0 0 auto;
-  color: #fef3c7;
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.2;
@@ -545,17 +562,18 @@ const SHOP_CSS = `
   min-height: 28px;
   padding: 2px 8px 2px 5px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.6);
-  color: #fef3c7;
+  border-radius: 8px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-card__price svg { display: block; width: 17px; height: 17px; }
-.tt-shop-card__price.is-short { background: rgba(127, 29, 29, 0.55); color: #fca5a5; }
+.tt-shop-card__price.is-short { background: rgba(127, 29, 29, 0.55); color: #ffffff; }
 .tt-shop-card__footer .tt-btn { flex: 1 1 auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
 
 /* --- Вкладка «Бустеры» ---------------------------------------------------- */
@@ -581,7 +599,7 @@ const SHOP_CSS = `
 .tt-shop-boosters__hint {
   margin: 0;
   min-width: 0;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
@@ -593,18 +611,19 @@ const SHOP_CSS = `
   flex: 0 0 auto;
   padding: 3px 10px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.58);
-  color: var(--tt-text-soft);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-boosters__slots.is-full {
   background: rgba(63, 98, 18, 0.55);
-  color: #ecfccb;
+  color: #ffffff;
 }
 .tt-shop-boosters__grid {
   display: grid;
@@ -614,18 +633,12 @@ const SHOP_CSS = `
   min-width: 0;
 }
 .tt-card.tt-shop-booster {
-  --shop-booster-accent: #fde047;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
   padding: 10px;
 }
-.tt-card.tt-shop-booster[data-booster="armor_plate"] { --shop-booster-accent: #93c5fd; }
-.tt-card.tt-shop-booster[data-booster="double_tank"] { --shop-booster-accent: #fdba74; }
-.tt-card.tt-shop-booster[data-booster="laser_ballistics"] { --shop-booster-accent: #67e8f9; }
-.tt-card.tt-shop-booster[data-booster="super_charge"] { --shop-booster-accent: #fde047; }
-.tt-card.tt-shop-booster[data-booster="repair_kit"] { --shop-booster-accent: #86efac; }
 .tt-card.tt-shop-booster.is-equipped {
   box-shadow:
     0 0 0 3px rgba(163, 230, 53, 0.45),
@@ -647,9 +660,9 @@ const SHOP_CSS = `
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 11px;
-  background: radial-gradient(circle at 50% 42%, rgba(124, 92, 214, 0.32), rgba(15, 8, 40, 0.72) 78%);
-  color: var(--shop-booster-accent);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.58);
+  color: #ffffff;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.14),
     0 3px 8px rgba(8, 3, 28, 0.32);
@@ -670,7 +683,7 @@ const SHOP_CSS = `
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.02em;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.55);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-shop-booster__badge {
   display: inline-flex;
@@ -678,9 +691,9 @@ const SHOP_CSS = `
   gap: 3px;
   padding: 1px 7px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
+  border-radius: 6px;
   background: rgba(63, 98, 18, 0.55);
-  color: #d9f99d;
+  color: #ffffff;
   font-size: 9px;
   font-weight: 800;
   line-height: 1.35;
@@ -693,7 +706,7 @@ const SHOP_CSS = `
 .tt-shop-booster__desc {
   margin: 0;
   flex: 1 1 auto;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
@@ -708,7 +721,7 @@ const SHOP_CSS = `
 .tt-shop-booster__count {
   min-width: 0;
   overflow: hidden;
-  color: var(--tt-text-soft);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.2;
@@ -717,7 +730,7 @@ const SHOP_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .tt-shop-booster__count.is-empty {
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-weight: 700;
 }
 .tt-shop-booster__price { min-height: 26px; }
@@ -754,10 +767,11 @@ const SHOP_CSS = `
   .tt-shop-title { font-size: 18px; }
   .tt-shop-tabs { gap: 4px; padding: 3px; }
   .tt-shop-tab { min-height: 28px; padding: 4px 12px; border-radius: 10px; font-size: 12px; }
+  .tt-shop-tabs { border-radius: 12px; }
   .tt-shop-tab svg { width: 15px; height: 15px; }
   .tt-shop-chests { gap: 8px; }
   .tt-shop-chest { gap: 5px; }
-  .tt-shop-chest__icon { width: 44px; height: 44px; border-radius: 13px; }
+  .tt-shop-chest__icon { width: 44px; height: 44px; border-radius: 12px; }
   .tt-shop-chest__icon > svg { width: 32px; height: 32px; }
   .tt-shop-chest__name { font-size: 12px; }
   .tt-shop-chest__desc { font-size: 11.5px; line-height: 1.25; }
@@ -792,7 +806,7 @@ const SHOP_CSS = `
   .tt-shop-boosters__slots { padding: 2px 8px; font-size: 11px; }
   .tt-shop-boosters__grid { gap: 6px; }
   .tt-card.tt-shop-booster { gap: 4px; padding: 7px; }
-  .tt-shop-booster__icon { width: 30px; height: 30px; border-radius: 9px; }
+  .tt-shop-booster__icon { width: 30px; height: 30px; border-radius: 8px; }
   .tt-shop-booster__icon svg { width: 18px; height: 18px; }
   .tt-shop-booster__name { font-size: 12px; }
   .tt-shop-booster__desc { font-size: 11.5px; line-height: 1.25; }
@@ -1308,8 +1322,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const iconWrap = el('span', {
       className: 'tt-shop-booster__icon',
       attrs: { 'aria-hidden': 'true' },
-      html: BOOSTER_VISUALS[def.id] ?? '',
     });
+    iconWrap.append(icon(BOOSTER_ICONS[def.id] ?? 'booster-armor', 22));
     const equippedBadgeEl = el('span', { className: 'tt-shop-booster__badge' });
     equippedBadgeEl.append(icon('check', 10), el('span', { text: 'Надет' }));
     equippedBadgeEl.hidden = true;

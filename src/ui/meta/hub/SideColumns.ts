@@ -52,11 +52,11 @@ const SIDE_COLUMNS_CSS = `
   margin: 0;
   padding: 7px 8px;
   border: 0;
-  border-radius: 16px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)),
-    linear-gradient(180deg, rgba(76, 42, 156, 0.72), rgba(22, 11, 54, 0.9));
-  color: var(--tt-text);
+  border-radius: 12px;
+  background: rgba(12, 16, 26, 0.58);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
   font-family: var(--tt-font);
   font-size: 13px;
   font-weight: 700;
@@ -64,8 +64,8 @@ const SIDE_COLUMNS_CSS = `
   text-align: left;
   cursor: pointer;
   box-shadow:
-    0 3px 0 rgba(20, 10, 50, 0.7),
-    0 5px 12px rgba(8, 3, 28, 0.35),
+    0 3px 0 rgba(12, 16, 26, 0.45),
+    0 5px 12px rgba(8, 3, 28, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
   transition:
     transform 0.08s ease,
@@ -80,11 +80,11 @@ const SIDE_COLUMNS_CSS = `
 .tt-side-btn:active {
   transform: translateY(2px);
   box-shadow:
-    0 1px 0 rgba(20, 10, 50, 0.7),
+    0 1px 0 rgba(12, 16, 26, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-side-btn:focus-visible {
-  outline: 3px solid #fef08a;
+  outline: 3px solid #ffffff;
   outline-offset: -2px;
 }
 .tt-side-btn [hidden] {
@@ -100,7 +100,7 @@ const SIDE_COLUMNS_CSS = `
   height: 34px;
   border: 0;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.18), rgba(15, 8, 40, 0.5));
+  background: rgba(12, 16, 26, 0.5);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .tt-side-btn__icon > svg {
@@ -136,20 +136,20 @@ const SIDE_COLUMNS_CSS = `
   display: block;
   max-width: 100%;
   overflow: hidden;
-  color: var(--tt-text);
+  color: #ffffff;
   font-size: clamp(11.5px, 1.05vw, 13px);
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(20, 8, 50, 0.55);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-side-btn__sub {
   display: block;
   max-width: 100%;
   overflow: hidden;
-  color: var(--tt-text-muted);
+  color: #ffffff;
   font-size: 10px;
   font-weight: 700;
   line-height: 1.2;
@@ -164,22 +164,23 @@ const SIDE_COLUMNS_CSS = `
   min-width: 34px;
   padding: 2px 7px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
-  background: rgba(15, 8, 40, 0.68);
-  color: #fef3c7;
+  border-radius: 6px;
+  background: rgba(12, 16, 26, 0.62);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
   white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-side-btn__count--ready {
   background: linear-gradient(180deg, #fde047, #eab308);
-  color: #3b2004;
+  color: #ffffff;
   box-shadow:
     0 1px 0 #a16207,
     0 0 10px rgba(253, 224, 71, 0.35);
-  text-shadow: none;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-side-btn__badge {
   display: inline-flex;
@@ -189,7 +190,7 @@ const SIDE_COLUMNS_CSS = `
   max-width: 100%;
   padding: 2px 6px;
   border: 0;
-  border-radius: var(--tt-radius-pill);
+  border-radius: 6px;
   background: linear-gradient(180deg, #a3e635, #65a30d);
   color: #ffffff;
   font-size: 8.5px;
@@ -197,7 +198,7 @@ const SIDE_COLUMNS_CSS = `
   line-height: 1.2;
   letter-spacing: 0.04em;
   white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(32, 52, 10, 0.6);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 1px 0 #3f6212,
     0 0 10px rgba(163, 230, 53, 0.32);
@@ -295,12 +296,12 @@ const SIDE_COLUMNS_CSS = `
     gap: 5px;
     min-height: 46px;
     padding: 5px;
-    border-radius: 13px;
+    border-radius: 12px;
   }
   .tt-side-btn__icon {
     width: 28px;
     height: 28px;
-    border-radius: 9px;
+    border-radius: 10px;
   }
   .tt-side-btn__icon > svg {
     width: 17px;

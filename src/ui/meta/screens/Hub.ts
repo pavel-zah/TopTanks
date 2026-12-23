@@ -93,7 +93,7 @@ const NEAR_HILLS_SVG = `
   <rect class="tt-hub__base-light" x="936" y="204" width="12" height="9" rx="1.5"/>
   <path d="M154 240 L154 200 L176 172 L212 172 L232 200 L232 240 Z"/>
   <rect x="190" y="140" width="4" height="36" rx="2"/>
-  <circle cx="192" cy="138" r="4"/>
+  <rect x="188" y="134" width="8" height="8" rx="1"/>
   <path d="M236 200 L262 186 L262 240 L236 240 Z"/>
   <rect class="tt-hub__base-light" x="178" y="206" width="10" height="8" rx="1.5"/>
   <rect x="1040" y="186" width="44" height="30" rx="3"/>

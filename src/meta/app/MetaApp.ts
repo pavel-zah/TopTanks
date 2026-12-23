@@ -95,10 +95,10 @@ const APP_CSS = `
 .tt-app-gate__spinner {
   width: 52px;
   height: 52px;
-  border: 5px solid rgba(196, 181, 253, 0.25);
+  border: 5px solid rgba(255, 255, 255, 0.22);
   border-top-color: #fde047;
   border-right-color: #a3e635;
-  border-radius: 50%;
+  border-radius: 6px;
   animation: tt-app-spin 0.9s linear infinite;
 }
 @keyframes tt-app-spin {
@@ -203,7 +203,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     for (const mission of completed) {
       const template = getDailyMissionTemplate(mission.id);
       const title = template?.title ?? mission.id;
-      showToast(`✅ Миссия выполнена: ${title}!`, {
+      showToast(`Миссия выполнена: ${title}!`, {
         durationMs: MISSION_COMPLETED_TOAST_MS,
         tone: 'success',
       });
