@@ -121,8 +121,6 @@ export interface BiomeConfig {
   readonly liquid: BiomeLiquidPalette;
   readonly props: readonly BiomePropDef[];
   readonly critters: BiomeCritterMeta;
-  /** Метаданные пониженной гравитации (необязательно; физика боя пока не меняется). */
-  readonly gravityScale?: number;
 }
 
 export const BIOMES: readonly BiomeConfig[] = [
@@ -493,8 +491,6 @@ export const BIOMES: readonly BiomeConfig[] = [
       { kind: 'moon_rock', weight: 2.6, scaleMin: 0.85, scaleMax: 1.2, width: 60, height: 38 },
     ],
     critters: { ground: ['lunar_rover', 'alien_slug'], flying: [], habit: 'ground' },
-    // Опциональная заготовка Спринта 4: пониженная гравитация Луны (сейчас только метаданные).
-    gravityScale: 0.62,
   },
 ];
 

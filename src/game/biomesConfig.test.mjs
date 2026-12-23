@@ -135,9 +135,6 @@ test('биомы: характерные Props и зверюшки из табл
   assert.deepEqual(getBiomeById('cursed_graveyard').critters.flying, ['ghost', 'bat']);
   assert.ok(getBiomeById('lunar_base').critters.ground.includes('lunar_rover'));
   assert.ok(getBiomeById('arctic').critters.ground.includes('penguin'));
-  // Опциональная пониженная гравитация Луны задана метаданными в разумных пределах.
-  const gravity = getBiomeById('lunar_base').gravityScale;
-  assert.ok(typeof gravity === 'number' && gravity > 0 && gravity < 1);
 });
 
 test('биомы: getBiomeById находит биом и не падает на неизвестном id', () => {

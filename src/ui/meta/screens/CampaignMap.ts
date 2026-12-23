@@ -86,15 +86,15 @@ const STYLE_ID = 'tt-r2-campaign-map-styles';
 
 const CAMPAIGN_MAP_CSS = `
 .tt-map-screen {
-  --tt-map-rail-left: clamp(112px, 16.4vw, 184px);
-  --tt-map-rail-right: clamp(118px, 16.9vw, 192px);
+  --tt-map-rail-left: clamp(118px, 16.4vw, 188px);
+  --tt-map-rail-right: clamp(124px, 16.9vw, 196px);
   position: relative;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 12px;
   background:
-    radial-gradient(120% 90% at 14% 8%, rgba(253, 224, 71, 0.25), transparent 48%),
-    linear-gradient(105deg, #2f8f5b 0%, #3f9e58 52%, #5a4bb0 76%, #3b1b82 100%);
-  box-shadow: 0 16px 38px rgba(6, 2, 22, 0.45);
+    radial-gradient(120% 90% at 14% 8%, rgba(56, 189, 248, 0.12), transparent 48%),
+    linear-gradient(160deg, #0f172a 0%, #1e293b 100%);
+  box-shadow: 0 16px 38px rgba(2, 6, 23, 0.5);
 }
 
 .tt-map-bg {
@@ -113,8 +113,8 @@ const CAMPAIGN_MAP_CSS = `
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(18, 10, 44, 0.42) 0%, rgba(18, 10, 44, 0) 18%, rgba(18, 10, 44, 0) 76%, rgba(18, 10, 44, 0.46) 100%),
-    linear-gradient(90deg, rgba(18, 10, 44, 0.26) 0%, rgba(18, 10, 44, 0) 16%, rgba(18, 10, 44, 0) 84%, rgba(18, 10, 44, 0.3) 100%);
+    linear-gradient(180deg, rgba(8, 13, 24, 0.42) 0%, rgba(8, 13, 24, 0) 18%, rgba(8, 13, 24, 0) 76%, rgba(8, 13, 24, 0.5) 100%),
+    linear-gradient(90deg, rgba(8, 13, 24, 0.28) 0%, rgba(8, 13, 24, 0) 16%, rgba(8, 13, 24, 0) 84%, rgba(8, 13, 24, 0.32) 100%);
 }
 
 /* --- Верхняя панель --------------------------------------------------------- */
@@ -123,6 +123,8 @@ const CAMPAIGN_MAP_CSS = `
   position: relative;
   z-index: 12;
   flex: 0 0 auto;
+  gap: 10px;
+  min-height: 60px;
   padding: 0 2px;
 }
 .tt-map-topbar__left {
@@ -142,23 +144,25 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-settings.tt-btn,
 .tt-map-sound.tt-btn {
   flex: 0 0 auto;
-  width: 56px;
-  min-height: 56px;
-  height: 56px;
+  width: 60px;
+  min-height: 60px;
+  height: 60px;
   padding: 0;
   border: none;
-  border-radius: 10px;
+  border-radius: 12px;
   gap: 0;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(30, 41, 59, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #ffffff;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  box-shadow:
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-map-settings.tt-btn:active:not(:disabled),
 .tt-map-sound.tt-btn:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.4);
 }
 .tt-map-settings.tt-btn:focus-visible,
 .tt-map-sound.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
@@ -168,27 +172,29 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-sound .tt-btn__icon { color: #ffffff; }
 .tt-map-settings .tt-btn__icon svg,
 .tt-map-sound .tt-btn__icon svg {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
 }
-.tt-map-sound.tt-btn.is-muted { background: rgba(127, 29, 29, 0.72); }
+.tt-map-sound.tt-btn.is-muted { background: rgba(127, 29, 29, 0.85); }
 
 .tt-xp-badge {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 4px 16px 4px 8px;
+  gap: 12px;
+  min-height: 60px;
+  padding: 4px 18px 4px 8px;
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #ffffff;
   font-family: var(--tt-font);
   cursor: pointer;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  box-shadow:
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition: transform 0.08s ease, filter 0.12s ease, box-shadow 0.08s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -196,7 +202,7 @@ const CAMPAIGN_MAP_CSS = `
 .tt-xp-badge:hover { filter: brightness(1.08); }
 .tt-xp-badge:active {
   transform: translateY(1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.4);
 }
 .tt-xp-badge:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
 .tt-xp-badge .tt-dot { top: -4px; right: 2px; }
@@ -206,8 +212,8 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
 .tt-xp-badge__star svg { display: block; width: 100%; height: 100%; }
@@ -223,7 +229,7 @@ const CAMPAIGN_MAP_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 900;
   line-height: 1;
   color: #ffffff;
@@ -231,9 +237,9 @@ const CAMPAIGN_MAP_CSS = `
   pointer-events: none;
 }
 .tt-xp-badge .tt-progress {
-  width: 132px;
-  height: 12px;
-  border-radius: 6px;
+  width: 144px;
+  height: 14px;
+  border-radius: 7px;
 }
 
 .tt-map-currency {
@@ -243,21 +249,23 @@ const CAMPAIGN_MAP_CSS = `
   min-width: 0;
 }
 .tt-map-currency .tt-currency-pill {
-  min-height: 48px;
-  padding: 4px 15px 4px 7px;
-  gap: 8px;
-  font-size: 20px;
+  min-height: 60px;
+  padding: 5px 18px 5px 10px;
+  gap: 10px;
+  font-size: clamp(24px, 2.8vw, 30px);
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-map-currency .tt-currency-pill__icon,
 .tt-map-currency .tt-currency-pill__icon svg {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
 }
 .tt-map-currency .tt-currency-pill .tt-currency-pill__value {
   color: #ffffff;
@@ -271,18 +279,18 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   margin-left: 4px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 10px;
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
   color: #ffffff;
   cursor: pointer;
   box-shadow:
     0 4px 0 #3f6212,
-    0 6px 10px rgba(8, 3, 28, 0.35),
+    0 6px 12px rgba(2, 6, 23, 0.45),
     inset 0 2px 0 rgba(255, 255, 255, 0.45);
   transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
   -webkit-tap-highlight-color: transparent;
@@ -290,8 +298,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-plus svg {
   display: block;
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
   filter: drop-shadow(0 1px 0 rgba(20, 46, 5, 0.55));
 }
 .tt-map-plus:hover { filter: brightness(1.08); }
@@ -299,7 +307,7 @@ const CAMPAIGN_MAP_CSS = `
   transform: translateY(3px);
   box-shadow:
     0 1px 0 #3f6212,
-    0 3px 6px rgba(8, 3, 28, 0.35),
+    0 3px 6px rgba(2, 6, 23, 0.4),
     inset 0 2px 0 rgba(255, 255, 255, 0.36);
 }
 .tt-map-plus:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
@@ -323,12 +331,12 @@ const CAMPAIGN_MAP_CSS = `
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 247, 230, 0.45) transparent;
+  scrollbar-color: rgba(203, 213, 225, 0.5) transparent;
 }
 .tt-map-viewport::-webkit-scrollbar { width: 8px; }
 .tt-map-viewport::-webkit-scrollbar-thumb {
   border-radius: 6px;
-  background: rgba(255, 247, 230, 0.42);
+  background: rgba(203, 213, 225, 0.45);
 }
 .tt-map-canvas { position: relative; width: 100%; }
 
@@ -341,7 +349,7 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-road__shadow {
   fill: none;
-  stroke: rgba(22, 11, 30, 0.38);
+  stroke: rgba(8, 13, 24, 0.42);
   stroke-width: 38;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -376,19 +384,19 @@ const CAMPAIGN_MAP_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 46px;
+  width: 62px;
+  height: 54px;
   padding: 0;
   border: 0;
   border-radius: 12px;
-  background: linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%);
+  background: linear-gradient(180deg, #64748b 0%, #475569 100%);
   color: #ffffff;
   font-family: var(--tt-font);
   cursor: pointer;
   transform: translate(-50%, -50%);
   box-shadow:
-    0 6px 0 #475569,
-    0 8px 12px rgba(8, 3, 28, 0.35);
+    0 6px 0 #1e293b,
+    0 8px 14px rgba(2, 6, 23, 0.45);
   transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -397,7 +405,7 @@ const CAMPAIGN_MAP_CSS = `
   content: "";
   position: absolute;
   inset: 0;
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 38%, 0 60%, 0 12px);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% 38%, 0 60%, 0 14px);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.08));
   pointer-events: none;
 }
@@ -405,8 +413,8 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-node:active {
   transform: translate(-50%, calc(-50% + 4px));
   box-shadow:
-    0 2px 0 #475569,
-    0 4px 8px rgba(8, 3, 28, 0.35);
+    0 2px 0 #1e293b,
+    0 4px 8px rgba(2, 6, 23, 0.4);
 }
 .tt-map-node:focus-visible {
   outline: 3px solid #ffffff;
@@ -417,7 +425,7 @@ const CAMPAIGN_MAP_CSS = `
   position: relative;
   z-index: 1;
   display: block;
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.01em;
@@ -426,91 +434,92 @@ const CAMPAIGN_MAP_CSS = `
 }
 
 .tt-map-node.is-completed {
-  background: linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%);
+  background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%);
   box-shadow:
-    0 6px 0 #4c1d95,
-    0 8px 12px rgba(8, 3, 28, 0.38);
+    0 6px 0 #1e3a8a,
+    0 8px 14px rgba(2, 6, 23, 0.45);
 }
 .tt-map-node.is-completed:active {
   box-shadow:
-    0 2px 0 #4c1d95,
-    0 4px 8px rgba(8, 3, 28, 0.35);
+    0 2px 0 #1e3a8a,
+    0 4px 8px rgba(2, 6, 23, 0.4);
 }
 .tt-map-node__flag {
   position: absolute;
-  top: -16px;
+  top: -18px;
   left: 50%;
   z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin-left: -14px;
-  filter: drop-shadow(0 2px 4px rgba(8, 3, 28, 0.45));
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  filter: drop-shadow(0 2px 4px rgba(2, 6, 23, 0.45));
   pointer-events: none;
 }
 .tt-map-node__flag svg {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .tt-map-node.is-current {
-  width: 58px;
-  height: 52px;
+  width: 68px;
+  height: 60px;
   z-index: 3;
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
   box-shadow:
     0 6px 0 #3f6212,
-    0 0 0 3px rgba(163, 230, 53, 0.35),
-    0 0 22px rgba(163, 230, 53, 0.55),
-    0 8px 14px rgba(8, 3, 28, 0.35);
+    0 0 0 4px rgba(163, 230, 53, 0.38),
+    0 0 26px rgba(163, 230, 53, 0.58),
+    0 8px 16px rgba(2, 6, 23, 0.4);
 }
 .tt-map-node.is-current:active {
   transform: translate(-50%, calc(-50% + 4px));
   box-shadow:
     0 2px 0 #3f6212,
-    0 0 0 3px rgba(163, 230, 53, 0.28),
-    0 0 14px rgba(163, 230, 53, 0.45);
+    0 0 0 3px rgba(163, 230, 53, 0.3),
+    0 0 16px rgba(163, 230, 53, 0.45);
 }
 /* Танк стоит на плитке сверху — цифру текущего уровня опускаем в нижнюю видимую часть. */
 .tt-map-node.is-current .tt-map-node__num {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 4px;
+  bottom: 5px;
   z-index: 2;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
   text-align: center;
 }
 
 .tt-map-node.is-locked {
   cursor: default;
+  background: linear-gradient(180deg, #475569 0%, #334155 100%);
   box-shadow:
-    0 6px 0 #475569,
-    0 8px 12px rgba(8, 3, 28, 0.3);
+    0 6px 0 #0f172a,
+    0 8px 14px rgba(2, 6, 23, 0.38);
 }
 .tt-map-node.is-locked:hover { filter: none; }
 .tt-map-node.is-locked:active {
   transform: translate(-50%, -50%);
   box-shadow:
-    0 6px 0 #475569,
-    0 8px 12px rgba(8, 3, 28, 0.3);
+    0 6px 0 #0f172a,
+    0 8px 14px rgba(2, 6, 23, 0.38);
 }
 
 .tt-map-node.is-boss.is-completed {
   box-shadow:
-    0 6px 0 #4c1d95,
-    0 0 0 3px rgba(248, 113, 113, 0.55),
-    0 8px 12px rgba(8, 3, 28, 0.38);
+    0 6px 0 #1e3a8a,
+    0 0 0 3px rgba(248, 113, 113, 0.6),
+    0 8px 14px rgba(2, 6, 23, 0.45);
 }
 .tt-map-node.is-boss.is-completed:active {
   box-shadow:
-    0 2px 0 #4c1d95,
+    0 2px 0 #1e3a8a,
     0 0 0 3px rgba(248, 113, 113, 0.5),
-    0 4px 8px rgba(8, 3, 28, 0.35);
+    0 4px 8px rgba(2, 6, 23, 0.4);
 }
 
 .tt-map-node__badges {
@@ -523,38 +532,38 @@ const CAMPAIGN_MAP_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 2px solid rgba(12, 16, 26, 0.65);
-  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  border: 2px solid rgba(15, 23, 42, 0.75);
+  border-radius: 8px;
   color: #ffffff;
-  box-shadow: 0 3px 0 rgba(8, 3, 28, 0.45);
+  box-shadow: 0 3px 0 rgba(2, 6, 23, 0.45);
 }
 .tt-map-node__badge svg {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 .tt-map-node__badge--boss {
-  top: -10px;
-  right: -10px;
+  top: -12px;
+  right: -12px;
   background: #7f1d1d;
 }
 .tt-map-node__badge--gift {
-  right: -10px;
-  bottom: -10px;
+  right: -12px;
+  bottom: -12px;
   background: #9d174d;
 }
 /* У текущего узла танк стоит сверху, поэтому бейджи босса/подарка уводим под плитку. */
 .tt-map-node.is-current .tt-map-node__badge--boss {
   top: auto;
   right: auto;
-  left: -10px;
-  bottom: -10px;
+  left: -12px;
+  bottom: -12px;
 }
 .tt-map-node.is-current .tt-map-node__badge--gift {
-  right: -10px;
-  bottom: -10px;
+  right: -12px;
+  bottom: -12px;
 }
 
 /* --- Мини-танк и стрелка текущего узла ------------------------------------- */
@@ -567,7 +576,7 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   pointer-events: none;
   transform: translate(-50%, -100%);
-  filter: drop-shadow(0 6px 8px rgba(8, 3, 28, 0.55));
+  filter: drop-shadow(0 6px 8px rgba(2, 6, 23, 0.55));
   animation: tt-map-tank-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
 .tt-map-tank.is-traveling { animation: none; }
@@ -585,13 +594,13 @@ const CAMPAIGN_MAP_CSS = `
   bottom: -4px;
   z-index: 0;
   display: block;
-  width: 76px;
-  height: 24px;
-  margin-left: -38px;
+  width: 84px;
+  height: 26px;
+  margin-left: -42px;
   border: 3px solid rgba(163, 230, 53, 0.9);
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow:
-    0 0 10px rgba(163, 230, 53, 0.75),
+    0 0 12px rgba(163, 230, 53, 0.75),
     inset 0 0 6px rgba(163, 230, 53, 0.45);
   pointer-events: none;
   animation: tt-map-tank-ring 1.7s ease-out infinite;
@@ -610,7 +619,7 @@ const CAMPAIGN_MAP_CSS = `
   position: relative;
   z-index: 2;
   display: block;
-  width: 26px;
+  width: 28px;
   margin-bottom: -6px;
   animation: tt-map-arrow-bounce 0.72s ease-in-out infinite;
 }
@@ -642,26 +651,28 @@ const CAMPAIGN_MAP_CSS = `
 
 .tt-map-hint {
   position: absolute;
-  top: 8px;
+  top: 10px;
   left: 0;
   right: 0;
   z-index: 20;
   width: fit-content;
   max-width: calc(100% - var(--tt-map-rail-left) - var(--tt-map-rail-right) - 24px);
   margin: 0 auto;
-  padding: 9px 16px;
+  padding: 12px 20px;
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.95);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #ffffff;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.3;
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 6px 16px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   pointer-events: none;
   opacity: 0;
   transform: translateY(-6px);
@@ -682,8 +693,8 @@ const CAMPAIGN_MAP_CSS = `
   z-index: 8;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 6px 0 2px;
+  gap: 10px;
+  padding: 8px 0 4px;
   pointer-events: none;
 }
 .tt-map-left {
@@ -708,7 +719,7 @@ const CAMPAIGN_MAP_CSS = `
   align-items: stretch;
   justify-content: center;
   flex: 1 1 auto;
-  gap: clamp(28px, 3.5vh, 36px);
+  gap: clamp(24px, 3.5vh, 40px);
   width: 100%;
   min-height: 0;
   pointer-events: none;
@@ -733,15 +744,17 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-screen .floating-prop-btn__plate {
   border: none;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow:
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 @media (hover: hover) {
   .tt-map-screen .floating-prop-btn:hover .floating-prop-btn__plate {
-    background: rgba(12, 16, 26, 0.66);
+    background: rgba(51, 65, 85, 0.96);
   }
 }
 .tt-map-side-btn,
@@ -750,14 +763,14 @@ const CAMPAIGN_MAP_CSS = `
   width: 100%;
   min-height: 0;
 }
-.tt-map-side-btn { --tt-prop-art-size: 106px; }
+.tt-map-side-btn { --tt-prop-art-size: 116px; }
 .tt-map-chest,
-.tt-map-hangar-btn { --tt-prop-art-size: 110px; }
+.tt-map-hangar-btn { --tt-prop-art-size: 120px; }
 .tt-map-side-btn .floating-prop-btn__plate,
 .tt-map-chest .floating-prop-btn__plate,
 .tt-map-hangar-btn .floating-prop-btn__plate {
   margin-top: -14px;
-  padding: 5px 10px 6px;
+  padding: 5px 12px 6px;
 }
 .tt-map-side-btn .floating-prop-btn__art,
 .tt-map-chest .floating-prop-btn__art,
@@ -768,10 +781,10 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-side-btn .tt-dot,
 .tt-map-chest .tt-dot,
 .tt-map-hangar-btn .tt-dot {
-  top: 0;
-  right: 2px;
-  width: 22px;
-  height: 22px;
+  top: -2px;
+  right: 0;
+  width: 24px;
+  height: 24px;
 }
 /* Ежедневный подарок мягко парит над картой. */
 .tt-map-daily .floating-prop-btn__art {
@@ -794,8 +807,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-missions .floating-prop-btn__plate {
   flex-direction: row;
-  gap: 5px;
-  padding: 4px 5px 4px 7px;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
 }
 
 .tt-map-tile__label {
@@ -804,33 +817,33 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   gap: 0;
   color: #ffffff;
-  font-size: clamp(12px, 1.75vw, 17px);
+  font-size: clamp(16px, 2.05vw, 22px);
   font-weight: 900;
-  line-height: 1.05;
-  letter-spacing: 0.03em;
+  line-height: 1.08;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   text-align: center;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-map-tile__label--big {
-  font-size: 16px;
-  letter-spacing: 0.05em;
+  font-size: clamp(18px, 2.2vw, 24px);
+  letter-spacing: 0.03em;
 }
 .tt-map-hangar-btn .tt-map-tile__label--big {
-  font-size: 22px;
-  letter-spacing: 0.04em;
+  font-size: clamp(18px, 2.5vw, 24px);
+  letter-spacing: 0.03em;
 }
 .tt-map-tile__count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: clamp(32px, 4vw, 44px);
-  padding: 3px clamp(5px, 0.7vw, 8px);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.12);
+  min-width: clamp(40px, 4.6vw, 56px);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.6);
   color: #ffffff;
-  font-size: clamp(13px, 1.85vw, 18px);
+  font-size: clamp(20px, 2.5vw, 28px);
   font-weight: 900;
   line-height: 1.05;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -867,16 +880,16 @@ const CAMPAIGN_MAP_CSS = `
   position: absolute;
   left: 11%;
   right: 11%;
-  bottom: 11%;
+  bottom: 10%;
   z-index: 2;
-  height: 13px;
+  height: 16px;
   overflow: hidden;
-  border-radius: 6px;
-  background: rgba(12, 16, 26, 0.72);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.78);
   box-shadow:
     inset 0 2px 3px rgba(0, 0, 0, 0.6),
     0 0 0 2px rgba(255, 255, 255, 0.24),
-    0 3px 5px rgba(8, 3, 28, 0.5);
+    0 3px 5px rgba(2, 6, 23, 0.5);
 }
 .tt-map-reward__fill {
   display: block;
@@ -891,17 +904,17 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-chest__count {
   color: #ffffff;
-  font-size: 22px;
+  font-size: clamp(22px, 2.8vw, 30px);
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-map-chest__label {
   color: #ffffff;
-  font-size: 14px;
+  font-size: clamp(16px, 2vw, 22px);
   font-weight: 900;
   line-height: 1.05;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
@@ -936,7 +949,7 @@ const CAMPAIGN_MAP_CSS = `
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
 }
 .tt-map-streak {
@@ -944,19 +957,21 @@ const CAMPAIGN_MAP_CSS = `
   align-items: center;
   align-self: center;
   justify-content: center;
-  gap: 5px;
-  padding: 3px 11px;
+  gap: 6px;
+  padding: 5px 12px;
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 18px;
+  font-weight: 900;
   line-height: 1.2;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  box-shadow:
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-map-streak[hidden] { display: none; }
 .tt-map-streak__icon {
@@ -964,30 +979,30 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-streak__icon svg {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 .tt-map-streak__mult {
-  color: #ffffff;
-  font-size: 12px;
+  color: #fbbf24;
+  font-size: 18px;
 }
 .tt-map-streak__mult[hidden] { display: none; }
 
 .tt-map-play.tt-btn {
   width: 100%;
-  min-height: 104px;
-  padding: 12px clamp(1px, 0.4vw, 10px);
+  min-height: 110px;
+  padding: 12px clamp(2px, 0.5vw, 10px);
   border-radius: 12px;
-  gap: clamp(1px, 0.3vw, 8px);
+  gap: clamp(2px, 0.4vw, 8px);
   color: #ffffff;
-  font-size: 62px;
+  font-size: 64px;
   letter-spacing: 0.01em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-map-play.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
 .tt-map-play .tt-btn__icon svg {
-  width: clamp(18px, 2.6vw, 44px);
-  height: clamp(18px, 2.6vw, 44px);
+  width: clamp(30px, 3.2vw, 48px);
+  height: clamp(30px, 3.2vw, 48px);
   filter: drop-shadow(0 2px 0 rgba(20, 46, 5, 0.5));
 }
 .tt-map-play .tt-btn__label {
@@ -996,8 +1011,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 .tt-map-play.is-complete {
   gap: 0;
-  padding: 12px 2px;
-  font-size: clamp(18px, 2.5vw, 26px);
+  padding: 12px 4px;
+  font-size: clamp(20px, 2.5vw, 28px);
   letter-spacing: 0;
 }
 .tt-map-play.is-complete .tt-btn__icon { display: none; }
@@ -1008,56 +1023,85 @@ const CAMPAIGN_MAP_CSS = `
   position: absolute;
   left: calc(var(--tt-map-rail-left) + 12px);
   right: calc(var(--tt-map-rail-right) + 12px);
-  bottom: 8px;
+  bottom: 10px;
   z-index: 6;
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   pointer-events: none;
 }
-.tt-map-teaser {
+.tt-map-teaser,
+.tt-map-duel-btn {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 264px;
-  padding: 8px 12px 8px 9px;
+  max-width: 280px;
+  min-height: 76px;
+  padding: 10px 12px 10px 10px;
   border: none;
   border-radius: 12px;
-  background: rgba(12, 16, 26, 0.62);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: rgba(30, 41, 59, 0.92);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 8px 18px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-map-duel-btn {
+  flex-grow: 1.15;
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+.tt-map-duel-btn:hover {
+  background: rgba(51, 65, 85, 0.96);
+}
+.tt-map-duel-btn:active {
+  transform: translateY(1px);
+}
+.tt-map-duel-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+.tt-map-duel-btn__icon {
+  background: rgba(15, 23, 42, 0.82);
+}
+.tt-map-duel-btn__icon svg {
+  width: 28px;
+  height: 28px;
 }
 .tt-map-teaser__lock {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border: none;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   color: #ffffff;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  box-shadow: none;
 }
 .tt-map-teaser__lock svg {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   color: #ffffff;
 }
 .tt-map-teaser__info {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -1068,9 +1112,15 @@ const CAMPAIGN_MAP_CSS = `
   min-width: 0;
   white-space: nowrap;
 }
+.tt-map-duel-btn .tt-map-teaser__top {
+  gap: 4px;
+}
+.tt-map-duel-btn .tt-map-teaser__kicker {
+  letter-spacing: 0.01em;
+}
 .tt-map-teaser__count {
   color: #ffffff;
-  font-size: 19px;
+  font-size: clamp(24px, 2.8vw, 34px);
   font-weight: 900;
   line-height: 1;
   flex: 0 0 auto;
@@ -1078,9 +1128,9 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-teaser__kicker {
   overflow: hidden;
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.05em;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
   line-height: 1.1;
   text-transform: uppercase;
   text-overflow: ellipsis;
@@ -1088,9 +1138,9 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-teaser__title {
   overflow: hidden;
   color: #ffffff;
-  font-size: 15px;
+  font-size: clamp(16px, 2vw, 24px);
   font-weight: 900;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   line-height: 1.1;
   text-transform: uppercase;
   white-space: nowrap;
@@ -1099,10 +1149,10 @@ const CAMPAIGN_MAP_CSS = `
 .tt-map-teaser .tt-progress {
   display: block;
   width: 100%;
-  height: 7px;
+  height: 10px;
   margin-top: 2px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.72);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
@@ -1110,122 +1160,129 @@ const CAMPAIGN_MAP_CSS = `
 
 @media (max-height: 480px) {
   .tt-map-screen {
-    --tt-map-rail-left: clamp(106px, 17vw, 140px);
-    --tt-map-rail-right: clamp(112px, 18vw, 148px);
+    --tt-map-rail-left: clamp(122px, 17vw, 146px);
+    --tt-map-rail-right: clamp(126px, 18vw, 154px);
     gap: 5px;
   }
-  .tt-map-topbar { gap: 6px; min-height: 42px; }
+  .tt-map-topbar { gap: 6px; min-height: 46px; }
   .tt-map-topbar__left,
-  .tt-map-topbar__right { gap: 7px; }
+  .tt-map-topbar__right { gap: 6px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn {
-    width: 44px;
-    min-height: 44px;
-    height: 44px;
-    border-radius: 10px;
+    width: 46px;
+    min-height: 46px;
+    height: 46px;
+    border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 22px; height: 22px; }
+  .tt-map-sound .tt-btn__icon svg { width: 24px; height: 24px; }
   .tt-xp-badge {
-    min-height: 40px;
+    min-height: 46px;
     padding: 4px 12px 4px 5px;
     gap: 6px;
   }
-  .tt-xp-badge__star { width: 28px; height: 28px; }
-  .tt-xp-badge__level { font-size: 11px; }
-  .tt-xp-badge .tt-progress { width: 76px; height: 8px; border-radius: 6px; }
-  .tt-xp-badge .tt-dot { width: 16px; height: 16px; top: -5px; right: 0; }
+  .tt-xp-badge__star { width: 32px; height: 32px; }
+  .tt-xp-badge__level { font-size: 16px; }
+  .tt-xp-badge .tt-progress { width: 76px; height: 10px; border-radius: 5px; }
+  .tt-xp-badge .tt-dot { width: 18px; height: 18px; top: -5px; right: 0; }
 
   .tt-map-currency .tt-currency-pill {
-    min-height: 38px;
-    padding: 3px 15px 3px 6px;
-    gap: 5px;
-    font-size: 15px;
+    min-height: 42px;
+    padding: 3px 14px 3px 6px;
+    gap: 6px;
+    font-size: 20px;
   }
   .tt-map-currency .tt-currency-pill__icon,
-  .tt-map-currency .tt-currency-pill__icon svg { width: 24px; height: 24px; }
+  .tt-map-currency .tt-currency-pill__icon svg { width: 26px; height: 26px; }
   .tt-map-plus {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     margin-left: 3px;
+    border-radius: 8px;
   }
-  .tt-map-plus svg { width: 13px; height: 13px; }
+  .tt-map-plus svg { width: 15px; height: 15px; }
 
   .tt-map-left,
   .tt-map-right { gap: 3px; padding: 2px 0 1px; }
-  .tt-map-rail-group { gap: 12px; }
+  .tt-map-rail-group { gap: 8px; }
   .tt-map-side-btn,
   .tt-map-chest,
   .tt-map-hangar-btn { --tt-prop-art-size: 76px; }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
-  .tt-map-hangar-btn .tt-dot { width: 16px; height: 16px; top: -1px; right: 1px; }
+  .tt-map-hangar-btn .tt-dot { width: 18px; height: 18px; top: -2px; right: 0; }
   .tt-map-daily .floating-prop-btn__art { animation: none; }
   .tt-map-side-btn .floating-prop-btn__plate,
   .tt-map-chest .floating-prop-btn__plate,
   .tt-map-hangar-btn .floating-prop-btn__plate {
     margin-top: -11px;
-    padding: 2px 7px 3px;
+    padding: 2px 5px 3px;
   }
-  .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 2px 5px 2px 7px; }
-  .tt-map-tile__label { font-size: 10px; letter-spacing: 0.02em; }
-  .tt-map-tile__label--big { font-size: 12px; }
-  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 12px; }
+  .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 2px 4px 3px 5px; }
+  .tt-map-chest .floating-prop-btn__plate {
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 4px 4px;
+  }
+  .tt-map-tile__label { font-size: 16px; letter-spacing: 0; }
+  .tt-map-tile__label--big { font-size: 18px; }
+  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 18px; }
   .tt-map-tile__count {
-    min-width: 30px;
+    min-width: 34px;
     padding: 1px 5px;
-    font-size: 11px;
+    font-size: 16px;
   }
-  .tt-map-reward__bar { bottom: 11%; height: 8px; border-radius: 6px; }
-  .tt-map-chest__count { font-size: 12px; }
-  .tt-map-chest__label { font-size: 9px; }
+  .tt-map-reward__bar { bottom: 11%; height: 10px; border-radius: 6px; }
+  .tt-map-chest__count { font-size: 20px; }
+  .tt-map-chest__label { font-size: 16px; letter-spacing: 0; }
 
-  .tt-map-node { width: 46px; height: 42px; }
-  .tt-map-node__num { font-size: 19px; }
-  .tt-map-node.is-current { width: 50px; height: 46px; }
-  .tt-map-node.is-current .tt-map-node__num { bottom: 3px; font-size: 15px; }
+  .tt-map-node { width: 54px; height: 48px; }
+  .tt-map-node__num { font-size: 24px; }
+  .tt-map-node.is-current { width: 60px; height: 52px; }
+  .tt-map-node.is-current .tt-map-node__num { bottom: 4px; font-size: 18px; }
   .tt-map-node__flag {
-    top: -14px;
-    width: 24px;
-    height: 24px;
-    margin-left: -12px;
+    top: -15px;
+    width: 26px;
+    height: 26px;
+    margin-left: -13px;
   }
-  .tt-map-node__flag svg { width: 24px; height: 24px; }
-  .tt-map-node__badge { width: 22px; height: 22px; }
-  .tt-map-node__badge svg { width: 13px; height: 13px; }
-  .tt-map-node__badge--boss { top: -8px; right: -8px; }
-  .tt-map-node__badge--gift { right: -8px; bottom: -8px; }
+  .tt-map-node__flag svg { width: 26px; height: 26px; }
+  .tt-map-node__badge { width: 24px; height: 24px; border-radius: 6px; }
+  .tt-map-node__badge svg { width: 14px; height: 14px; }
+  .tt-map-node__badge--boss { top: -9px; right: -9px; }
+  .tt-map-node__badge--gift { right: -9px; bottom: -9px; }
   .tt-map-node.is-current .tt-map-node__badge--boss {
     top: auto;
     right: auto;
-    left: -8px;
-    bottom: -8px;
+    left: -9px;
+    bottom: -9px;
   }
   .tt-map-node.is-current .tt-map-node__badge--gift {
-    right: -8px;
-    bottom: -8px;
+    right: -9px;
+    bottom: -9px;
   }
-  .tt-map-tank > svg { width: 68px; }
-  .tt-map-tank__ring { width: 56px; height: 18px; margin-left: -28px; border-radius: 8px; }
-  .tt-map-tank__arrow { width: 22px; margin-bottom: -5px; }
+  .tt-map-tank > svg { width: 72px; }
+  .tt-map-tank__ring { width: 60px; height: 20px; margin-left: -30px; border-radius: 8px; }
+  .tt-map-tank__arrow { width: 24px; margin-bottom: -5px; }
 
   .tt-map-play-wrap { gap: 4px; }
-  .tt-map-streak { padding: 2px 8px; font-size: 11px; }
-  .tt-map-streak__icon svg { width: 13px; height: 13px; }
-  .tt-map-streak__mult { font-size: 10px; }
+  .tt-map-streak { padding: 3px 10px; font-size: 16px; }
+  .tt-map-streak__icon svg { width: 18px; height: 18px; }
+  .tt-map-streak__mult { font-size: 16px; }
   .tt-map-play.tt-btn {
-    min-height: 72px;
+    min-height: 68px;
     padding: 8px 4px;
     border-radius: 12px;
     gap: 3px;
-    font-size: 47px;
+    font-size: 46px;
     letter-spacing: 0.01em;
   }
-  .tt-map-play .tt-btn__icon svg { width: 32px; height: 32px; }
+  .tt-map-play .tt-btn__icon svg { width: 30px; height: 30px; }
   .tt-map-play.is-complete {
     gap: 0;
-    padding: 8px 2px;
-    font-size: clamp(17px, 2.49vw, 21px);
+    padding: 8px 4px;
+    font-size: clamp(20px, 2.49vw, 26px);
     letter-spacing: 0;
   }
 
@@ -1235,147 +1292,282 @@ const CAMPAIGN_MAP_CSS = `
     bottom: 5px;
     gap: 6px;
   }
-  .tt-map-teaser {
-    gap: 6px;
-    padding: 5px 8px 5px 6px;
+  .tt-map-teaser,
+  .tt-map-duel-btn {
+    gap: 8px;
+    min-height: 60px;
+    padding: 6px 9px 6px 7px;
     border-radius: 12px;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 3px 10px rgba(2, 6, 23, 0.45);
   }
-  .tt-map-teaser__lock { width: 32px; height: 32px; }
-  .tt-map-teaser__lock svg { width: 17px; height: 17px; }
+  .tt-map-teaser__lock { width: 36px; height: 36px; border-radius: 8px; }
+  .tt-map-teaser__lock svg { width: 20px; height: 20px; }
+  .tt-map-duel-btn__icon svg { width: 22px; height: 22px; }
   .tt-map-teaser__info { gap: 2px; }
-  .tt-map-teaser__count { font-size: 15px; }
-  .tt-map-teaser__kicker { font-size: 11px; }
-  .tt-map-teaser__title { font-size: 12px; }
-  .tt-map-teaser .tt-progress { height: 5px; margin-top: 1px; border-radius: 6px; }
+  .tt-map-teaser__count { font-size: 22px; }
+  .tt-map-teaser__kicker { font-size: 16px; letter-spacing: 0; }
+  .tt-map-teaser__title { font-size: 16px; letter-spacing: 0.01em; }
+  .tt-map-teaser .tt-progress { height: 8px; margin-top: 1px; border-radius: 6px; }
 
   .tt-map-hint {
     top: 4px;
-    padding: 6px 11px;
-    border-radius: 10px;
-    font-size: 12px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 16px;
   }
 }
 
-/* --- Узкий портрет (включая 360px): компактная верхняя панель в одну строку - */
+/* Узкий компактный ландшафт: тизеры в колонку, чтобы подписи не обрезались. */
+@media (max-height: 480px) and (max-width: 720px) {
+  .tt-map-teaser,
+  .tt-map-duel-btn {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 6px 5px;
+    min-height: 0;
+  }
+  .tt-map-teaser__lock { width: 30px; height: 30px; }
+  .tt-map-teaser__lock svg { width: 17px; height: 17px; }
+  .tt-map-duel-btn__icon svg { width: 18px; height: 18px; }
+  .tt-map-teaser__info { align-items: center; width: 100%; }
+  .tt-map-teaser__top { justify-content: center; gap: 4px; }
+  .tt-map-duel-btn .tt-map-teaser__kicker { display: none; }
+  .tt-map-teaser__title { text-align: center; }
+}
+
+/* --- Узкий портрет (включая 360px): компактная верхняя панель -------------- */
 
 @media (max-width: 640px) and (min-height: 481px) {
-  .tt-map-topbar { gap: 2px; padding: 0 2px; }
+  .tt-map-screen {
+    --tt-map-rail-left: clamp(118px, 21vw, 176px);
+    --tt-map-rail-right: clamp(124px, 22vw, 184px);
+  }
+  .tt-map-topbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    row-gap: 4px;
+    padding: 0 1px;
+  }
   .tt-map-topbar__left,
-  .tt-map-topbar__right { gap: 2px; }
+  .tt-map-topbar__right { gap: 4px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn {
-    width: 44px;
-    min-height: 44px;
-    height: 44px;
-    border-radius: 10px;
+    width: 46px;
+    min-height: 46px;
+    height: 46px;
+    border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 22px; height: 22px; }
+  .tt-map-sound .tt-btn__icon svg { width: 24px; height: 24px; }
   .tt-xp-badge {
-    min-height: 40px;
-    padding: 3px 5px 3px 3px;
-    gap: 4px;
+    min-height: 46px;
+    padding: 4px 8px 4px 4px;
+    gap: 6px;
+    border-radius: 12px;
   }
-  .tt-xp-badge__star { width: 28px; height: 28px; }
-  .tt-xp-badge__level { font-size: 11px; }
-  .tt-xp-badge .tt-progress { width: 32px; height: 8px; border-radius: 6px; }
-  .tt-xp-badge .tt-dot { width: 16px; height: 16px; top: -5px; right: -2px; }
+  .tt-xp-badge__star { width: 34px; height: 34px; }
+  .tt-xp-badge__level { font-size: 16px; }
+  .tt-xp-badge .tt-progress { width: 44px; height: 10px; border-radius: 5px; }
+  .tt-xp-badge .tt-dot { width: 18px; height: 18px; top: -5px; right: -2px; }
 
   .tt-map-currency .tt-currency-pill {
-    min-height: 36px;
-    padding: 2px 7px 2px 4px;
-    gap: 3px;
-    font-size: 12px;
+    min-height: 44px;
+    padding: 3px 8px 3px 5px;
+    gap: 4px;
+    font-size: 18px;
+    border-radius: 12px;
   }
   .tt-map-currency .tt-currency-pill__icon,
-  .tt-map-currency .tt-currency-pill__icon svg { width: 22px; height: 22px; }
+  .tt-map-currency .tt-currency-pill__icon svg { width: 26px; height: 26px; }
   .tt-map-plus {
-    width: 22px;
-    height: 22px;
-    margin-left: -7px;
+    width: 30px;
+    height: 30px;
+    margin-left: 2px;
+    border-radius: 8px;
   }
-  .tt-map-plus svg { width: 12px; height: 12px; }
+  .tt-map-plus svg { width: 15px; height: 15px; }
 
   /* Боковые колонки на узком экране: помещаются в узкие рельсы без обрезки. */
-  .tt-map-rail-group { gap: 22px; }
-  .tt-map-side-btn { --tt-prop-art-size: clamp(88px, 24vw, 104px); }
+  .tt-map-left,
+  .tt-map-right { gap: 6px; padding: 4px 0 2px; }
+  .tt-map-rail-group { gap: clamp(10px, 2.4vh, 16px); }
+  .tt-map-side-btn { --tt-prop-art-size: clamp(88px, 25vw, 104px); }
   .tt-map-chest,
   .tt-map-hangar-btn { --tt-prop-art-size: clamp(92px, 26vw, 108px); }
   .tt-map-side-btn .floating-prop-btn__plate,
   .tt-map-chest .floating-prop-btn__plate,
   .tt-map-hangar-btn .floating-prop-btn__plate {
     margin-top: -12px;
-    padding: 3px 7px 4px;
+    padding: 4px 5px 5px;
   }
-  .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 3px 5px 3px 7px; }
-  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 3px 10px 5px; }
-  .tt-map-tile__label { font-size: clamp(11.5px, 3.3vw, 12.5px); letter-spacing: 0.02em; }
-  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 20px; letter-spacing: 0.03em; }
+  .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 4px 4px 4px 5px; }
+  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 4px 8px 5px; }
+  .tt-map-tile__label { font-size: clamp(16px, 2.8vw, 18px); letter-spacing: 0.01em; }
+  .tt-map-tile__label--big { font-size: clamp(16px, 3vw, 20px); }
+  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: clamp(18px, 3.2vw, 22px); letter-spacing: 0.02em; }
   .tt-map-tile__count {
     min-width: 34px;
-    padding: 1px 5px;
-    font-size: 14px;
-  }
-  .tt-map-chest__count { font-size: 20px; }
-  .tt-map-chest__label { font-size: 13px; }
-  .tt-map-reward__bar { height: 11px; }
-
-  /* Крупный номер уровня (62px) остаётся в узком рельсе даже двузначным. */
-  .tt-map-play.tt-btn {
-    padding: 10px 1px;
-    gap: 0;
-    font-size: 62px;
-    letter-spacing: 0;
-  }
-  .tt-map-play .tt-btn__icon svg { width: 24px; height: 24px; }
-  .tt-map-play.is-complete {
-    padding: 10px 2px;
+    padding: 2px 4px;
     font-size: 18px;
   }
+  .tt-map-chest__count { font-size: 24px; }
+  .tt-map-chest__label { font-size: 16px; letter-spacing: 0.02em; }
+  .tt-map-reward__bar { height: 13px; }
+
+  .tt-map-play.tt-btn {
+    min-height: clamp(84px, 15vh, 96px);
+    padding: 10px 3px;
+    gap: 2px;
+    font-size: 56px;
+    letter-spacing: 0;
+  }
+  .tt-map-play .tt-btn__icon svg { width: 26px; height: 26px; }
+  .tt-map-play.is-complete {
+    padding: 10px 3px;
+    font-size: 20px;
+  }
+  .tt-map-streak { padding: 4px 10px; font-size: 16px; }
+  .tt-map-streak__mult { font-size: 16px; }
+  .tt-map-teasers {
+    left: calc(var(--tt-map-rail-left) + 6px);
+    right: calc(var(--tt-map-rail-right) + 6px);
+    bottom: 8px;
+    gap: 8px;
+  }
+  .tt-map-hint {
+    max-width: calc(100% - 16px);
+    padding: 10px 14px;
+    font-size: 18px;
+  }
+}
+
+/* --- Узкий портрет: одна всегда доступная кнопка дуэли --------------------- */
+
+@media (max-width: 640px) and (min-height: 481px) {
+  /* На узком портрете оставляем одну всегда доступную кнопку дуэли
+     вместо двух заблокированных тизеров, чтобы она читалась и нажималась. */
+  .tt-map-teasers .tt-map-teaser:not(.tt-map-duel-btn) { display: none; }
+  .tt-map-duel-btn { max-width: none; flex: 1 1 auto; justify-content: center; }
+}
+
+@media (max-width: 480px) and (min-height: 481px) {
+  .tt-map-duel-btn {
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    padding: 8px 2px 9px;
+    justify-content: center;
+  }
+  .tt-map-duel-btn .tt-map-teaser__lock { width: 40px; height: 40px; }
+  .tt-map-duel-btn .tt-map-duel-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-duel-btn .tt-map-teaser__info { align-items: center; gap: 3px; width: 100%; }
+  .tt-map-duel-btn .tt-map-teaser__top { justify-content: center; gap: 0; }
+  .tt-map-duel-btn .tt-map-teaser__kicker { display: none; }
+  .tt-map-duel-btn .tt-map-teaser__count { font-size: 24px; }
+  .tt-map-duel-btn .tt-map-teaser__title {
+    font-size: 16px;
+    letter-spacing: 0.02em;
+    text-align: center;
+  }
+}
+
+/* --- Средняя ширина (планшеты/небольшие окна): компактная верхняя панель --- */
+
+@media (min-width: 641px) and (max-width: 900px) and (min-height: 481px) {
+  .tt-map-screen {
+    --tt-map-rail-left: clamp(132px, 16.4vw, 188px);
+    --tt-map-rail-right: clamp(138px, 16.9vw, 196px);
+  }
+  .tt-map-side-btn .floating-prop-btn__plate,
+  .tt-map-chest .floating-prop-btn__plate,
+  .tt-map-hangar-btn .floating-prop-btn__plate { padding: 5px 8px 6px; }
+  .tt-map-topbar { flex-wrap: wrap; gap: 6px; row-gap: 4px; min-height: 58px; }
+  .tt-map-topbar__left,
+  .tt-map-topbar__right { gap: 6px; }
+  .tt-map-settings.tt-btn,
+  .tt-map-sound.tt-btn {
+    width: 58px;
+    min-height: 58px;
+    height: 58px;
+  }
+  .tt-map-settings .tt-btn__icon svg,
+  .tt-map-sound .tt-btn__icon svg { width: 26px; height: 26px; }
+  .tt-xp-badge {
+    min-height: 56px;
+    padding: 4px 12px 4px 6px;
+    gap: 8px;
+  }
+  .tt-xp-badge__star { width: 40px; height: 40px; }
+  .tt-xp-badge__level { font-size: 16px; }
+  .tt-xp-badge .tt-progress { width: 96px; height: 12px; }
+  .tt-map-currency .tt-currency-pill {
+    min-height: 56px;
+    padding: 4px 12px 4px 8px;
+    gap: 8px;
+    font-size: 22px;
+  }
+  .tt-map-currency .tt-currency-pill__icon,
+  .tt-map-currency .tt-currency-pill__icon svg { width: 30px; height: 30px; }
+  .tt-map-plus { width: 36px; height: 36px; }
+  .tt-map-plus svg { width: 17px; height: 17px; }
+
+  .tt-map-teasers { gap: 8px; }
+  .tt-map-teaser,
+  .tt-map-duel-btn {
+    gap: 8px;
+    min-height: 68px;
+    padding: 8px 10px 8px 8px;
+  }
+  .tt-map-teaser__lock { width: 36px; height: 36px; }
+  .tt-map-teaser__lock svg { width: 20px; height: 20px; }
+  .tt-map-duel-btn__icon svg { width: 21px; height: 21px; }
+  .tt-map-teaser__count { font-size: 24px; }
+  .tt-map-teaser__kicker { font-size: 16px; letter-spacing: 0; }
+  .tt-map-teaser__title { font-size: 16px; letter-spacing: 0.01em; }
 }
 
 /* --- Десктоп: крупнее акценты ---------------------------------------------- */
 
 @media (min-width: 1280px) and (min-height: 720px) {
   .tt-map-screen {
-    --tt-map-rail-left: clamp(184px, 14vw, 212px);
-    --tt-map-rail-right: clamp(188px, 15vw, 220px);
-    border-radius: 14px;
+    --tt-map-rail-left: clamp(184px, 14vw, 216px);
+    --tt-map-rail-right: clamp(188px, 15vw, 224px);
+    border-radius: 12px;
   }
   .tt-map-left,
   .tt-map-right { gap: 12px; padding: 8px 0 4px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn {
-    width: 56px;
-    min-height: 56px;
-    height: 56px;
-    border-radius: 10px;
+    width: 62px;
+    min-height: 62px;
+    height: 62px;
+    border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 28px; height: 28px; }
+  .tt-map-sound .tt-btn__icon svg { width: 30px; height: 30px; }
   .tt-xp-badge {
-    min-height: 56px;
+    min-height: 62px;
     padding: 4px 18px 4px 8px;
     gap: 12px;
   }
-  .tt-xp-badge__star { width: 46px; height: 46px; }
-  .tt-xp-badge__level { font-size: 18px; }
-  .tt-xp-badge .tt-progress { width: 148px; height: 12px; border-radius: 6px; }
+  .tt-xp-badge__star { width: 48px; height: 48px; }
+  .tt-xp-badge__level { font-size: 20px; }
+  .tt-xp-badge .tt-progress { width: 152px; height: 14px; border-radius: 7px; }
   .tt-map-currency .tt-currency-pill {
-    min-height: 52px;
-    padding: 5px 18px 5px 9px;
-    gap: 9px;
-    font-size: 22px;
+    min-height: 62px;
+    padding: 5px 18px 5px 10px;
+    gap: 10px;
+    font-size: 30px;
   }
   .tt-map-currency .tt-currency-pill__icon,
-  .tt-map-currency .tt-currency-pill__icon svg { width: 36px; height: 36px; }
-  .tt-map-plus { width: 36px; height: 36px; margin-left: 4px; }
-  .tt-map-plus svg { width: 18px; height: 18px; }
+  .tt-map-currency .tt-currency-pill__icon svg { width: 38px; height: 38px; }
+  .tt-map-plus { width: 42px; height: 42px; margin-left: 4px; }
+  .tt-map-plus svg { width: 20px; height: 20px; }
 
-  .tt-map-side-btn { --tt-prop-art-size: 108px; }
+  .tt-map-side-btn { --tt-prop-art-size: 120px; }
   .tt-map-chest,
-  .tt-map-hangar-btn { --tt-prop-art-size: 112px; }
+  .tt-map-hangar-btn { --tt-prop-art-size: 124px; }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
   .tt-map-hangar-btn .tt-dot { width: 24px; height: 24px; }
@@ -1384,13 +1576,13 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-hangar-btn .floating-prop-btn__plate { padding: 6px 12px 8px; }
   .tt-map-missions .floating-prop-btn__plate { gap: 8px; padding: 5px 10px 5px 13px; }
   .tt-map-hangar-btn .floating-prop-btn__plate { padding: 6px 16px 8px; }
-  .tt-map-tile__label { font-size: 18px; }
-  .tt-map-tile__label--big { font-size: 18px; }
+  .tt-map-tile__label { font-size: 22px; }
+  .tt-map-tile__label--big { font-size: 22px; }
   .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 24px; }
-  .tt-map-tile__count { font-size: 20px; min-width: 50px; }
-  .tt-map-reward__bar { height: 14px; }
-  .tt-map-chest__count { font-size: 24px; }
-  .tt-map-chest__label { font-size: 15px; }
+  .tt-map-tile__count { font-size: 28px; min-width: 56px; }
+  .tt-map-reward__bar { height: 16px; }
+  .tt-map-chest__count { font-size: 30px; }
+  .tt-map-chest__label { font-size: 20px; }
   .tt-xp-badge .tt-dot { width: 22px; height: 22px; }
   .tt-map-play.tt-btn {
     min-height: 124px;
@@ -1405,17 +1597,20 @@ const CAMPAIGN_MAP_CSS = `
     height: clamp(50px, 4.5vw, 62px);
   }
   .tt-map-play.is-complete {
-    padding: 12px 2px;
+    padding: 12px 4px;
     font-size: clamp(24px, 2.35vw, 31px);
     letter-spacing: 0;
   }
-  .tt-map-teaser { max-width: 310px; padding: 10px 14px 10px 11px; gap: 12px; }
-  .tt-map-teaser__lock { width: 50px; height: 50px; }
+  .tt-map-teasers { gap: 12px; }
+  .tt-map-teaser,
+  .tt-map-duel-btn { max-width: 320px; padding: 12px 14px 12px 12px; gap: 12px; min-height: 84px; }
+  .tt-map-teaser__lock { width: 52px; height: 52px; }
   .tt-map-teaser__lock svg { width: 26px; height: 26px; }
-  .tt-map-teaser__count { font-size: 23px; }
-  .tt-map-teaser__kicker { font-size: 15px; }
-  .tt-map-teaser__title { font-size: 18px; }
-  .tt-map-teaser .tt-progress { height: 9px; }
+  .tt-map-duel-btn__icon svg { width: 30px; height: 30px; }
+  .tt-map-teaser__count { font-size: 32px; }
+  .tt-map-teaser__kicker { font-size: 18px; }
+  .tt-map-teaser__title { font-size: 22px; }
+  .tt-map-teaser .tt-progress { height: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1486,14 +1681,14 @@ const GREEN_PALETTE: LandscapePalette = {
   trunk: '#6b4423',
 };
 
-const PURPLE_PALETTE: LandscapePalette = {
-  dark: '#351a7a',
-  mid: '#6d28d9',
-  light: '#d8b4fe',
-  trunk: '#281455',
+const BLUE_PALETTE: LandscapePalette = {
+  dark: '#1e3a5f',
+  mid: '#2b5f9e',
+  light: '#93c5fd',
+  trunk: '#17233b',
 };
 
-const PURPLE_BIOME_START_X = 1120;
+const BLUE_BIOME_START_X = 1120;
 
 function createSeededRandom(seed: number): () => number {
   let state = seed >>> 0;
@@ -1559,12 +1754,12 @@ function rockMarkup(x: number, y: number, scale: number): string {
 
 function crystalMarkup(x: number, y: number, scale: number): string {
   return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(2)})">
-    <ellipse cx="0" cy="10" rx="24" ry="7" fill="#160a38" opacity="0.35"/>
-    <path d="M-16 8 L-13 -14 L-5 -24 L2 -10 L1 8 Z" fill="#7c3aed"/>
-    <path d="M-13 -14 L-5 -24 L-1 -12 L-8 -6 Z" fill="#e9d5ff" opacity="0.85"/>
-    <path d="M0 8 L4 -8 L12 -18 L18 -2 L16 8 Z" fill="#a855f7"/>
-    <path d="M12 -18 L18 -2 L14 -1 L9 -10 Z" fill="#f5d0fe" opacity="0.8"/>
-    <path d="M-18 8 L-10 -2 L-6 8 Z" fill="#c084fc" opacity="0.75"/>
+    <ellipse cx="0" cy="10" rx="24" ry="7" fill="#0a1626" opacity="0.35"/>
+    <path d="M-16 8 L-13 -14 L-5 -24 L2 -10 L1 8 Z" fill="#2563eb"/>
+    <path d="M-13 -14 L-5 -24 L-1 -12 L-8 -6 Z" fill="#dbeafe" opacity="0.85"/>
+    <path d="M0 8 L4 -8 L12 -18 L18 -2 L16 8 Z" fill="#38bdf8"/>
+    <path d="M12 -18 L18 -2 L14 -1 L9 -10 Z" fill="#e0f2fe" opacity="0.8"/>
+    <path d="M-18 8 L-10 -2 L-6 8 Z" fill="#60a5fa" opacity="0.75"/>
   </g>`;
 }
 
@@ -1573,7 +1768,7 @@ function grassMarkup(x: number, y: number, scale: number, color: string): string
 }
 
 // Полноэкранный иллюстрированный ландшафт: слоистые зелёные холмы/уступы,
-// деревья, кусты, кратеры и плавный переход справа в фиолетовый биом.
+// деревья, кусты, кратеры и плавный переход справа в сине-сланцевый биом.
 function buildLandscapeSvg(uid: string): string {
   const rand = createSeededRandom(20261222);
   const decor: string[] = [];
@@ -1581,27 +1776,27 @@ function buildLandscapeSvg(uid: string): string {
   for (let index = 0; index < 18; index += 1) {
     const x = rangeValue(rand, 30, 1570);
     const y = rangeValue(rand, 110, 820);
-    const palette = x > PURPLE_BIOME_START_X ? PURPLE_PALETTE : GREEN_PALETTE;
+    const palette = x > BLUE_BIOME_START_X ? BLUE_PALETTE : GREEN_PALETTE;
     decor.push(treeMarkup(x, y, rangeValue(rand, 0.62, 1.12), palette));
   }
   for (let index = 0; index < 22; index += 1) {
     const x = rangeValue(rand, 20, 1580);
     const y = rangeValue(rand, 90, 870);
-    const palette = x > PURPLE_BIOME_START_X ? PURPLE_PALETTE : GREEN_PALETTE;
+    const palette = x > BLUE_BIOME_START_X ? BLUE_PALETTE : GREEN_PALETTE;
     decor.push(bushMarkup(x, y, rangeValue(rand, 0.65, 1.15), palette));
   }
   for (let index = 0; index < 8; index += 1) {
     const x = rangeValue(rand, 80, 1520);
     const y = rangeValue(rand, 120, 820);
-    const purple = x > PURPLE_BIOME_START_X;
+    const blue = x > BLUE_BIOME_START_X;
     decor.push(
       craterMarkup(
         x,
         y,
         rangeValue(rand, 0.7, 1.15),
-        purple ? '#4c2a86' : '#2f6b3d',
-        purple ? '#2a1659' : '#1d4f2c',
-        purple ? '#d8b4fe' : '#a3e635',
+        blue ? '#2c4a72' : '#2f6b3d',
+        blue ? '#1a2f4f' : '#1d4f2c',
+        blue ? '#93c5fd' : '#a3e635',
       ),
     );
   }
@@ -1630,7 +1825,7 @@ function buildLandscapeSvg(uid: string): string {
         x,
         rangeValue(rand, 100, 870),
         rangeValue(rand, 0.75, 1.25),
-        x > PURPLE_BIOME_START_X ? '#c4b5fd' : '#bef264',
+        x > BLUE_BIOME_START_X ? '#93c5fd' : '#bef264',
       ),
     );
   }
@@ -1640,9 +1835,9 @@ function buildLandscapeSvg(uid: string): string {
       <linearGradient id="${uid}-base" x1="0" y1="0" x2="1" y2="0.35">
         <stop offset="0" stop-color="#2c8a58"/>
         <stop offset="0.42" stop-color="#3f9e58"/>
-        <stop offset="0.62" stop-color="#4b8a67"/>
-        <stop offset="0.78" stop-color="#5b45b4"/>
-        <stop offset="1" stop-color="#34137a"/>
+        <stop offset="0.62" stop-color="#3f8a72"/>
+        <stop offset="0.78" stop-color="#2c5c8a"/>
+        <stop offset="1" stop-color="#1b3357"/>
       </linearGradient>
       <radialGradient id="${uid}-sun" cx="0.16" cy="0.08" r="0.72">
         <stop offset="0" stop-color="#fef08a" stop-opacity="0.5"/>
@@ -1650,27 +1845,27 @@ function buildLandscapeSvg(uid: string): string {
         <stop offset="1" stop-color="#a3e635" stop-opacity="0"/>
       </radialGradient>
       <radialGradient id="${uid}-glow" cx="0.92" cy="0.34" r="0.58">
-        <stop offset="0" stop-color="#e879f9" stop-opacity="0.4"/>
-        <stop offset="0.5" stop-color="#7c3aed" stop-opacity="0.16"/>
-        <stop offset="1" stop-color="#7c3aed" stop-opacity="0"/>
+        <stop offset="0" stop-color="#38bdf8" stop-opacity="0.32"/>
+        <stop offset="0.5" stop-color="#2563eb" stop-opacity="0.14"/>
+        <stop offset="1" stop-color="#2563eb" stop-opacity="0"/>
       </radialGradient>
       <linearGradient id="${uid}-far" x1="0" y1="0" x2="1" y2="0">
         <stop offset="0" stop-color="#1f6b46"/>
         <stop offset="0.6" stop-color="#2f8a58"/>
-        <stop offset="0.8" stop-color="#5d46b0"/>
-        <stop offset="1" stop-color="#3b1b82"/>
+        <stop offset="0.8" stop-color="#2c5c8a"/>
+        <stop offset="1" stop-color="#1b3357"/>
       </linearGradient>
       <linearGradient id="${uid}-mid" x1="0" y1="0" x2="1" y2="0">
         <stop offset="0" stop-color="#278355"/>
         <stop offset="0.58" stop-color="#3d9d5c"/>
-        <stop offset="0.8" stop-color="#6d4bc6"/>
-        <stop offset="1" stop-color="#4c1d95"/>
+        <stop offset="0.8" stop-color="#2f6194"/>
+        <stop offset="1" stop-color="#1e3a5f"/>
       </linearGradient>
       <linearGradient id="${uid}-near" x1="0" y1="0" x2="1" y2="0">
         <stop offset="0" stop-color="#1e6f4b"/>
         <stop offset="0.56" stop-color="#2f8b53"/>
-        <stop offset="0.78" stop-color="#5236a8"/>
-        <stop offset="1" stop-color="#2e1065"/>
+        <stop offset="0.78" stop-color="#28527d"/>
+        <stop offset="1" stop-color="#152a45"/>
       </linearGradient>
       <linearGradient id="${uid}-ledge-green" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#7ed957"/>
@@ -1678,11 +1873,11 @@ function buildLandscapeSvg(uid: string): string {
         <stop offset="0.72" stop-color="#237a4d"/>
         <stop offset="1" stop-color="#154d35"/>
       </linearGradient>
-      <linearGradient id="${uid}-ledge-purple" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#d8b4fe"/>
-        <stop offset="0.22" stop-color="#8b5cf6"/>
-        <stop offset="0.72" stop-color="#5b21b6"/>
-        <stop offset="1" stop-color="#2e1065"/>
+      <linearGradient id="${uid}-ledge-blue" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#bfdbfe"/>
+        <stop offset="0.22" stop-color="#60a5fa"/>
+        <stop offset="0.72" stop-color="#2563eb"/>
+        <stop offset="1" stop-color="#1e3a8a"/>
       </linearGradient>
     </defs>
     <rect width="1600" height="900" fill="url(#${uid}-base)"/>
@@ -1694,9 +1889,9 @@ function buildLandscapeSvg(uid: string): string {
     <path d="M72 600 C86 552 142 524 222 516 L416 504 C468 500 508 522 528 558 C474 532 410 528 342 534 L168 548 C130 552 96 570 72 600 Z" fill="#ecfccb" opacity="0.28"/>
     <path d="M820 470 C826 426 870 404 944 398 L1100 386 C1150 382 1188 406 1198 448 L1204 500 C1206 514 1198 524 1182 524 L860 524 C836 524 818 508 818 486 Z" fill="url(#${uid}-ledge-green)"/>
     <path d="M834 466 C846 430 886 412 950 406 L1098 394 C1140 391 1170 410 1184 440 C1134 418 1080 414 1020 420 L884 432 C860 436 844 448 834 466 Z" fill="#ecfccb" opacity="0.26"/>
-    <path d="M1150 640 C1150 580 1204 550 1300 540 L1508 524 C1570 520 1612 550 1622 606 L1634 664 C1638 680 1626 694 1608 694 L1196 694 C1168 694 1150 676 1150 652 Z" fill="url(#${uid}-ledge-purple)"/>
-    <path d="M1166 636 C1180 592 1232 564 1308 556 L1508 540 C1554 536 1588 552 1604 584 C1548 560 1480 558 1410 564 L1280 576 C1228 580 1190 598 1166 636 Z" fill="#f5d0fe" opacity="0.24"/>
-    <path d="M1318 260 C1328 208 1376 180 1450 172 L1612 156 L1660 156 L1660 316 L1358 316 C1332 316 1316 298 1318 272 Z" fill="url(#${uid}-ledge-purple)" opacity="0.92"/>
+    <path d="M1150 640 C1150 580 1204 550 1300 540 L1508 524 C1570 520 1612 550 1622 606 L1634 664 C1638 680 1626 694 1608 694 L1196 694 C1168 694 1150 676 1150 652 Z" fill="url(#${uid}-ledge-blue)"/>
+    <path d="M1166 636 C1180 592 1232 564 1308 556 L1508 540 C1554 536 1588 552 1604 584 C1548 560 1480 558 1410 564 L1280 576 C1228 580 1190 598 1166 636 Z" fill="#dbeafe" opacity="0.26"/>
+    <path d="M1318 260 C1328 208 1376 180 1450 172 L1612 156 L1660 156 L1660 316 L1358 316 C1332 316 1316 298 1318 272 Z" fill="url(#${uid}-ledge-blue)" opacity="0.92"/>
     <path d="M0 820 C160 760 320 772 480 820 C660 772 820 780 980 822 C1160 780 1340 792 1600 830 L1600 900 L0 900 Z" fill="url(#${uid}-near)" opacity="0.9"/>
     ${decor.join('')}
   </svg>`;
@@ -2374,11 +2569,59 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     'tt-progress--gold',
   );
   const tournamentTeaser = createTeaser(tr('Танки', 'Tanks'), tr('Турниры', 'Tournaments'), '');
+  // Всегда открытая кнопка локальной дуэли 1v1 (pvp_1_1.md §1): прямоугольник
+  // со скруглением 12px, тёмное затемнение и геометрическая SVG-иконка двух прицелов.
+  const duelButton = el(
+    'button',
+    {
+      className: 'tt-map-teaser tt-map-duel-btn',
+      attrs: {
+        type: 'button',
+        'aria-label': tr('Дуэль 1 на 1 с другом', 'Local 1v1 duel with a friend'),
+        title: tr('Локальная дуэль 1v1', 'Local 1v1 duel'),
+      },
+      onClick: () => {
+        if (!destroyed) {
+          ctx.navigate('pvp');
+        }
+      },
+    },
+    el('span', {
+      className: 'tt-map-teaser__lock tt-map-duel-btn__icon',
+      attrs: { 'aria-hidden': 'true' },
+      html: `<svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="square">
+          <rect x="2.5" y="2.5" width="9" height="9" rx="1"/>
+          <rect x="16.5" y="16.5" width="9" height="9" rx="1"/>
+        </g>
+        <g fill="#60a5fa">
+          <rect x="5.5" y="5.5" width="3" height="3" rx="0.5"/>
+        </g>
+        <g fill="#f87171">
+          <rect x="19.5" y="19.5" width="3" height="3" rx="0.5"/>
+        </g>
+        <path d="M6.5 21.5 L21.5 6.5 M21.5 21.5 L6.5 6.5" stroke="#ffffff" stroke-width="2.2" stroke-linecap="square"/>
+        <rect x="13" y="13" width="2" height="2" fill="#0c101a"/>
+      </svg>`,
+    }),
+    el(
+      'span',
+      { className: 'tt-map-teaser__info' },
+      el(
+        'span',
+        { className: 'tt-map-teaser__top' },
+        el('span', { className: 'tt-map-teaser__count', text: '1vs1' }),
+        el('span', { className: 'tt-map-teaser__kicker', text: tr('2 игрока', '2 players') }),
+      ),
+      el('span', { className: 'tt-map-teaser__title', text: tr('Дуэль 1v1', 'Duel 1v1') }),
+    ),
+  );
   const teasersEl = el(
     'div',
     { className: 'tt-map-teasers' },
     survivalTeaser.element,
     tournamentTeaser.element,
+    duelButton,
   );
 
   const stage = el(

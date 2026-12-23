@@ -3,6 +3,7 @@
 // (см. ballistics.test.mjs). Импорты с `.ts`, чтобы Node 24 запускал модуль без сборки.
 
 import { AIM, PROJECTILE, WIND } from '../constants.ts';
+import { barrelDirection, sideFacing } from './tankAim.ts';
 import type { TurnSide } from './turnState.ts';
 
 /** Изменяемое состояние снаряда: шаг симуляции мутирует его без новых объектов. */
@@ -26,8 +27,9 @@ export function windAcceleration(wind: number, affectedByWind: boolean): number 
 }
 
 /**
- * Начальная скорость снаряда из угла и силы (прежняя формула ДЗ1).
- * Игрок стреляет вправо-вверх, враг — зеркально влево-вверх.
+ * Начальная скорость снаряда из угла возвышения и силы (прежняя формула ДЗ1).
+ * Направление берётся из общей геометрии ствола: игрок стреляет вправо-вверх,
+ * враг — зеркально влево-вверх.
  */
 export function computeLaunchVelocity(
   side: TurnSide,
@@ -37,11 +39,10 @@ export function computeLaunchVelocity(
   const speed =
     PROJECTILE.minSpeed +
     (power / AIM.maxPower) * (PROJECTILE.maxSpeed - PROJECTILE.minSpeed);
-  const radians = (angleDeg * Math.PI) / 180;
-  const rotation = side === 'player' ? -radians : Math.PI + radians;
+  const dir = barrelDirection(sideFacing(side), angleDeg);
   return {
-    vx: Math.cos(rotation) * speed,
-    vy: Math.sin(rotation) * speed,
+    vx: dir.x * speed,
+    vy: dir.y * speed,
   };
 }
 

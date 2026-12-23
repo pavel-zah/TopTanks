@@ -121,6 +121,14 @@ export function openMapModal(ctx: ScreenContext, onClosed?: () => void): ScreenH
       closeModal();
       ctx.showChestFlow(kind);
     },
+    getPvpConfig: () => ctx.getPvpConfig(),
+    savePvpConfig: (config) => {
+      ctx.savePvpConfig(config);
+    },
+    startPvpBattle: (config) => {
+      closeModal();
+      ctx.startPvpBattle(config);
+    },
   };
 
   modalHandle = createModal({

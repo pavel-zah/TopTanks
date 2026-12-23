@@ -473,6 +473,8 @@ export function normalizeProgress(value: unknown): GameProgress {
   const selectedAvatarId = normalizeSelectedAvatar(value.selectedAvatarId, unlockedAvatars);
   // Старые сохранения без поля туториала считаются уже игравшими (туториал не навязываем).
   const tutorialCompleted = toBoolean(value.tutorialCompleted, true);
+  // Старые сохранения без promoSeen считаются уже видевшими промо (не показываем после обновления).
+  const promoSeen = toBoolean(value.promoSeen, true);
 
   return {
     playerName: normalizePlayerName(value.playerName),
@@ -502,6 +504,7 @@ export function normalizeProgress(value: unknown): GameProgress {
       MAX_FREE_CHEST_BATTLES,
     ),
     tutorialCompleted,
+    promoSeen,
     selectedTankId,
     selectedWeaponId,
     tanks,

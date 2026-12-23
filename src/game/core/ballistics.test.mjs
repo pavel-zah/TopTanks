@@ -11,6 +11,7 @@ import {
   stepProjectile,
   windAcceleration,
 } from './ballistics.ts';
+import { barrelDirection, sideFacing } from './tankAim.ts';
 
 /** Детерминированный генератор чисел [0, 1) (LCG) для проверок без Math.random. */
 function createRandom(seed = 123456789) {
@@ -75,6 +76,29 @@ test('computeLaunchVelocity: 50°/50 совпадает с прежней фор
   assertClose(enemy.vy, player.vy, 1e-9, 'зеркальный vy');
   assertClose(Math.hypot(player.vx, player.vy), speed, 1e-9, 'модуль скорости игрока');
   assertClose(Math.hypot(enemy.vx, enemy.vy), speed, 1e-9, 'модуль скорости врага');
+});
+
+test('computeLaunchVelocity: используется barrelDirection, зеркальность на всём диапазоне', () => {
+  for (const angle of [AIM.minAngleHitscan, AIM.minAngle, 30, 50, AIM.maxAngle]) {
+    for (const power of [AIM.minPower, 50, AIM.maxPower]) {
+      const player = computeLaunchVelocity('player', angle, power);
+      const enemy = computeLaunchVelocity('enemy', angle, power);
+      const dirP = barrelDirection(1, angle);
+      const dirE = barrelDirection(-1, angle);
+      const speedP = Math.hypot(player.vx, player.vy);
+      const speedE = Math.hypot(enemy.vx, enemy.vy);
+
+      assertClose(player.vx, dirP.x * speedP, 1e-9, `player vx ${angle}/${power}`);
+      assertClose(player.vy, dirP.y * speedP, 1e-9, `player vy ${angle}/${power}`);
+      assertClose(enemy.vx, dirE.x * speedE, 1e-9, `enemy vx ${angle}/${power}`);
+      assertClose(enemy.vy, dirE.y * speedE, 1e-9, `enemy vy ${angle}/${power}`);
+      assertClose(enemy.vx, -player.vx, 1e-9, `зеркальный vx ${angle}/${power}`);
+      assertClose(enemy.vy, player.vy, 1e-9, `зеркальный vy ${angle}/${power}`);
+      assertClose(speedE, speedP, 1e-9, `равный модуль ${angle}/${power}`);
+      assert.equal(sideFacing('player'), 1);
+      assert.equal(sideFacing('enemy'), -1);
+    }
+  }
 });
 
 test('computeLaunchVelocity: скорость растёт с мощностью, границы угла/силы не ломают', () => {

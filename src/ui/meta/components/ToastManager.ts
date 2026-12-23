@@ -32,27 +32,27 @@ const TOAST_CSS = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  width: min(440px, calc(100vw - 24px - var(--tt-safe-left, 0px) - var(--tt-safe-right, 0px)));
+  gap: 8px;
+  width: min(460px, calc(100vw - 24px - var(--tt-safe-left, 0px) - var(--tt-safe-right, 0px)));
   transform: translateX(-50%);
   pointer-events: none;
   font-family: var(--tt-font);
 }
 .tt-toast {
   max-width: 100%;
-  padding: 9px 16px;
-  border: 0;
-  border-radius: var(--tt-radius-md, 10px);
-  background: rgba(12, 16, 26, 0.86);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  padding: 12px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.94);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
   text-align: center;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
   animation: tt-toast-in 0.18s ease-out;
   transition:
     opacity 0.18s ease,
@@ -63,15 +63,18 @@ const TOAST_CSS = `
   transform: translateY(-6px);
 }
 .tt-toast--success {
-  background: rgba(6, 46, 32, 0.95);
+  border-color: rgba(74, 222, 128, 0.38);
+  background: rgba(20, 83, 45, 0.94);
   color: #ffffff;
 }
 .tt-toast--reward {
-  background: rgba(58, 32, 6, 0.95);
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(120, 53, 15, 0.94);
   color: #ffffff;
 }
 .tt-toast--warning {
-  background: rgba(66, 28, 12, 0.95);
+  border-color: rgba(251, 146, 60, 0.4);
+  background: rgba(124, 45, 18, 0.94);
   color: #ffffff;
 }
 @keyframes tt-toast-in {

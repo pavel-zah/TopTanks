@@ -1,6 +1,7 @@
 // UI-контракты HTML-меню TopTanks (S6): экраны, ScreenContext, LootFlow.
 // Только типы — без runtime-импортов DOM/Phaser.
 
+import type { PvpMatchConfig } from '../../game/pvpConfig.ts';
 import type { MetaStore } from '../store/MetaStore.ts';
 import type { BattleRewardSummary, ChestKind } from '../types.ts';
 
@@ -14,7 +15,8 @@ export type ScreenId =
   | 'shop'
   | 'progress'
   | 'achievements'
-  | 'league';
+  | 'league'
+  | 'pvp';
 
 /** Список всех экранов (для валидации/перебора в роутере и тестах). */
 export const SCREEN_IDS: readonly ScreenId[] = [
@@ -27,6 +29,7 @@ export const SCREEN_IDS: readonly ScreenId[] = [
   'progress',
   'achievements',
   'league',
+  'pvp',
 ];
 
 /** Контекст, который MetaApp передаёт каждому экрану при монтировании. */
@@ -35,6 +38,12 @@ export interface ScreenContext {
   navigate(id: ScreenId): void;
   /** Запуск текущего уровня кампании. */
   startBattle(): void;
+  /** Текущий сохранённый конфиг локального PvP (копия). */
+  getPvpConfig(): PvpMatchConfig;
+  /** Сохраняет конфиг локального PvP (нормализует и клонирует). */
+  savePvpConfig(config: PvpMatchConfig): void;
+  /** Запуск локального PvP-боя 1v1 без влияния на прогресс кампании. */
+  startPvpBattle(config: PvpMatchConfig): void;
   /** HTML-модалка настроек поверх текущего экрана. */
   openSettings(): void;
   /** store.openChest(kind) + анимация сундука через LootFlow ('chest'). */

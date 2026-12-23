@@ -21,14 +21,14 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 14px;
+        gap: 16px;
         box-sizing: border-box;
         padding:
-          calc(16px + env(safe-area-inset-top, 0px))
-          calc(16px + env(safe-area-inset-right, 0px))
-          calc(16px + env(safe-area-inset-bottom, 0px))
-          calc(16px + env(safe-area-inset-left, 0px));
-        background: #0b2c3d;
+          calc(20px + env(safe-area-inset-top, 0px))
+          calc(20px + env(safe-area-inset-right, 0px))
+          calc(20px + env(safe-area-inset-bottom, 0px))
+          calc(20px + env(safe-area-inset-left, 0px));
+        background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%);
         color: #ffffff;
         font-family: "Rubik", "Segoe UI", system-ui, sans-serif;
         font-weight: 800;
@@ -39,24 +39,24 @@
 
       #boot-preloader .boot-preloader__spinner {
         box-sizing: border-box;
-        width: 44px;
-        height: 44px;
-        border: 4px solid rgba(255, 255, 255, 0.22);
-        border-top-color: #ffcb2f;
+        width: 52px;
+        height: 52px;
+        border: 5px solid rgba(255, 255, 255, 0.2);
+        border-top-color: #fbbf24;
         border-radius: 50%;
         animation: boot-preloader-spin 0.9s linear infinite;
       }
 
       #boot-preloader .boot-preloader__title {
-        font-size: 28px;
+        font-size: 32px;
         line-height: 1.1;
         letter-spacing: 0.02em;
       }
 
       #boot-preloader .boot-preloader__hint {
-        font-size: 15px;
+        font-size: 17px;
         font-weight: 700;
-        color: rgba(255, 255, 255, 0.78);
+        color: rgba(255, 255, 255, 0.82);
       }
 
       #ui-root:not(:empty) ~ #boot-preloader {

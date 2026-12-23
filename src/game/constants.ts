@@ -124,7 +124,9 @@ export const TANK = {
   // Базовое HP ботов/legacy (8.md §5): согласовано с танками и уроном (TTK 3–4).
   maxHp: BASE_BOT_HP,
   turretPivotY: 30,
-  barrelLength: 46,
+  // Длина ствола от пивота башни до конца видимого спрайта ствола 52 px
+  // (SpriteFactory SIZE.tankBarrel.w), вместе с barrelTipOffset = 52.
+  barrelLength: 48,
   // Смещение дула за конец ствола (используется сценой и планировщиком ИИ).
   barrelTipOffset: 4,
   hitRadius: 28,
@@ -456,10 +458,9 @@ export const CRATE = {
   medkitHeal: 25 * FLAT_HEAL_SCALE,
   // Пул наград оружейного ящика (расширяемый; новых оружий в срезе 7 нет).
   weaponRewards: [{ weaponId: 'shotgun', ammo: 2 }],
-  utilityIds: ['damage_x2', 'laser_sight', 'low_gravity'],
+  utilityIds: ['damage_x2', 'laser_sight'],
   utilities: {
     damageX2Multiplier: 2,
-    lowGravityScale: 0.5,
   },
   // Профиль взрыва ящика (ExplosionProfile из core/weapons.ts).
   blastRadius: 64,

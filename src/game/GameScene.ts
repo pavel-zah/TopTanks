@@ -28,6 +28,7 @@ import {
   SETTINGS_UI,
   SLOW_MOTION,
   TANK,
+  TERRAIN,
   TURN,
   TURN_TIMER_HUD,
   VIRTUAL_STICK,
@@ -43,8 +44,20 @@ import {
 } from './battleLoadout';
 import { BOT_PROFILES, getBotProfile } from './configs/bots';
 import { LEVELS } from './configs/levels';
-import { getBiomeForLevel } from './biomesConfig';
+import { getBiomeById, getBiomeForLevel } from './biomesConfig';
 import type { BiomeConfig } from './biomesConfig';
+import { generatePvpTerrain } from './TerrainGenerator';
+import {
+  PVP_COLORS,
+  PVP_TUNING,
+  clonePvpConfig,
+  getPvpSeriesWinner,
+  getPvpWinsNeeded,
+  hasAnyPvpCrateDrop,
+  isPvpSeriesComplete,
+  resolvePvpMaxHp,
+} from './pvpConfig';
+import type { PvpMatchConfig } from './pvpConfig';
 import type { BotProfile, LevelConfig, MechanicFlag, WeaponConfig } from './configs/types';
 import {
   generateWind,
@@ -81,7 +94,6 @@ import {
   chooseBotWeapon,
   createAimCorrectionState,
   getAiPhase,
-  getBotMuzzlePoint,
   getEffectiveMissStreak,
   getPhaseDamageMultiplier,
   getPhaseProfile,
@@ -114,13 +126,14 @@ import {
   collectCrateChain,
   expireUtilities,
   findCrateAt,
-  getEffectiveGravity,
+  getPvpCrateRainCount,
   getUtilityDamageMultiplier,
   getUtilityExpiry,
   isCratePicked,
   isUtilityActive,
   pickCrateKind,
   pickCrateSpawnX,
+  pickPvpCrateSpawn,
   pickUtility,
   pickWeaponReward,
   shouldSpawnCrate,
@@ -152,6 +165,20 @@ import {
   stickMoveDirection,
   stickOffsetFromAim,
 } from './core/virtualSticks';
+import {
+  barrelDirection,
+  barrelWorldRotationRad,
+  clampElevation,
+  computeMuzzlePoint,
+  computeTurretPivotPoint,
+  formatElevationLabel,
+  getElevationLimits,
+  sideFacing,
+  smoothElevationDeg,
+  stepElevationByInput,
+  turretLocalRotationRad,
+} from './core/tankAim';
+import type { ElevationLimits } from './core/tankAim';
 import { SETTING_KEYS, parseSettings, serializeSettings, toggleSetting } from './core/settings';
 import type { GameSettings, SettingKey } from './core/settings';
 import {
@@ -262,9 +289,6 @@ const UTILITY_HUD_NAMES: Readonly<Record<UtilityId, string>> = {
   get laser_sight() {
     return tr('ЛАЗЕР', 'LASER');
   },
-  get low_gravity() {
-    return tr('НИЗКАЯ ГРАВ.', 'LOW GRAV.');
-  },
 };
 
 const UTILITY_PICKUP_NAMES: Readonly<Record<UtilityId, string>> = {
@@ -273,9 +297,6 @@ const UTILITY_PICKUP_NAMES: Readonly<Record<UtilityId, string>> = {
   },
   get laser_sight() {
     return tr('ЛАЗЕРНЫЙ ПРИЦЕЛ', 'LASER SIGHT');
-  },
-  get low_gravity() {
-    return tr('НИЗКАЯ ГРАВИТАЦИЯ', 'LOW GRAVITY');
   },
 };
 
@@ -304,6 +325,150 @@ const WEAPON_SELECTOR_ANIM = {
   durationMs: 240,
   backdropAlpha: 0.42,
 } as const;
+
+// Все механики, доступные в локальном PvP (кампанийные уровни не ограничивают режим).
+const PVP_MECHANICS: readonly MechanicFlag[] = [
+  'movement_fuel',
+  'acid_zone',
+  'wind',
+  'barrels',
+  'crates',
+  'knockback',
+  'sudden_death',
+  'fall_damage',
+  'airstrikes',
+  'melee',
+  'mines',
+  'utilities',
+  'terraforming',
+  'turn_delay',
+];
+
+// Визуальные параметры PvP-обвязки боя: баннеры хода/раунда, маркеры P1/P2, чипы серии.
+const PVP_HUD_FX = {
+  bannerYRatio: 0.42,
+  bannerFontSize: 30,
+  bannerPaddingX: 28,
+  bannerPaddingY: 14,
+  bannerRadius: 12,
+  bannerFadeInMs: 120,
+  bannerFadeOutMs: 200,
+  roundTransitionMs: 1200,
+  markerOffsetY: 104,
+  markerTriangleHalf: 7,
+  markerTriangleHeight: 9,
+  markerStroke: '#0c101a',
+  markerTextSize: 13,
+  markerTextStroke: 3,
+  seriesChipSize: 6,
+  seriesChipGap: 2,
+  seriesChipBottomInset: 4,
+  seriesSeparatorWidth: 16,
+} as const;
+
+// Оформление экрана результата PvP-серии (дизайн-координаты 960×640).
+const PVP_RESULT_UI = {
+  shadeAlpha: 0.78,
+  cardWidth: 720,
+  cardHeight: 540,
+  cardRadius: 14,
+  cardEdgeDepth: 6,
+  titleY: -214,
+  titleFontSize: 40,
+  subtitleY: -174,
+  subtitleFontSize: 14,
+  scoreY: -114,
+  scoreFontSize: 58,
+  statRowWidth: 600,
+  statRowHeight: 44,
+  statRowYs: [-52, 0, 52] as const,
+  statRowRadius: 10,
+  statFontSize: 18,
+  buttonsY: 142,
+  buttonWidth: 212,
+  buttonHeight: 54,
+  buttonRadius: 12,
+  buttonFontSize: 16,
+  hintY: 214,
+  hintFontSize: 12,
+  popInMs: 200,
+  popInScale: 0.92,
+} as const;
+
+interface PvpSideStats {
+  shots: number;
+  currentShotDamage: number;
+  maxShotDamage: number;
+  acidDrops: number;
+  cratesCollected: number;
+}
+
+interface PvpSeriesScore {
+  p1: number;
+  p2: number;
+}
+
+interface PvpEndInfo {
+  winner: TurnSide;
+  score: PvpSeriesScore;
+  seriesComplete: boolean;
+}
+
+interface PendingBattleEnd {
+  metaPayload: BattleEndPayload | null;
+  pvp?: PvpEndInfo;
+}
+
+interface PendingMimicDetonation {
+  crate: CrateView;
+  x: number;
+  y: number;
+  owner: TurnSide;
+  remainingMs: number;
+}
+
+interface PvpBannerState {
+  text: string;
+  colorCss: string;
+  durationMs: number;
+  elapsedMs: number;
+}
+
+interface PendingPvpRoundTransition {
+  config: PvpMatchConfig;
+  remainingMs: number;
+}
+
+function createPvpSideStats(): PvpSideStats {
+  return {
+    shots: 0,
+    currentShotDamage: 0,
+    maxShotDamage: 0,
+    acidDrops: 0,
+    cratesCollected: 0,
+  };
+}
+
+function createPvpStatsRecord(): Record<TurnSide, PvpSideStats> {
+  return { player: createPvpSideStats(), enemy: createPvpSideStats() };
+}
+
+/** Случайный ненулевой ветер −10..+10, отличный от прошлого (модификатор «Ураганный ветер»). */
+function pickStormWind(previousWind: number | null): number {
+  const min: number = PVP_TUNING.stormWindMin;
+  const max: number = PVP_TUNING.stormWindMax;
+  const candidates: number[] = [];
+  for (let value = min; value <= max; value += 1) {
+    if (value === 0) continue;
+    if (value === previousWind) continue;
+    candidates.push(value);
+  }
+  if (candidates.length === 0) return min !== 0 ? min : 1;
+  const roll = Math.random();
+  const safeRoll = Number.isFinite(roll) ? Math.min(1 - Number.EPSILON, Math.max(0, roll)) : 0;
+  const index = Math.min(candidates.length - 1, Math.floor(safeRoll * candidates.length));
+  return candidates[Math.max(0, index)] ?? candidates[0]!;
+}
 
 function easeOutCubic(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
@@ -1107,11 +1272,6 @@ interface TankDestructionState {
   shadowStartScaleY: number;
 }
 
-/** Отложенный показ результата/emitBattleEnd после анимации гибели танка (S8). */
-interface PendingBattleEnd {
-  metaPayload: BattleEndPayload | null;
-}
-
 /** Горящая зона на земле (напалм/огненный шторм), живёт несколько ходов. */
 interface FireZoneView {
   x: number;
@@ -1126,6 +1286,8 @@ interface FireZoneView {
 
 interface WeaponSelectorRowView {
   weapon: WeaponConfig;
+  /** id оружия, для которого сейчас создана иконка строки (смена стороны PvP). */
+  iconWeaponId: string;
   background: Phaser.GameObjects.Graphics;
   stars: Phaser.GameObjects.Graphics;
   hitArea: Phaser.GameObjects.Rectangle;
@@ -1181,6 +1343,8 @@ interface BarrelView {
 
 interface CrateView {
   kind: CrateKind;
+  /** Мимик (PvP-ловушка): выглядит как kind, но взрывается при подборе. */
+  mimic: boolean;
   utilityId: UtilityId | null;
   weaponReward: WeaponReward | null;
   x: number;
@@ -1282,6 +1446,7 @@ export class GameScene extends Phaser.Scene {
   private playerMaxHp: number = TANK.maxHp;
   private enemyMaxHp: number = TANK.maxHp;
   private playerMaxFuel: number = MOVEMENT.maxFuel;
+  private enemyMaxFuel: number = MOVEMENT.maxFuel;
   private battleEnded = false;
   private level!: LevelConfig;
   private levelMechanics: ReadonlySet<MechanicFlag> = new Set();
@@ -1295,8 +1460,9 @@ export class GameScene extends Phaser.Scene {
   private settings: GameSettings = { ...SETTINGS.defaults };
   private settingsLoadToken = 0;
 
-  // «Призрак» прошлого выстрела игрока и таймер хода (срез 9).
+  // «Призрак» прошлого выстрела игрока/стороны и таймер хода (срез 9).
   private lastPlayerShot: LastPlayerShot | null = null;
+  private lastEnemyShot: LastPlayerShot | null = null;
   private turnTimeLeftMs = 0;
   private turnTimerUiAccum = 0;
   private turnTimerFired = false;
@@ -1320,6 +1486,7 @@ export class GameScene extends Phaser.Scene {
   private enemyWeapon!: WeaponConfig;
   /** Доступный игроку ростер боевых конфигов (legacy — 3 базовые, мета — открытые пушки танка). */
   private playerWeapons: readonly WeaponConfig[] = WEAPONS;
+  private enemyWeapons: readonly WeaponConfig[] = WEAPONS;
   private playerAmmo!: Record<string, number>;
   private enemyAmmo!: Record<string, number>;
   private wind = 0;
@@ -1327,6 +1494,14 @@ export class GameScene extends Phaser.Scene {
   /** Накопленное реальное время анимации HUD-ветра (мс); сбрасывается на смене ветра. */
   private windAnimMs = 0;
   private playerFuel: number = MOVEMENT.maxFuel;
+  private enemyFuel: number = MOVEMENT.maxFuel;
+  private pvpStats: Record<TurnSide, PvpSideStats> = createPvpStatsRecord();
+  private pvpSeriesScore: PvpSeriesScore = { p1: 0, p2: 0 };
+  private pvpWinner: TurnSide | null = null;
+  /** Отложенные взрывы мимиков (по реальному delta кадра, не по game time). */
+  private pendingPvPMimics: PendingMimicDetonation[] = [];
+  private pvpRoundTransition: PendingPvpRoundTransition | null = null;
+  private pvpBannerState: PvpBannerState | null = null;
   private moveLeftHeld = false;
   private moveRightHeld = false;
   private readonly previewMotion: ProjectileMotion = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -1337,6 +1512,11 @@ export class GameScene extends Phaser.Scene {
   private playerPower: number = AIM.defaultPower;
   private enemyAngle: number = AIM.defaultAngle;
   private enemyPower: number = AIM.defaultPower;
+  /** Отображаемый (плавно ведомый) угол возвышения ствола каждой стороны, градусы. */
+  private displayElevationDeg: Record<TurnSide, number> = {
+    player: AIM.defaultAngle,
+    enemy: AIM.defaultAngle,
+  };
   private enemyDamageMultiplier = 1;
 
   // ИИ (срез 8): пристрелка, читаемая цепочка хода и её визуальные элементы.
@@ -1513,6 +1693,27 @@ export class GameScene extends Phaser.Scene {
   private resultView: ResultViewState | null = null;
   private localeUnsub: (() => void) | null = null;
 
+  // PvP-обвязка боя: серия/результат, маркеры P1/P2, баннер хода/раунда.
+  private pvpResultLayer: Phaser.GameObjects.Container | null = null;
+  private pvpResultShade: Phaser.GameObjects.Graphics | null = null;
+  private pvpResultCard: Phaser.GameObjects.Container | null = null;
+  private pvpResultCardGraphics: Phaser.GameObjects.Graphics | null = null;
+  private pvpResultStatsGraphics: Phaser.GameObjects.Graphics | null = null;
+  private pvpResultTitle: Phaser.GameObjects.Text | null = null;
+  private pvpResultSubtitle: Phaser.GameObjects.Text | null = null;
+  private pvpResultScore: Phaser.GameObjects.Text | null = null;
+  private pvpResultStatTexts: Phaser.GameObjects.Text[] = [];
+  private pvpResultHint: Phaser.GameObjects.Text | null = null;
+  private pvpResultButtons: Button3D[] = [];
+  private pvpResultLocked = false;
+  private pvpMarkersGraphics: Phaser.GameObjects.Graphics | null = null;
+  private pvpMarkerP1Text: Phaser.GameObjects.Text | null = null;
+  private pvpMarkerP2Text: Phaser.GameObjects.Text | null = null;
+  private pvpSeriesGraphics: Phaser.GameObjects.Graphics | null = null;
+  private pvpBannerRoot: Phaser.GameObjects.Container | null = null;
+  private pvpBannerGraphics: Phaser.GameObjects.Graphics | null = null;
+  private pvpBannerText: Phaser.GameObjects.Text | null = null;
+
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private fireKey!: Phaser.Input.Keyboard.Key;
@@ -1555,7 +1756,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.loadLevelState();
-    this.biome = getBiomeForLevel(this.getBattleBiomeLevelNumber());
+    const pvpConfig = this.pvpConfig;
+    this.biome = pvpConfig
+      ? (getBiomeById(pvpConfig.biomeId) ?? getBiomeForLevel(1))
+      : getBiomeForLevel(this.getBattleBiomeLevelNumber());
     this.resetState();
 
     // Viewport-инфраструктура до создания фона: BackgroundRenderer запоминает scroll камеры.
@@ -1563,19 +1767,30 @@ export class GameScene extends Phaser.Scene {
 
     this.background = new BackgroundRenderer(this, this.biome);
 
-    this.terrain = new TerrainMask();
+    const pvpLayout = pvpConfig ? generatePvpTerrain(pvpConfig.terrainPreset) : null;
+    this.terrain = pvpLayout ? pvpLayout.mask : new TerrainMask();
     this.terrainRenderer = new TerrainRenderer(this, this.terrain, this.biome.terrain);
     this.acidRenderer = new AcidRenderer(this, this.terrain.acidTopY, this.biome.liquid);
     this.biomeProps = new BiomePropsRenderer(this, this.biome, this.terrain);
     if (this.hasMechanic('barrels')) {
-      this.createBarrels();
+      this.createBarrels(pvpLayout ? pvpLayout.barrels.map((barrel) => barrel.x) : undefined);
     } else {
       this.barrels = [];
     }
 
-    this.playerTank = this.createTankView(TANK.playerX, 'player');
-    this.enemyTank = this.createTankView(TANK.enemyX, 'enemy');
-    this.updateTurretAngles();
+    const spawnP1 = pvpLayout?.spawnP1;
+    const spawnP2 = pvpLayout?.spawnP2;
+    this.playerTank = this.createTankView(
+      spawnP1?.x ?? TANK.playerX,
+      'player',
+      spawnP1?.y,
+    );
+    this.enemyTank = this.createTankView(
+      spawnP2?.x ?? TANK.enemyX,
+      'enemy',
+      spawnP2?.y,
+    );
+    this.updateTurretVisuals(0);
 
     this.vfx = new VfxManager(this, { isShakeEnabled: () => this.settings.shake });
     // S8: эффекты повреждений и гибели танков (обычный + аддитивный слой поверх VFX).
@@ -1593,6 +1808,8 @@ export class GameScene extends Phaser.Scene {
     this.createHud();
     this.createOverlays();
     this.createResultLayer();
+    this.createPvpResultLayer();
+    this.createPvpMarkers();
     // Раскладываем HUD/оверлеи/результат под текущий размер окна (и safe-area).
     this.applyViewportLayout();
     this.bindInput();
@@ -1602,6 +1819,9 @@ export class GameScene extends Phaser.Scene {
     this.updateWeaponHud();
     this.updateUtilityHud();
     this.updateTurnTimerHud();
+    this.updatePvpSeriesHud();
+    this.drawPvpTankMarkers();
+    this.applyPvpTextStyles();
     if (!this.meta) {
       // Legacy-режим: старые настройки Phaser через PlatformAdapter.
       // В мета-режиме источник правды — GameSettings из HTML-меню (battleBridge).
@@ -1649,6 +1869,7 @@ export class GameScene extends Phaser.Scene {
     // S8: огонь/дым/гибель танков идут по реальному delta (не зависят от hitstop/slow-mo).
     this.updateTankFx(delta);
     this.updatePendingBattleEndReveal(delta);
+    this.updatePvpTimedEffects(delta);
 
     // Импульс зума и Hit Flash идут по реальному времени и не прерываются hitstop.
     this.updateCameraZoomImpulse(delta);
@@ -1685,12 +1906,40 @@ export class GameScene extends Phaser.Scene {
       this.checkRetreatInterrupt();
     }
     this.updateWeaponHazards();
+    if (
+      this.isPvp &&
+      this.turn.state === TURN_STATE.PLAYER_CONTROL &&
+      (this.playerHp <= 0 || this.enemyHp <= 0)
+    ) {
+      // Гибель активной стороны от мины/ hazard в её ход не оставляет бой без конца хода.
+      this.turn.beginProjectile();
+      this.turn.beginRetreat();
+      this.finishTurn();
+    }
+    this.drawPvpTankMarkers();
 
-    if (this.isPlayerControl()) {
+    const playerControlling = this.isPlayerControl();
+    if (playerControlling) {
       this.handleWeaponInput();
       this.handleAimInput(dt);
       this.handleMovement(dt);
-      this.updatePlayerTurret(dt);
+    } else if (this.turn.state === TURN_STATE.PROJECTILE_SIM && this.hasActiveAttack()) {
+      this.updateAttack(dt);
+    } else if (this.turn.state === TURN_STATE.RETREAT && this.canPlayerMove()) {
+      // В отступлении игрок может только доехать остатком топлива.
+      this.handleMovement(dt);
+    } else if (
+      !this.isPvp &&
+      this.turn.state === TURN_STATE.PLAYER_CONTROL &&
+      this.turn.activeSide === 'enemy'
+    ) {
+      this.updateBotTurn(dt);
+    }
+
+    // Башни обеих сторон следуют за скалярным углом возвышения уже после наклона корпуса.
+    this.updateTurretVisuals(dt);
+
+    if (playerControlling && this.isPlayerControl()) {
       this.updateAimText();
       this.drawTrajectory();
 
@@ -1698,21 +1947,11 @@ export class GameScene extends Phaser.Scene {
         !this.isWeaponSelectorBlocking() &&
         Phaser.Input.Keyboard.JustDown(this.fireKey)
       ) {
-        this.launchShot('player');
+        this.launchShot(this.turn.activeSide);
       }
       if (this.isPlayerControl()) {
         this.updateTurnTimer(simDelta);
       }
-    } else if (this.turn.state === TURN_STATE.PROJECTILE_SIM && this.hasActiveAttack()) {
-      this.updateAttack(dt);
-    } else if (this.turn.state === TURN_STATE.RETREAT && this.canPlayerMove()) {
-      // В отступлении игрок может только доехать остатком топлива.
-      this.handleMovement(dt);
-    } else if (
-      this.turn.state === TURN_STATE.PLAYER_CONTROL &&
-      this.turn.activeSide === 'enemy'
-    ) {
-      this.updateBotTurn(dt);
     }
 
     // Камера обновляется после физики: видит актуальные танк, снаряды и взрывы.
@@ -1741,7 +1980,7 @@ export class GameScene extends Phaser.Scene {
   /** Запуск боя текущего уровня из меню: аналитика + первый ход. */
   private startBattle(): void {
     this.resetBattleStats();
-    if (this.meta) {
+    if (this.meta && !this.isPvp) {
       this.metaStats.startedAtMs = Date.now();
     }
     const tutorial = this.tutorialState !== null;
@@ -1760,8 +1999,9 @@ export class GameScene extends Phaser.Scene {
     this.beginTurn();
   }
 
-  /** id уровня для аналитики: в мета-режиме — номер уровня кампании level_N. */
+  /** id уровня для аналитики: в PvP — local_pvp, в мета-кампании — level_N. */
   private getAnalyticsLevelId(): string {
+    if (this.isPvp) return 'local_pvp';
     return this.meta ? `level_${this.meta.request.campaignLevel}` : this.level.id;
   }
 
@@ -1787,7 +2027,9 @@ export class GameScene extends Phaser.Scene {
       throw new Error('В configs/levels.ts нет ни одного уровня.');
     }
     this.level = level;
-    this.levelMechanics = new Set(level.enabledMechanics);
+    this.levelMechanics = this.isPvp
+      ? new Set(PVP_MECHANICS)
+      : new Set(level.enabledMechanics);
     const profileId = level.botProfiles[0] ?? 'sniper';
     this.botProfile = getBotProfile(profileId) ?? BOT_PROFILES[0];
     this.aiPhase = getAiPhase(this.campaign.wins);
@@ -1817,8 +2059,43 @@ export class GameScene extends Phaser.Scene {
 
     const bazooka = this.loadWeapon();
     this.playerWeapons = WEAPONS;
+    this.enemyWeapons = WEAPONS;
     this.playerWeapon = bazooka;
-    if (this.meta && this.loadout) {
+    this.enemyWeapon = bazooka;
+    this.playerMaxHp = TANK.maxHp;
+    this.enemyMaxHp = Math.max(1, Math.round(TANK.maxHp * enemyHpMultiplier));
+    this.playerMaxFuel = MOVEMENT.maxFuel;
+    this.enemyMaxFuel = MOVEMENT.maxFuel;
+
+    const pvp = this.meta?.pvp ?? null;
+    if (pvp) {
+      // PvP 1v1: у каждой стороны свой танк, ростер из 6 пушек и запас топлива/HP.
+      const config = pvp.config;
+      const fairPlay = config.fairPlayStats !== false;
+      const p1Loadout = pvp.player1Loadout;
+      const p2Loadout = pvp.player2Loadout;
+      const p1BaseMaxHp = fairPlay
+        ? TANK.maxHp
+        : Math.max(1, Math.round(p1Loadout.stats.maxHp));
+      const p2BaseMaxHp = fairPlay
+        ? TANK.maxHp
+        : Math.max(1, Math.round(p2Loadout.stats.maxHp));
+      // Модификаторы «Двойная броня» (×2) и «1 HP»: приоритет oneHpMode, см. resolvePvpMaxHp.
+      this.playerMaxHp = resolvePvpMaxHp(p1BaseMaxHp, config.modifiers);
+      this.enemyMaxHp = resolvePvpMaxHp(p2BaseMaxHp, config.modifiers);
+      this.playerMaxFuel = fairPlay
+        ? MOVEMENT.maxFuel
+        : Math.max(1, Math.round(p1Loadout.stats.maxFuelPerTurn));
+      this.enemyMaxFuel = fairPlay
+        ? MOVEMENT.maxFuel
+        : Math.max(1, Math.round(p2Loadout.stats.maxFuelPerTurn));
+      const p1Roster = p1Loadout.weapons.map((entry) => entry.battleConfig);
+      const p2Roster = p2Loadout.weapons.map((entry) => entry.battleConfig);
+      if (p1Roster.length > 0) this.playerWeapons = p1Roster;
+      if (p2Roster.length > 0) this.enemyWeapons = p2Roster;
+      this.playerWeapon = p1Loadout.startingWeapon.battleConfig;
+      this.enemyWeapon = p2Loadout.startingWeapon.battleConfig;
+    } else if (this.meta && this.loadout) {
       // Единый BattleLoadout: HP/топливо берём из итоговых статов, ростер — открытые пушки танка.
       this.playerMaxHp = Math.max(1, Math.round(this.loadout.stats.maxHp));
       this.playerMaxFuel = Math.max(1, Math.round(this.loadout.stats.maxFuelPerTurn));
@@ -1834,17 +2111,13 @@ export class GameScene extends Phaser.Scene {
       this.playerMaxHp = Math.max(1, Math.round(TANK.maxHp * hpMultiplier));
       this.playerMaxFuel = Math.max(1, Math.round(MOVEMENT.maxFuel * fuelMultiplier));
       this.playerWeapon = getWeaponConfig(this.meta.battleWeaponId) ?? bazooka;
-    } else {
-      this.playerMaxHp = TANK.maxHp;
-      this.playerMaxFuel = MOVEMENT.maxFuel;
     }
     if (this.tutorialState) {
       // Туториал всегда стреляет стартовой базукой (автонаводка + ваншот).
       this.playerWeapon = bazooka;
     }
-    this.enemyWeapon = bazooka;
     this.playerAmmo = createWeaponAmmo(this.playerWeapons);
-    this.enemyAmmo = createWeaponAmmo(WEAPONS);
+    this.enemyAmmo = createWeaponAmmo(this.enemyWeapons);
     this.turn = new TurnStateMachine('player');
     this.projectiles = [];
     this.bombs = [];
@@ -1862,13 +2135,19 @@ export class GameScene extends Phaser.Scene {
     this.playerPower = AIM.defaultPower;
     this.enemyAngle = AIM.defaultAngle;
     this.enemyPower = AIM.defaultPower;
-    this.enemyDamageMultiplier =
-      getPhaseDamageMultiplier(this.aiPhase) *
-      (this.meta ? safeMultiplier(this.meta.request.enemyScaling.damageMultiplier) : 1);
+    this.displayElevationDeg = {
+      player: clampElevation(AIM.defaultAngle, this.getSideAimLimits('player')),
+      enemy: clampElevation(AIM.defaultAngle, this.getSideAimLimits('enemy')),
+    };
+    this.enemyDamageMultiplier = this.isPvp
+      ? 1
+      : getPhaseDamageMultiplier(this.aiPhase) *
+        (this.meta ? safeMultiplier(this.meta.request.enemyScaling.damageMultiplier) : 1);
     this.wind = 0;
     this.previousWind = null;
     this.windAnimMs = 0;
     this.playerFuel = this.playerMaxFuel;
+    this.enemyFuel = this.enemyMaxFuel;
     this.moveLeftHeld = false;
     this.moveRightHeld = false;
     this.barrels = [];
@@ -1894,6 +2173,36 @@ export class GameScene extends Phaser.Scene {
     this.battleEnded = false;
     this.resetBattleStats();
     this.lastPlayerShot = null;
+    this.lastEnemyShot = null;
+    const pvpScore = this.pvpConfig?.seriesScore;
+    this.pvpSeriesScore = pvpScore
+      ? { p1: Math.max(0, Math.floor(pvpScore.p1) || 0), p2: Math.max(0, Math.floor(pvpScore.p2) || 0) }
+      : { p1: 0, p2: 0 };
+    this.pvpWinner = null;
+    this.pendingPvPMimics = [];
+    this.pvpRoundTransition = null;
+    this.pvpBannerState = null;
+    this.pendingBattleEnd = null;
+    this.battleEndRevealRemainingMs = 0;
+    this.pvpResultLocked = false;
+    this.pvpResultLayer = null;
+    this.pvpResultShade = null;
+    this.pvpResultCard = null;
+    this.pvpResultCardGraphics = null;
+    this.pvpResultStatsGraphics = null;
+    this.pvpResultTitle = null;
+    this.pvpResultSubtitle = null;
+    this.pvpResultScore = null;
+    this.pvpResultStatTexts = [];
+    this.pvpResultHint = null;
+    this.pvpResultButtons = [];
+    this.pvpMarkersGraphics = null;
+    this.pvpMarkerP1Text = null;
+    this.pvpMarkerP2Text = null;
+    this.pvpSeriesGraphics = null;
+    this.pvpBannerRoot = null;
+    this.pvpBannerGraphics = null;
+    this.pvpBannerText = null;
     this.turnTimeLeftMs = 0;
     this.turnTimerUiAccum = 0;
     this.turnTimerFired = false;
@@ -1926,6 +2235,7 @@ export class GameScene extends Phaser.Scene {
   private resetBattleStats(): void {
     this.battleStats = { shotsFired: 0, shotsHit: 0, damageDealt: 0 };
     this.shotHitCounted = false;
+    this.pvpStats = createPvpStatsRecord();
     this.metaStats = createEmptyMetaBattleStats();
     this.metaShotDealtDamage = false;
     this.metaShotIsFirst = false;
@@ -1953,27 +2263,166 @@ export class GameScene extends Phaser.Scene {
     return weapon;
   }
 
+  /** Активный локальный PvP-режим (конфиг матча пришёл из PvP-лобби). */
+  private get isPvp(): boolean {
+    return this.meta?.pvp !== undefined;
+  }
+
+  /** Конфиг текущего PvP-матча или null в кампании/legacy. */
+  private get pvpConfig(): PvpMatchConfig | null {
+    return this.meta?.pvp?.config ?? null;
+  }
+
+  /** Сторона, которой сейчас управляет человек (в PvP — активная, в кампании — игрок). */
+  private getControlledSide(): TurnSide {
+    return this.isPvp ? (this.turn?.activeSide ?? 'player') : 'player';
+  }
+
+  /** Управляет ли человек этой стороной (в PvP — обе стороны hotseat). */
+  private isHumanSide(side: TurnSide): boolean {
+    return this.isPvp || side === 'player';
+  }
+
+  /** Лоадаут стороны: в PvP у каждого свой, в кампании — только у игрока. */
+  private getSideLoadout(side: TurnSide): BattleLoadout | null {
+    const pvp = this.meta?.pvp;
+    if (pvp) return side === 'player' ? pvp.player1Loadout : pvp.player2Loadout;
+    return side === 'player' ? this.loadout : null;
+  }
+
+  /** Запись ростера стороны для боевого конфига оружия (уровень, мета-id). */
+  private getWeaponEntryForSide(side: TurnSide, weaponId: string): LoadoutWeapon | null {
+    const loadout = this.getSideLoadout(side);
+    if (!loadout) return null;
+    return (
+      loadout.weapons.find(
+        (entry) => entry.battleId === weaponId || entry.id === weaponId,
+      ) ?? null
+    );
+  }
+
+  private getPlayerWeaponEntry(weaponId: string): LoadoutWeapon | null {
+    return this.getWeaponEntryForSide(this.isPvp ? this.getControlledSide() : 'player', weaponId);
+  }
+
+  /** Ростер оружия стороны (в PvP у каждой стороны свой танк и 6 пушек). */
+  private getSideWeapons(side: TurnSide): readonly WeaponConfig[] {
+    return side === 'player' ? this.playerWeapons : this.enemyWeapons;
+  }
+
+  private getSideWeapon(side: TurnSide): WeaponConfig {
+    return side === 'player' ? this.playerWeapon : this.enemyWeapon;
+  }
+
+  private setSideWeapon(side: TurnSide, weapon: WeaponConfig): void {
+    if (side === 'player') {
+      this.playerWeapon = weapon;
+    } else {
+      this.enemyWeapon = weapon;
+    }
+  }
+
+  private getSideAmmo(side: TurnSide): Record<string, number> {
+    return side === 'player' ? this.playerAmmo : this.enemyAmmo;
+  }
+
+  private getSideAngle(side: TurnSide): number {
+    return side === 'player' ? this.playerAngle : this.enemyAngle;
+  }
+
+  private setSideAngle(side: TurnSide, angle: number): void {
+    if (side === 'player') {
+      this.playerAngle = angle;
+    } else {
+      this.enemyAngle = angle;
+    }
+  }
+
+  private getSidePower(side: TurnSide): number {
+    return side === 'player' ? this.playerPower : this.enemyPower;
+  }
+
+  private setSidePower(side: TurnSide, power: number): void {
+    if (side === 'player') {
+      this.playerPower = power;
+    } else {
+      this.enemyPower = power;
+    }
+  }
+
+  private getSideFuel(side: TurnSide): number {
+    return side === 'player' ? this.playerFuel : this.enemyFuel;
+  }
+
+  private setSideFuel(side: TurnSide, fuel: number): void {
+    if (side === 'player') {
+      this.playerFuel = fuel;
+    } else {
+      this.enemyFuel = fuel;
+    }
+  }
+
+  private getSideMaxFuel(side: TurnSide): number {
+    return side === 'player' ? this.playerMaxFuel : this.enemyMaxFuel;
+  }
+
+  private getSideUtilities(side: TurnSide): ActiveUtility[] {
+    return side === 'player' ? this.playerUtilities : this.enemyUtilities;
+  }
+
+  private setSideUtilities(side: TurnSide, utilities: ActiveUtility[]): void {
+    if (side === 'player') {
+      this.playerUtilities = utilities;
+    } else {
+      this.enemyUtilities = utilities;
+    }
+  }
+
+  private getSideLastShot(side: TurnSide): LastPlayerShot | null {
+    return side === 'player' ? this.lastPlayerShot : this.lastEnemyShot;
+  }
+
+  private setSideLastShot(side: TurnSide, shot: LastPlayerShot): void {
+    if (side === 'player') {
+      this.lastPlayerShot = shot;
+    } else {
+      this.lastEnemyShot = shot;
+    }
+  }
+
+  /** Собирает актуальный PvP-конфиг с текущим счётом серии (для реванша/выхода). */
+  private getPvpConfigWithScore(): PvpMatchConfig | null {
+    const config = this.pvpConfig;
+    if (!config) return null;
+    const next = clonePvpConfig(config);
+    next.seriesScore = { ...this.pvpSeriesScore };
+    return next;
+  }
+
+  /** Наземный переходный статус стороны (в PvP обе стороны — люди). */
+  private getPvpSideLabel(side: TurnSide): string {
+    return side === 'player'
+      ? tr('ИГРОК 1', 'PLAYER 1')
+      : tr('ИГРОК 2', 'PLAYER 2');
+  }
+
   /** Актуальные боевые модификаторы: из BattleLoadout, иначе из запроса сессии. */
   private getActiveModifiers(): BattleModifiers | null {
     if (!this.meta) return null;
     return this.loadout?.modifiers ?? this.meta.request.modifiers;
   }
 
-  /** Запись ростера для боевого конфига оружия (уровень прокачки, мета-id). */
-  private getPlayerWeaponEntry(weaponId: string): LoadoutWeapon | null {
-    if (!this.loadout) return null;
-    return (
-      this.loadout.weapons.find(
-        (entry) => entry.battleId === weaponId || entry.id === weaponId,
-      ) ?? null
-    );
-  }
-
   /** Танк из SVG-спрайтов SpriteFactory: корпус, башня, ствол и отдельная контактная тень. */
-  private createTankView(x: number, side: TankSide): TankView {
-    const surfaceY = this.terrain.surfaceYAt(x);
-    const tankId =
-      side === 'player' ? (this.loadout?.tankId ?? this.meta?.request.tankId) : undefined;
+  private createTankView(x: number, side: TankSide, yOverride?: number): TankView {
+    const surfaceY = yOverride ?? this.terrain.surfaceYAt(x);
+    const pvp = this.meta?.pvp;
+    const tankId = pvp
+      ? side === 'player'
+        ? pvp.player1Loadout.tankId
+        : pvp.player2Loadout.tankId
+      : side === 'player'
+        ? (this.loadout?.tankId ?? this.meta?.request.tankId)
+        : undefined;
     const sprites = SpriteFactory.createTank(this, side, tankId);
     sprites.root.setPosition(x, surfaceY);
     sprites.shadow.setPosition(x, surfaceY + TANK_FX.shadowOffsetY);
@@ -1996,7 +2445,7 @@ export class GameScene extends Phaser.Scene {
       idlePhase: side === 'player' ? 0 : TANK_FX.enemyIdlePhase,
       landSquashTween: null,
     };
-    if (side === 'player' && this.getActiveModifiers()?.goldenSkin) {
+    if (!this.isPvp && side === 'player' && this.getActiveModifiers()?.goldenSkin) {
       this.applyGoldenSkin(tank);
     }
     return tank;
@@ -2033,10 +2482,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Стартовые взрывные бочки на поверхности рельефа (SVG-спрайт). */
-  private createBarrels(): void {
+  private createBarrels(xs?: readonly number[]): void {
     this.barrels = [];
-    for (const position of BARREL.positions) {
-      const x = position.x;
+    const positions = xs ?? BARREL.positions.map((position) => position.x);
+    for (const x of positions) {
       const y = this.terrain.surfaceYAt(x) - BARREL.height / 2;
       const root = this.createBarrelView(x, y);
       this.barrels.push({
@@ -2060,6 +2509,10 @@ export class GameScene extends Phaser.Scene {
   private spawnCrateIfDue(): void {
     if (this.turn.state !== TURN_STATE.TURN_START) return;
     if (!this.hasMechanic('crates')) return;
+    if (this.isPvp) {
+      this.spawnPvpCratesIfDue();
+      return;
+    }
     const activeCount = this.crates.filter((crate) => crate.alive).length;
     if (!shouldSpawnCrate(this.turn.turnNumber, activeCount)) return;
 
@@ -2081,7 +2534,7 @@ export class GameScene extends Phaser.Scene {
             CRATE.spawnMinX,
             CRATE.spawnMaxX,
           );
-    const crate = this.createCrateView(kind, utilityId, weaponReward, x, CRATE.spawnY);
+    const crate = this.createCrateView(kind, utilityId, weaponReward, x, CRATE.spawnY, false);
     this.crates.push(crate);
     analytics.track('crate_spawned', {
       kind,
@@ -2091,6 +2544,52 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * PvP-дроп ящиков: «Ливень коробок» роняет 2 ящика каждый ход,
+   * иначе — обычное расписание shouldSpawnCrate; фильтр и мимики учитываются.
+   */
+  private spawnPvpCratesIfDue(): void {
+    const config = this.pvpConfig;
+    if (!config) return;
+    const filter = config.crateFilter;
+    if (!hasAnyPvpCrateDrop(filter)) return;
+
+    let count = 0;
+    if (config.modifiers.crateRain) {
+      count = getPvpCrateRainCount(filter);
+    } else {
+      const activeCount = this.crates.filter((crate) => crate.alive).length;
+      if (shouldSpawnCrate(this.turn.turnNumber, activeCount)) count = 1;
+    }
+
+    for (let i = 0; i < count; i += 1) {
+      const spawn = pickPvpCrateSpawn(filter);
+      if (!spawn) return;
+      const kind = spawn.kind;
+      const mimic = spawn.mimic;
+      const utilityId = !mimic && kind === 'utility' ? pickUtility() : null;
+      const weaponReward =
+        !mimic && kind === 'weapon' ? pickWeaponReward(CRATE.weaponRewards) : null;
+      const x = pickCrateSpawnX();
+      const crate = this.createCrateView(
+        kind,
+        utilityId,
+        weaponReward,
+        x,
+        CRATE.spawnY,
+        mimic,
+      );
+      this.crates.push(crate);
+      analytics.track('crate_spawned', {
+        kind,
+        mimic,
+        turn: this.turn.turnNumber,
+        x: Math.round(x),
+        wind: this.wind,
+      });
+    }
+  }
+
   /** Ящик из SVG-спрайтов SpriteFactory: корпус по типу и купол парашюта со стропами. */
   private createCrateView(
     kind: CrateKind,
@@ -2098,11 +2597,13 @@ export class GameScene extends Phaser.Scene {
     weaponReward: WeaponReward | null,
     x: number,
     y: number,
+    mimic: boolean = false,
   ): CrateView {
     const sprites = SpriteFactory.createCrate(this, kind, x, y);
 
     return {
       kind,
+      mimic,
       utilityId,
       weaponReward,
       x,
@@ -2153,10 +2654,32 @@ export class GameScene extends Phaser.Scene {
 
   private pickupCrate(crate: CrateView, side: TurnSide): void {
     if (!crate.alive || crate.pending) return;
+    if (this.isPvp && crate.mimic) {
+      // Мимик: визуально обычный ящик, но при подборе не даёт эффект, а через
+      // PVP_TUNING.mimicTrapDelayMs взрывается (по реальному delta в update).
+      crate.alive = false;
+      this.pendingPvPMimics.push({
+        crate,
+        x: crate.x,
+        y: crate.y,
+        owner: side,
+        remainingMs: PVP_TUNING.mimicTrapDelayMs,
+      });
+      audio.playSfx('pickup');
+      const trapX = crate.x;
+      const trapY = crate.y - CRATE.height / 2 - CRATE_FX.pickupTextOffsetY;
+      this.spawnPickupText(trapX, trapY, tr('ЛОВУШКА!', 'TRAP!'), '#ff6b6b');
+      analytics.track('crate_picked', { kind: 'mimic', side });
+      return;
+    }
     crate.alive = false;
-    if (this.meta && side === 'player') {
-      this.metaStats.cratesCollected += 1;
-      this.emitBattleProgressEvent({ type: 'crate_collected' });
+    if (!this.isPvp) {
+      if (this.meta && side === 'player') {
+        this.metaStats.cratesCollected += 1;
+        this.emitBattleProgressEvent({ type: 'crate_collected' });
+      }
+    } else {
+      this.pvpStats[side].cratesCollected += 1;
     }
     this.tweens.killTweensOf(crate.root);
     crate.root.destroy();
@@ -2191,12 +2714,12 @@ export class GameScene extends Phaser.Scene {
     y: number,
   ): void {
     if (!reward) return;
-    const ammo = side === 'player' ? this.playerAmmo : this.enemyAmmo;
+    const ammo = this.getSideAmmo(side);
     const current = ammo[reward.weaponId] ?? 0;
     if (current !== -1) {
       ammo[reward.weaponId] = Math.max(0, current) + reward.ammo;
     }
-    if (side === 'player') {
+    if (side === this.getControlledSide()) {
       this.ensurePlayerWeaponAvailable();
       this.updateWeaponHud();
     }
@@ -2228,12 +2751,13 @@ export class GameScene extends Phaser.Scene {
       this.turn.activeSide,
       side,
     );
-    if (side === 'player') {
-      this.playerUtilities = addUtility(this.playerUtilities, utilityId, expiresAfterTurn);
-      this.updateUtilityHud();
-    } else {
-      this.enemyUtilities = addUtility(this.enemyUtilities, utilityId, expiresAfterTurn);
-    }
+    const utilities = addUtility(
+      this.getSideUtilities(side),
+      utilityId,
+      expiresAfterTurn,
+    );
+    this.setSideUtilities(side, utilities);
+    this.updateUtilityHud();
     this.spawnPickupText(x, y, UTILITY_PICKUP_NAMES[utilityId], CRATE_TEXT_COLORS.utility);
     analytics.track('crate_picked', {
       kind: 'utility',
@@ -2250,13 +2774,14 @@ export class GameScene extends Phaser.Scene {
 
   /** Строка активных утилит в HUD (пустая, если ничего не активно). */
   private updateUtilityHud(): void {
+    const side = this.getControlledSide();
     const names: string[] = [];
-    for (const utility of this.playerUtilities) {
+    for (const utility of this.getSideUtilities(side)) {
       if (this.turn.turnNumber <= utility.expiresAfterTurn) {
         names.push(UTILITY_HUD_NAMES[utility.id]);
       }
     }
-    if (this.meta && this.metaPlayerShield > 0) {
+    if (!this.isPvp && this.meta && this.metaPlayerShield > 0) {
       names.push(
         tr(
           `ЩИТ ${formatBattleNumber(Math.round(this.metaPlayerShield))}`,
@@ -2540,6 +3065,10 @@ export class GameScene extends Phaser.Scene {
       this.resultLayer.setPosition(baseX, baseY);
       this.resultLayer.setScale(rootScaleX, rootScaleY);
     }
+    if (this.pvpResultLayer) {
+      this.pvpResultLayer.setPosition(baseX, baseY);
+      this.pvpResultLayer.setScale(rootScaleX, rootScaleY);
+    }
   }
 
   /**
@@ -2660,7 +3189,11 @@ export class GameScene extends Phaser.Scene {
 
   /** Число строк селектора: открытые пушки танка в мете, 3 базовые в legacy. */
   private getPlayerWeaponRowCount(): number {
-    return Math.max(1, this.playerWeapons.length);
+    return Math.max(
+      1,
+      this.playerWeapons.length,
+      this.isPvp ? this.enemyWeapons.length : 0,
+    );
   }
 
   private hudScaleKey(): string {
@@ -2731,6 +3264,8 @@ export class GameScene extends Phaser.Scene {
     this.updateFuelHud();
     this.updateTurnTimerHud();
     this.drawPowerScaleHud();
+    this.updatePvpSeriesHud();
+    if (this.pvpBannerState) this.drawPvpBannerFrame();
     this.updateStickVisuals();
     this.refreshTutorialOverlay();
     this.applyTextResolutionTo(this.hudRoot, this.desiredHudTextResolution());
@@ -2817,7 +3352,7 @@ export class GameScene extends Phaser.Scene {
       scheme: 'fireAction',
       enabled: this.fireButtonEnabled,
       onClick: () => {
-        if (this.isPlayerControl()) this.launchShot('player');
+        if (this.isPlayerControl()) this.launchShot(this.turn.activeSide);
       },
     });
     this.viewButton3D = create3DButton(this, {
@@ -2847,6 +3382,9 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.weaponSelectorRoot) {
       this.hudRoot.bringToTop(this.weaponSelectorRoot);
+    }
+    if (this.pvpBannerRoot) {
+      this.hudRoot.bringToTop(this.pvpBannerRoot);
     }
   }
 
@@ -2967,6 +3505,15 @@ export class GameScene extends Phaser.Scene {
         this.desiredOverlayTextResolution(stage, metrics),
       );
     }
+    if (this.pvpResultLayer) {
+      if (this.pvpResultShade) {
+        this.drawOverlayShade(this.pvpResultShade, PVP_RESULT_UI.shadeAlpha, stage);
+      }
+      this.applyTextResolutionTo(
+        this.pvpResultLayer,
+        this.desiredOverlayTextResolution(stage, metrics),
+      );
+    }
     const res = this.desiredOverlayTextResolution(stage, metrics);
     for (const layer of layers) {
       this.applyTextResolutionTo(layer.root, res);
@@ -3046,15 +3593,15 @@ export class GameScene extends Phaser.Scene {
     this.hpLabelLeftText = this.add.text(
       L.hpLeftX,
       L.hpLabelY,
-      tr('ВЫ', 'YOU'),
-      textStyle(L.hpLabelSize, UI.textMuted),
+      this.isPvp ? tr('ИГРОК 1', 'PLAYER 1') : tr('ВЫ', 'YOU'),
+      textStyle(L.hpLabelSize, this.isPvp ? PVP_COLORS.p1Css : UI.textMuted),
     );
     this.hpLabelRightText = this.add
       .text(
         L.hpRightX + L.hpBarWidth,
         L.hpLabelY,
-        tr('ПРОТИВНИК', 'ENEMY'),
-        textStyle(L.hpLabelSize, UI.textMuted),
+        this.isPvp ? tr('ИГРОК 2', 'PLAYER 2') : tr('ПРОТИВНИК', 'ENEMY'),
+        textStyle(L.hpLabelSize, this.isPvp ? PVP_COLORS.p2Css : UI.textMuted),
       )
       .setOrigin(1, 0);
 
@@ -3121,13 +3668,31 @@ export class GameScene extends Phaser.Scene {
       this.fuelLabelText,
     ]);
 
+    this.pvpSeriesGraphics = this.add.graphics();
+    this.hudRoot.add(this.pvpSeriesGraphics);
+
     this.createWeaponToggle();
     this.rebuildHudButtons();
     this.createWeaponSelector();
     this.createBoosterHud();
+    this.createPvpBannerHud();
     this.hudWidgetKey = this.hudScaleKey();
     this.hudReady = true;
     this.createTutorialOverlay();
+  }
+
+  /** Баннер хода/раунда PvP внутри HUD (поверх всех элементов, скрыт вне PvP). */
+  private createPvpBannerHud(): void {
+    const root = this.add.container(0, 0).setVisible(false);
+    const graphics = this.add.graphics();
+    const text = this.add
+      .text(0, 0, '', textStyle(PVP_HUD_FX.bannerFontSize, '#ffffff'))
+      .setOrigin(0.5, 0.5);
+    root.add([graphics, text]);
+    this.hudRoot.add(root);
+    this.pvpBannerRoot = root;
+    this.pvpBannerGraphics = graphics;
+    this.pvpBannerText = text;
   }
 
   /** Иконки активных бустеров боя (ТЗ C.3): создаются один раз по loadout.activeBoosters. */
@@ -3136,7 +3701,7 @@ export class GameScene extends Phaser.Scene {
     this.boosterHudGraphics = null;
     this.boosterHudIcons = [];
     const boosters = this.loadout?.activeBoosters ?? [];
-    if (!this.meta || boosters.length === 0) return;
+    if (this.isPvp || !this.meta || boosters.length === 0) return;
 
     const root = this.add.container(0, 0);
     this.hudRoot.add(root);
@@ -3213,14 +3778,21 @@ export class GameScene extends Phaser.Scene {
   private getRightStickKnobOffset(): { x: number; y: number } {
     const L = this.hud;
     if (!L) return { x: 0, y: 0 };
-    const offset = stickOffsetFromAim(this.playerAngle, this.playerPower, {
-      maxRadius: L.stickKnobTravel,
-      deadZone: VIRTUAL_STICK.deadZone,
-      minAngle: this.getAimMinAngle(),
-      maxAngle: AIM.maxAngle,
-      minPower: AIM.minPower,
-      maxPower: AIM.maxPower,
-    });
+    const side = this.getControlledSide();
+    const limits = this.getSideAimLimits(side);
+    const offset = stickOffsetFromAim(
+      this.getSideDisplayElevation(side),
+      this.getSidePower(side),
+      {
+        maxRadius: L.stickKnobTravel,
+        deadZone: VIRTUAL_STICK.deadZone,
+        minAngle: limits.minDeg,
+        maxAngle: limits.maxDeg,
+        minPower: AIM.minPower,
+        maxPower: AIM.maxPower,
+        facing: sideFacing(side),
+      },
+    );
     return { x: offset.dx, y: offset.dy };
   }
 
@@ -3793,12 +4365,16 @@ export class GameScene extends Phaser.Scene {
       terrain: this.terrain,
       wind: this.wind,
       gravity: PROJECTILE.gravity,
+      hullTiltRad: this.playerTank.root.rotation,
       missStreak: 0,
       random: () => 0.5,
     });
-    this.playerAngle = Phaser.Math.Clamp(shot.angle, this.getAimMinAngle(), AIM.maxAngle);
-    this.playerPower = Phaser.Math.Clamp(shot.power, AIM.minPower, AIM.maxPower);
-    this.updatePlayerTurret();
+    const limits = this.getSideAimLimits('player');
+    const angle = clampElevation(shot.angle, limits);
+    this.setSideAngle('player', angle);
+    this.displayElevationDeg.player = angle;
+    this.setSidePower('player', Phaser.Math.Clamp(shot.power, AIM.minPower, AIM.maxPower));
+    this.applyTurretRotation('player');
     this.updateAimText();
   }
 
@@ -3838,7 +4414,7 @@ export class GameScene extends Phaser.Scene {
     if (this.mode !== 'playing' || this.battleEnded) return false;
     if (this.isWeaponSelectorBlocking()) return false;
     if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
-    if (this.turn.activeSide !== 'player') return false;
+    if (!this.isHumanSide(this.turn.activeSide)) return false;
     return (
       this.turn.state === TURN_STATE.PLAYER_CONTROL ||
       this.turn.state === TURN_STATE.RETREAT
@@ -3999,7 +4575,9 @@ export class GameScene extends Phaser.Scene {
     this.weaponSelectorRoot.add(this.weaponSelectorTitle);
 
     this.weaponSelectorRows = [];
-    this.playerWeapons.forEach((weapon) => {
+    const initialWeapons = this.getSideWeapons(this.getControlledSide());
+    for (let rowIndex = 0; rowIndex < this.getPlayerWeaponRowCount(); rowIndex += 1) {
+      const weapon = initialWeapons[rowIndex] ?? initialWeapons[0] ?? this.loadWeapon();
       const background = this.add.graphics();
       const stars = this.add.graphics();
       const icon = SpriteFactory.createWeaponIcon(this, weapon.id, L.selectorIconSize);
@@ -4015,12 +4593,14 @@ export class GameScene extends Phaser.Scene {
       hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
         // Клик по карточке не должен одновременно целиться в ту же точку.
         this.aimSuppressedPointerId = pointer?.id ?? -1;
-        this.onWeaponRowClick(weapon);
+        const row = this.weaponSelectorRows[rowIndex];
+        if (row) this.onWeaponRowClick(row.weapon);
       });
 
       this.weaponSelectorRoot?.add([background, stars, icon, nameText, statusText, hitArea]);
       this.weaponSelectorRows.push({
         weapon,
+        iconWeaponId: weapon.id,
         background,
         stars,
         hitArea,
@@ -4036,10 +4616,22 @@ export class GameScene extends Phaser.Scene {
         starsX: 0,
         starsY: 0,
       });
-    });
+    }
     this.weaponSelectorOpen = false;
     this.weaponSelectorProgress = 0;
     this.layoutWeaponSelector();
+  }
+
+  /** Меняет иконку строки селектора при смене активной стороны в PvP (без пересоздания строки). */
+  private setWeaponSelectorRowIcon(row: WeaponSelectorRowView, weaponId: string): void {
+    if (row.iconWeaponId === weaponId) return;
+    const size = this.hud.selectorIconSize;
+    const probe = SpriteFactory.createWeaponIcon(this, weaponId, size);
+    const key = probe.texture.key;
+    probe.destroy();
+    row.icon.setTexture(key);
+    row.icon.setDisplaySize(size, size);
+    row.iconWeaponId = weaponId;
   }
 
   /** Фон панели «ВЫБЕРИТЕ ОРУЖИЕ»: тёмно-фиолетовый скрим с мягким диагональным паттерном. */
@@ -4257,33 +4849,40 @@ export class GameScene extends Phaser.Scene {
     this.selectPlayerWeapon(weapon);
   }
 
-  /** Перерисовывает кнопку выбора оружия, бейдж боезапаса и карточки панели. */
+  /** Перерисовывает кнопку выбора оружия, бейдж боезапаса и карточки панели активной стороны. */
   private updateWeaponHud(): void {
     if (!this.weaponToggleRoot || !this.weaponSelectorRoot) return;
+    const side = this.getControlledSide();
+    const roster = this.getSideWeapons(side);
+    const ammo = this.getSideAmmo(side);
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
-    const active = this.playerWeapon;
+    const active = this.getSideWeapon(side);
     const activeUnlocked = isWeaponUnlocked(active, ownTurn);
-    const activeAvailable = canUseWeapon(active, this.playerAmmo, ownTurn);
+    const activeAvailable = canUseWeapon(active, ammo, ownTurn);
 
     if (this.weaponToggleWeaponId !== active.id) {
       this.weaponToggleWeaponId = active.id;
       this.setWeaponToggleIcon(active.id);
     }
     this.drawWeaponToggle(activeAvailable);
-    const activeRemaining = this.playerAmmo[active.id] ?? 0;
+    const activeRemaining = ammo[active.id] ?? 0;
     this.weaponToggleAmmoText.setText(
       getWeaponToggleAmmoText(active, activeRemaining, activeUnlocked),
     );
 
     const playerControl = this.isPlayerControl();
     const rowsInteractive = playerControl && this.weaponSelectorOpen;
-    for (const row of this.weaponSelectorRows) {
-      const weapon = row.weapon;
+    for (let index = 0; index < this.weaponSelectorRows.length; index += 1) {
+      const row = this.weaponSelectorRows[index];
+      if (!row) continue;
+      const weapon = roster[index] ?? row.weapon;
+      if (row.weapon.id !== weapon.id) row.weapon = weapon;
+      this.setWeaponSelectorRowIcon(row, weapon.id);
       const unlocked = isWeaponUnlocked(weapon, ownTurn);
-      const available = canUseWeapon(weapon, this.playerAmmo, ownTurn);
+      const available = canUseWeapon(weapon, ammo, ownTurn);
       const selected = active.id === weapon.id;
-      const remaining = this.playerAmmo[weapon.id] ?? 0;
-      const loadoutWeapon = this.getPlayerWeaponEntry(weapon.id);
+      const remaining = ammo[weapon.id] ?? 0;
+      const loadoutWeapon = this.getWeaponEntryForSide(side, weapon.id);
       const level = clampWeaponLevel(loadoutWeapon?.level ?? 0);
       const badge = getWeaponAmmoBadge(weapon, remaining, unlocked);
 
@@ -4320,19 +4919,21 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Выбор оружия игроком: только в его ход и только если оружие открыто и есть заряд. */
+  /** Выбор оружия активной стороной: только в её ход и только если оружие открыто и есть заряд. */
   private selectPlayerWeapon(weapon: WeaponConfig): void {
     if (this.tutorialState) return;
     if (!this.isPlayerControl()) return;
+    const side = this.getControlledSide();
+    const ammo = this.getSideAmmo(side);
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
-    if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
-    if (this.playerWeapon.id === weapon.id) {
+    if (!canUseWeapon(weapon, ammo, ownTurn)) return;
+    if (this.getSideWeapon(side).id === weapon.id) {
       this.closeWeaponSelector();
       this.updateWeaponHud();
       return;
     }
 
-    this.playerWeapon = weapon;
+    this.setSideWeapon(side, weapon);
     this.clampPlayerAngle();
     this.closeWeaponSelector();
     this.updateWeaponHud();
@@ -4341,32 +4942,87 @@ export class GameScene extends Phaser.Scene {
 
   /** Если выбранное оружие закончилось или закрыто — вернуть бесконечную базуку. */
   private ensurePlayerWeaponAvailable(): void {
+    const side = this.getControlledSide();
+    const ammo = this.getSideAmmo(side);
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
-    if (canUseWeapon(this.playerWeapon, this.playerAmmo, ownTurn)) return;
-    this.playerWeapon = this.loadWeapon();
+    if (canUseWeapon(this.getSideWeapon(side), ammo, ownTurn)) return;
+    this.setSideWeapon(side, this.loadWeapon());
     this.clampPlayerAngle();
-    this.updatePlayerTurret();
     this.updateAimText();
   }
 
-  /** Минимальный угол прицела: хитскану (дробовику) можно целиться чуть вниз. */
-  private getAimMinAngle(): number {
-    return this.playerWeapon.category === 'hitscan' ? AIM.minAngleHitscan : AIM.minAngle;
+  /** Границы возвышения стороны по текущему оружию (хитскан — с отрицательным минимумом). */
+  private getSideAimLimits(side: TurnSide): ElevationLimits {
+    return getElevationLimits(this.getSideWeapon(side).category === 'hitscan');
+  }
+
+  /** Отображаемый (ведомый) угол возвышения стороны, всегда в актуальных границах. */
+  private getSideDisplayElevation(side: TurnSide): number {
+    return clampElevation(this.displayElevationDeg[side], this.getSideAimLimits(side));
+  }
+
+  /** Выставляет поворот башни по отображаемому углу и наклону корпуса. */
+  private applyTurretRotation(side: TurnSide): void {
+    const tank = this.getTank(side);
+    if (!tank?.turret) return;
+    const display = this.getSideDisplayElevation(side);
+    tank.turret.rotation = turretLocalRotationRad(
+      sideFacing(side),
+      display,
+      tank.root.rotation,
+    );
+  }
+
+  /** Зажимает целевой угол стороны под лимиты оружия и (опционально) синхронизирует display. */
+  private clampSideElevation(side: TurnSide, snapDisplay: boolean): number {
+    const limits = this.getSideAimLimits(side);
+    const angle = clampElevation(this.getSideAngle(side), limits);
+    this.setSideAngle(side, angle);
+    this.displayElevationDeg[side] = snapDisplay
+      ? angle
+      : clampElevation(this.displayElevationDeg[side], limits);
+    this.applyTurretRotation(side);
+    return angle;
+  }
+
+  /** Синхронизирует отображаемый угол стороны с текущим целевым (например, прицел бота). */
+  private syncSideDisplayElevation(side: TurnSide): number {
+    const display = clampElevation(this.getSideAngle(side), this.getSideAimLimits(side));
+    this.displayElevationDeg[side] = display;
+    this.applyTurretRotation(side);
+    return display;
+  }
+
+  /** Плавно ведёт display каждой живой стороны и выставляет turret.rotation с учётом наклона. */
+  private updateTurretVisuals(dt: number): void {
+    for (const side of ['player', 'enemy'] as const) {
+      const tank = this.getTank(side);
+      if (!tank?.turret) continue;
+      if (this.tankDestruction[side].started || !tank.root.visible) continue;
+      const limits = this.getSideAimLimits(side);
+      const current = clampElevation(this.displayElevationDeg[side], limits);
+      const target = clampElevation(this.getSideAngle(side), limits);
+      const display = smoothElevationDeg(current, target, TANK_FX.turretLerp, dt, limits);
+      this.displayElevationDeg[side] = display;
+      tank.turret.rotation = turretLocalRotationRad(
+        sideFacing(side),
+        display,
+        tank.root.rotation,
+      );
+    }
   }
 
   private clampPlayerAngle(): void {
-    this.playerAngle = Phaser.Math.Clamp(
-      this.playerAngle,
-      this.getAimMinAngle(),
-      AIM.maxAngle,
-    );
+    this.clampSideElevation(this.getControlledSide(), true);
   }
 
   private handleWeaponInput(): void {
     if (this.tutorialState) return;
+    const side = this.getControlledSide();
+    const roster = this.getSideWeapons(side);
     for (let i = 0; i < this.weaponKeys.length; i += 1) {
       if (!Phaser.Input.Keyboard.JustDown(this.weaponKeys[i])) continue;
-      const weapon = this.playerWeapons[i];
+      const weapon = roster[i];
       if (weapon) this.selectPlayerWeapon(weapon);
     }
   }
@@ -5265,6 +5921,12 @@ export class GameScene extends Phaser.Scene {
 
   /** Подпись уровня/фазы для меню и паузы (и HUD уровня). */
   private getLevelPhaseLabel(): string {
+    if (this.isPvp) {
+      return tr(
+        `ДУЭЛЬ 1v1 · СЧЁТ ${this.pvpSeriesScore.p1} : ${this.pvpSeriesScore.p2}`,
+        `DUEL 1v1 · SCORE ${this.pvpSeriesScore.p1} : ${this.pvpSeriesScore.p2}`,
+      );
+    }
     if (this.meta) {
       return tr(
         `УРОВЕНЬ ${this.meta.request.campaignLevel}/${CAMPAIGN_TOTAL_LEVELS} · ${this.level.name.toUpperCase()}`,
@@ -5307,8 +5969,7 @@ export class GameScene extends Phaser.Scene {
   /** Live-обновление всех подписей боя/оверлеев при смене языка без перезапуска сцены. */
   private refreshLocalizedTexts(): void {
     if (!this.hudReady || !this.hudRoot || !this.hud) return;
-    this.hpLabelLeftText.setText(tr('ВЫ', 'YOU'));
-    this.hpLabelRightText.setText(tr('ПРОТИВНИК', 'ENEMY'));
+    this.applyPvpTextStyles();
     this.angleLabelText.setText(tr('УГОЛ', 'ANGLE'));
     this.powerLabelText.setText(tr('СИЛА', 'POWER'));
     this.fuelLabelText.setText(tr('ТОПЛИВО', 'FUEL'));
@@ -5321,6 +5982,9 @@ export class GameScene extends Phaser.Scene {
     this.updateWindHud();
     this.updateUtilityHud();
     this.updateWeaponHud();
+    this.updatePvpSeriesHud();
+    if (this.pvpBannerState) this.drawPvpBannerFrame();
+    this.refreshPvpResultTexts();
     if (this.botBadgeLabel && this.botBadgeWeapon) {
       this.botBadgeLabel.setText(this.botBadgeWeapon.name);
     }
@@ -5554,13 +6218,17 @@ export class GameScene extends Phaser.Scene {
     // Туториал: таймер хода не тикает и не может выстрелить/проиграть за игрока.
     if (doesTutorialBlockGameplay(this.tutorialState)) return;
     if (!this.isPlayerControl() || this.turnTimerFired) return;
+    const timerSec = this.isPvp
+      ? (this.pvpConfig?.turnTimerSec ?? 0)
+      : TURN.turnTimeSec;
+    if (!(timerSec > 0)) return;
     this.turnTimeLeftMs = Math.max(0, this.turnTimeLeftMs - deltaMs);
     this.turnTimerUiAccum += deltaMs;
     if (this.turnTimeLeftMs <= 0) {
       this.turnTimerFired = true;
       this.ensurePlayerWeaponAvailable();
       this.updateTurnTimerHud();
-      this.launchShot('player');
+      this.launchShot(this.turn.activeSide);
       return;
     }
     if (this.turnTimerUiAccum >= TURN_TIMER_HUD.refreshMs) {
@@ -5569,12 +6237,16 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Полоса таймера хода игрока (без цифр; обновляется не чаще refreshMs). */
+  /** Полоса таймера хода активной стороны (без цифр; обновляется не чаще refreshMs). */
   private updateTurnTimerHud(): void {
     if (!this.turnTimerGraphics || !this.hud) return;
     const L = this.hud;
     const g = this.turnTimerGraphics;
     g.clear();
+    const timerSec = this.isPvp
+      ? (this.pvpConfig?.turnTimerSec ?? 0)
+      : TURN.turnTimeSec;
+    if (!(timerSec > 0)) return;
 
     // Тёмная scrim-плашка таймера со скруглением по шкале и трек полосы (без рамки).
     const plateRadius = Math.min(10 * L.scale, 14, L.timerHeight / 2);
@@ -5596,7 +6268,7 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.isPlayerControl()) return;
 
-    const totalMs = TURN.turnTimeSec * 1000;
+    const totalMs = timerSec * 1000;
     const leftMs = Math.max(0, this.turnTimeLeftMs);
     const warning = leftMs <= TURN.timerWarnSec * 1000;
     const ratio = totalMs > 0 ? Phaser.Math.Clamp(leftMs / totalMs, 0, 1) : 0;
@@ -5618,26 +6290,32 @@ export class GameScene extends Phaser.Scene {
     if (this.powerGhostGraphics) this.powerGhostGraphics.clear();
   }
 
-  /** Полупрозрачная пунктирная линия прошлого угла от пивота башни игрока. */
+  /** Полупрозрачная пунктирная линия прошлого угла от пивота башни активной стороны. */
   private drawGhostAim(g: Phaser.GameObjects.Graphics): void {
-    const last = this.lastPlayerShot;
+    const side = this.getControlledSide();
+    const last = this.getSideLastShot(side);
     if (!last) return;
 
-    const pivotX = this.playerTank.root.x;
-    const pivotY = this.playerTank.root.y - TANK.turretPivotY;
-    const radians = Phaser.Math.DegToRad(last.angle);
-    const dirX = Math.cos(radians);
-    const dirY = -Math.sin(radians);
+    const tank = this.getTank(side);
+    const pivot = computeTurretPivotPoint({
+      tankX: tank.root.x,
+      tankY: tank.root.y,
+      hullTiltRad: tank.root.rotation,
+      pivotX: tank.turret.x,
+      pivotY: tank.turret.y,
+    });
+    // Направление ствола из той же геометрии, что видимый кончик дула (с учётом facing).
+    const dir = barrelDirection(sideFacing(side), last.angle);
     const length = GHOST_AIM.length * this.getAimLengthMultiplier();
     g.lineStyle(GHOST_AIM.lineWidth, COLORS.ghostAim, GHOST_AIM.alpha);
     for (let dist = 0; dist < length; dist += GHOST_AIM.dashLength + GHOST_AIM.gapLength) {
       const start = dist;
       const end = Math.min(length, dist + GHOST_AIM.dashLength);
       g.lineBetween(
-        pivotX + dirX * start,
-        pivotY + dirY * start,
-        pivotX + dirX * end,
-        pivotY + dirY * end,
+        pivot.x + dir.x * start,
+        pivot.y + dir.y * start,
+        pivot.x + dir.x * end,
+        pivot.y + dir.y * end,
       );
     }
   }
@@ -5649,6 +6327,8 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     if (!this.isPlayerControl()) return;
 
+    const side = this.getControlledSide();
+    const power = this.getSidePower(side);
     const L = this.hud;
     const barWidth = L.powerScaleWidth;
     const barHeight = L.powerScaleHeight;
@@ -5659,7 +6339,7 @@ export class GameScene extends Phaser.Scene {
     const range = AIM.maxPower - AIM.minPower;
     const ratio =
       range > 0
-        ? Phaser.Math.Clamp((this.playerPower - AIM.minPower) / range, 0, 1)
+        ? Phaser.Math.Clamp((power - AIM.minPower) / range, 0, 1)
         : 0;
 
     g.fillStyle(toPhaserColor(UI.hpBack), 0.85);
@@ -5675,7 +6355,7 @@ export class GameScene extends Phaser.Scene {
       );
     }
 
-    const last = this.lastPlayerShot;
+    const last = this.getSideLastShot(side);
     if (last) {
       const prevRatio =
         range > 0
@@ -5792,6 +6472,30 @@ export class GameScene extends Phaser.Scene {
     this.boosterHudIcons = [];
     this.fireButtonEnabled = false;
     this.aimSuppressedPointerId = null;
+    this.pendingPvPMimics = [];
+    this.pvpRoundTransition = null;
+    this.pvpBannerState = null;
+    this.pendingBattleEnd = null;
+    this.battleEndRevealRemainingMs = 0;
+    this.pvpResultLocked = false;
+    this.pvpResultLayer = null;
+    this.pvpResultShade = null;
+    this.pvpResultCard = null;
+    this.pvpResultCardGraphics = null;
+    this.pvpResultStatsGraphics = null;
+    this.pvpResultTitle = null;
+    this.pvpResultSubtitle = null;
+    this.pvpResultScore = null;
+    this.pvpResultStatTexts = [];
+    this.pvpResultHint = null;
+    this.pvpResultButtons = [];
+    this.pvpMarkersGraphics = null;
+    this.pvpMarkerP1Text = null;
+    this.pvpMarkerP2Text = null;
+    this.pvpSeriesGraphics = null;
+    this.pvpBannerRoot = null;
+    this.pvpBannerGraphics = null;
+    this.pvpBannerText = null;
     // Clock/TweenManager переживают shutdown: снимаем паузу и чистим отложенные события.
     this.time.paused = false;
     this.tweens.resumeAll();
@@ -5832,6 +6536,7 @@ export class GameScene extends Phaser.Scene {
     this.meta = null;
     this.loadout = null;
     this.playerWeapons = WEAPONS;
+    this.enemyWeapons = WEAPONS;
   }
 
   /** Первый пользовательский жест: будим Web Audio (ленивое создание AudioContext). */
@@ -6054,19 +6759,22 @@ export class GameScene extends Phaser.Scene {
       this.tutorialState.step === TUTORIAL_STEP.AIM ||
       this.tutorialState.step === TUTORIAL_STEP.FIRE;
     if (this.isPlayerControl() && !this.isWeaponSelectorBlocking() && tutorialAllowsAim) {
+      const side = this.getControlledSide();
+      const limits = this.getSideAimLimits(side);
       const aim = aimFromStick(clamped.dx, clamped.dy, {
         maxRadius: L.stickKnobTravel,
         deadZone: VIRTUAL_STICK.deadZone,
-        minAngle: this.getAimMinAngle(),
-        maxAngle: AIM.maxAngle,
+        minAngle: limits.minDeg,
+        maxAngle: limits.maxDeg,
         minPower: AIM.minPower,
         maxPower: AIM.maxPower,
+        facing: sideFacing(side),
       });
       if (aim) {
         // Активное прицеливание после осмотра карты мягко возвращает камеру к танку.
         this.cameraController?.onAimStart();
-        this.playerAngle = aim.angle;
-        this.playerPower = aim.power;
+        this.setSideAngle(side, aim.angle);
+        this.setSidePower(side, aim.power);
       }
     }
     this.updateStickVisuals();
@@ -6109,31 +6817,35 @@ export class GameScene extends Phaser.Scene {
     this.releaseLeftStick();
   }
 
-  /** Игрок управляет прицелом и огнём только в свой ход и только в активном бою. */
+  /** Человек управляет прицелом и огнём в свой ход (в PvP — любая активная сторона hotseat). */
   private isPlayerControl(): boolean {
     return (
       this.mode === 'playing' &&
       this.turn.state === TURN_STATE.PLAYER_CONTROL &&
-      this.turn.activeSide === 'player'
+      this.isHumanSide(this.turn.activeSide)
     );
   }
 
-  /** Движение разрешено в ход игрока и в его отступлении, пока бой не окончен и танк на земле. */
+  /** Движение разрешено в ход стороны и в её отступлении, пока бой не окончен и танк на земле. */
   private canPlayerMove(): boolean {
     if (doesTutorialBlockGameplay(this.tutorialState)) return false;
     if (this.mode !== 'playing') return false;
     if (this.playerHp <= 0 || this.enemyHp <= 0) return false;
-    if (this.playerTank.airborne) return false;
-    if (this.turn.activeSide !== 'player') return false;
+    if (!this.isHumanSide(this.turn.activeSide)) return false;
+    const side = this.turn.activeSide;
+    if (this.getTank(side).airborne) return false;
     return (
       this.turn.state === TURN_STATE.PLAYER_CONTROL ||
       this.turn.state === TURN_STATE.RETREAT
     );
   }
 
-  /** Горизонтальное движение танка игрока с расходом топлива и привязкой к рельефу. */
+  /** Горизонтальное движение активного танка с расходом его топлива и привязкой к рельефу. */
   private handleMovement(dt: number): void {
-    if (!this.canPlayerMove() || this.playerFuel <= 0) return;
+    if (!this.canPlayerMove()) return;
+    const side = this.turn.activeSide;
+    const fuel = this.getSideFuel(side);
+    if (fuel <= 0) return;
     if (this.isWeaponSelectorBlocking()) return;
 
     const left = this.moveLeftKey.isDown || this.moveLeftHeld;
@@ -6141,20 +6853,21 @@ export class GameScene extends Phaser.Scene {
     const direction = left === right ? 0 : left ? -1 : 1;
     if (direction === 0) return;
 
-    const maxDistance = this.playerFuel / MOVEMENT.fuelPerPixel;
+    const tank = this.getTank(side);
+    const maxDistance = fuel / MOVEMENT.fuelPerPixel;
     const requested = MOVEMENT.speed * dt;
     const nextX = Phaser.Math.Clamp(
-      this.playerTank.x + direction * Math.min(requested, maxDistance),
+      tank.x + direction * Math.min(requested, maxDistance),
       MOVEMENT.minX,
       MOVEMENT.maxX,
     );
-    const moved = Math.abs(nextX - this.playerTank.x);
+    const moved = Math.abs(nextX - tank.x);
     if (moved <= 0) return;
 
-    this.setPlayerTankX(nextX);
-    const fuelUsed = Math.min(this.playerFuel, moved * MOVEMENT.fuelPerPixel);
-    this.playerFuel = Math.max(0, this.playerFuel - fuelUsed);
-    if (this.meta && fuelUsed > 0) {
+    this.setTankX(side, nextX);
+    const fuelUsed = Math.min(fuel, moved * MOVEMENT.fuelPerPixel);
+    this.setSideFuel(side, Math.max(0, fuel - fuelUsed));
+    if (!this.isPvp && this.meta && side === 'player' && fuelUsed > 0) {
       this.metaStats.fuelSpent += fuelUsed;
       // Копим дробные шаги и эмитим целые единицы топлива (сумма событий = floor(fuelSpent)).
       const reportedTotal = Math.floor(this.metaStats.fuelSpent);
@@ -6167,10 +6880,15 @@ export class GameScene extends Phaser.Scene {
     this.updateFuelHud();
   }
 
-  /** Ставит танк игрока на новую X; Y и наклон плавно ведёт updateTankVisuals. */
+  /** Ставит танк стороны на новую X; Y и наклон плавно ведёт updateTankVisuals. */
+  private setTankX(side: TurnSide, x: number): void {
+    const tank = this.getTank(side);
+    tank.x = x;
+    tank.root.x = x;
+  }
+
   private setPlayerTankX(x: number): void {
-    this.playerTank.x = x;
-    this.playerTank.root.x = x;
+    this.setTankX('player', x);
   }
 
   /** Экранные координаты указателя (буфер canvas) → CSS-пиксели HUD-раскладки. */
@@ -6200,45 +6918,34 @@ export class GameScene extends Phaser.Scene {
     const up = this.cursors.up.isDown || this.keys.up.isDown;
     const down = this.cursors.down.isDown || this.keys.down.isDown;
 
-    if (left) this.playerAngle -= AIM.angleSpeed * dt;
-    if (right) this.playerAngle += AIM.angleSpeed * dt;
-    if (up) this.playerPower += AIM.powerSpeed * dt;
-    if (down) this.playerPower -= AIM.powerSpeed * dt;
+    const side = this.getControlledSide();
+    const limits = this.getSideAimLimits(side);
+    let angle = this.getSideAngle(side);
+    let power = this.getSidePower(side);
+    // Горизонталь зеркалируется по facing: у P2 «влево» (к врагу) поднимает ствол.
+    const axis = (right ? 1 : 0) - (left ? 1 : 0);
+    if (axis !== 0) {
+      angle = stepElevationByInput(angle, axis, sideFacing(side), dt, limits);
+    } else {
+      angle = clampElevation(angle, limits);
+    }
+    if (up) power += AIM.powerSpeed * dt;
+    if (down) power -= AIM.powerSpeed * dt;
 
-    this.playerAngle = Phaser.Math.Clamp(
-      this.playerAngle,
-      this.getAimMinAngle(),
-      AIM.maxAngle,
-    );
-    this.playerPower = Phaser.Math.Clamp(this.playerPower, AIM.minPower, AIM.maxPower);
+    power = Phaser.Math.Clamp(power, AIM.minPower, AIM.maxPower);
+    this.setSideAngle(side, angle);
+    this.setSidePower(side, power);
     if (tutorialStep === TUTORIAL_STEP.AIM && (left || right || up || down)) {
       this.handleTutorialAimInput('keyboard');
     }
   }
 
-  private updateTurretAngles(): void {
-    this.updatePlayerTurret();
-    this.enemyTank.turret.rotation =
-      Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
-  }
-
-  /** Поворот башни игрока: без dt — мгновенный снап, с dt — плавный lerp за кадр. */
-  private updatePlayerTurret(dt?: number): void {
-    const target = -Phaser.Math.DegToRad(this.playerAngle);
-    if (dt === undefined) {
-      this.playerTank.turret.rotation = target;
-      return;
-    }
-    this.playerTank.turret.rotation = Phaser.Math.Linear(
-      this.playerTank.turret.rotation,
-      target,
-      Math.min(1, TANK_FX.turretLerp * dt),
-    );
-  }
-
   private updateAimText(): void {
-    this.angleText.setText(`${Math.round(this.playerAngle)}°`);
-    this.powerText.setText(`${Math.round(this.playerPower)}`);
+    const side = this.getControlledSide();
+    const angle = this.getSideDisplayElevation(side);
+    const power = this.getSidePower(side);
+    this.angleText.setText(formatElevationLabel(angle));
+    this.powerText.setText(`${Math.round(power)}`);
     this.drawPowerScaleHud();
     // Ручка правого стика в покое отражает текущий угол/силу (в т.ч. после клавиатуры).
     this.updateRightStickVisual();
@@ -6247,6 +6954,7 @@ export class GameScene extends Phaser.Scene {
   /** Длина предпросмотра прицела: мастерство + Разведчик + Лазерный баллистик. */
   private getAimLengthMultiplier(): number {
     if (!this.meta) return 1;
+    if (this.isPvp) return 1;
     if (this.loadout) {
       return Math.max(1, safeMultiplier(this.loadout.stats.aimLengthMultiplier));
     }
@@ -6263,22 +6971,24 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     this.drawGhostAim(g);
 
-    const weapon = this.playerWeapon;
+    const side = this.getControlledSide();
+    const weapon = this.getSideWeapon(side);
+    const activeAngle = this.getSideDisplayElevation(side);
     if (weapon.category === 'hitscan') {
-      this.drawHitscanPreview(g, weapon);
+      this.drawHitscanPreview(g, weapon, side);
     } else if (isVerticalStrikeBehavior(weapon.behavior)) {
-      this.drawAirstrikePreview(g, weapon);
+      this.drawAirstrikePreview(g, weapon, side);
     } else if (weapon.behavior === 'rocket_salvo') {
-      this.drawSalvoPreview(g, weapon);
+      this.drawSalvoPreview(g, weapon, side);
     } else {
-      this.drawBallisticPreview(g, weapon);
+      this.drawBallisticPreview(g, weapon, side);
     }
 
     if (
       this.isPlayerControl() &&
-      isUtilityActive(this.playerUtilities, 'laser_sight', this.turn.turnNumber)
+      isUtilityActive(this.getSideUtilities(side), 'laser_sight', this.turn.turnNumber)
     ) {
-      this.drawLaserSight(g);
+      this.drawLaserSight(g, side, weapon, activeAngle);
     }
   }
 
@@ -6286,22 +6996,20 @@ export class GameScene extends Phaser.Scene {
   private drawBallisticPreview(
     g: Phaser.GameObjects.Graphics,
     weapon: WeaponConfig,
+    side: TurnSide,
   ): void {
-    const start = this.getMuzzle('player', this.playerAngle);
+    const angle = this.getSideDisplayElevation(side);
+    const start = this.getMuzzle(side, angle);
     const velocity = getWeaponLaunchVelocity(
-      'player',
-      this.playerAngle,
-      this.playerPower,
+      side,
+      angle,
+      this.getSidePower(side),
       weapon.behavior,
     );
     const modifiers = {
-      gravity: getEffectiveGravity(
-        PROJECTILE.gravity,
-        this.playerUtilities,
-        this.turn.turnNumber,
-      ),
+      gravity: PROJECTILE.gravity,
       windAcceleration: this.getWindAccelerationForOwner(
-        'player',
+        side,
         this.wind,
         weapon.affectedByWind,
       ),
@@ -6365,24 +7073,22 @@ export class GameScene extends Phaser.Scene {
   private drawSalvoPreview(
     g: Phaser.GameObjects.Graphics,
     weapon: WeaponConfig,
+    side: TurnSide,
   ): void {
-    const start = this.getMuzzle('player', this.playerAngle);
+    const angle = this.getSideDisplayElevation(side);
+    const start = this.getMuzzle(side, angle);
     const modifiers = {
-      gravity: getEffectiveGravity(
-        PROJECTILE.gravity,
-        this.playerUtilities,
-        this.turn.turnNumber,
-      ),
+      gravity: PROJECTILE.gravity,
       windAcceleration: this.getWindAccelerationForOwner(
-        'player',
+        side,
         this.wind,
         weapon.affectedByWind,
       ),
     };
     const launches = computeSalvoVelocities(
-      'player',
-      this.playerAngle,
-      this.playerPower,
+      side,
+      angle,
+      this.getSidePower(side),
       weapon.projectilesCount,
       WEAPON_MECHANICS.salvoSpreadDeg,
     );
@@ -6404,23 +7110,20 @@ export class GameScene extends Phaser.Scene {
   private drawAirstrikePreview(
     g: Phaser.GameObjects.Graphics,
     weapon: WeaponConfig,
+    side: TurnSide,
   ): void {
-    const muzzle = this.getMuzzle('player', this.playerAngle);
-    const gravity = getEffectiveGravity(
-      PROJECTILE.gravity,
-      this.playerUtilities,
-      this.turn.turnNumber,
-    );
+    const angle = this.getSideDisplayElevation(side);
+    const muzzle = this.getMuzzle(side, angle);
     const impact = predictImpact(
       muzzle.x,
       muzzle.y,
-      'player',
-      this.playerAngle,
-      this.playerPower,
+      side,
+      angle,
+      this.getSidePower(side),
       this.terrain,
-      { gravity },
+      { gravity: PROJECTILE.gravity },
     );
-    const effectiveRadius = this.getEffectiveBlastProfile(weapon, 'player', weapon.id).blastRadius;
+    const effectiveRadius = this.getEffectiveBlastProfile(weapon, side, weapon.id).blastRadius;
     const xs = computeBombDropXs(
       impact.x,
       weapon.projectilesCount,
@@ -6478,11 +7181,11 @@ export class GameScene extends Phaser.Scene {
   private drawHitscanPreview(
     g: Phaser.GameObjects.Graphics,
     weapon: WeaponConfig,
+    side: TurnSide,
   ): void {
-    const muzzle = this.getMuzzle('player', this.playerAngle);
-    const baseAngle = Phaser.Math.RadToDeg(
-      this.getBarrelRotation('player', this.playerAngle),
-    );
+    const angle = this.getSideDisplayElevation(side);
+    const muzzle = this.getMuzzle(side, angle);
+    const baseAngle = Phaser.Math.RadToDeg(this.getBarrelRotation(side, angle));
     const angles =
       weapon.behavior === 'laser'
         ? [baseAngle]
@@ -6526,8 +7229,8 @@ export class GameScene extends Phaser.Scene {
   private drawLaserSight(
     g: Phaser.GameObjects.Graphics,
     owner: TurnSide = 'player',
-    weapon: WeaponConfig = this.playerWeapon,
-    angleDeg: number = this.playerAngle,
+    weapon: WeaponConfig = this.getSideWeapon(owner),
+    angleDeg: number = this.getSideDisplayElevation(owner),
   ): void {
     const muzzle = this.getMuzzle(owner, angleDeg);
     const baseAngle = Phaser.Math.RadToDeg(this.getBarrelRotation(owner, angleDeg));
@@ -6552,12 +7255,19 @@ export class GameScene extends Phaser.Scene {
 
   private getMuzzle(owner: TurnSide, angleDeg: number): { x: number; y: number } {
     const tank = this.getTank(owner);
-    return getBotMuzzlePoint(owner, tank.root.x, tank.root.y, angleDeg);
+    return computeMuzzlePoint({
+      tankX: tank.root.x,
+      tankY: tank.root.y,
+      facing: sideFacing(owner),
+      elevationDeg: angleDeg,
+      hullTiltRad: tank.root.rotation,
+      pivotX: tank.turret.x,
+      pivotY: tank.turret.y,
+    });
   }
 
   private getBarrelRotation(owner: TurnSide, angleDeg: number): number {
-    const radians = Phaser.Math.DegToRad(angleDeg);
-    return owner === 'player' ? -radians : Math.PI + radians;
+    return barrelWorldRotationRad(sideFacing(owner), angleDeg);
   }
 
   private launchShot(owner: TurnSide): void {
@@ -6579,27 +7289,31 @@ export class GameScene extends Phaser.Scene {
       this.applyTutorialAutoAim();
     }
 
-    let weapon = owner === 'player' ? this.playerWeapon : this.enemyWeapon;
+    let weapon = this.getSideWeapon(owner);
     if (tutorialShot) {
       // Туториальный выстрел всегда базука (снаряд с самонаведением).
       weapon = this.loadWeapon();
-      this.playerWeapon = weapon;
+      this.setSideWeapon(owner, weapon);
     }
     const ownTurn = getOwnTurnNumber(this.turn.turnNumber);
-    if (owner === 'player') {
-      if (!canUseWeapon(weapon, this.playerAmmo, ownTurn)) return;
-    } else if (!canUseWeapon(weapon, this.enemyAmmo, ownTurn)) {
-      // Страховка: если выбранное оружие ИИ вдруг недоступно — бесконечная базука.
+    const ammo = this.getSideAmmo(owner);
+    if (!canUseWeapon(weapon, ammo, ownTurn)) {
+      if (!this.isPvp && owner === 'player') return;
+      // Страховка: если выбранное оружие недоступно — бесконечная базука.
       weapon = this.loadWeapon();
-      this.enemyWeapon = weapon;
+      this.setSideWeapon(owner, weapon);
     }
 
-    const angle = owner === 'player' ? this.playerAngle : this.enemyAngle;
-    const power = owner === 'player' ? this.playerPower : this.enemyPower;
+    const angle = this.getSideDisplayElevation(owner);
+    // Логический угол стороны фиксируем на фактически выстреленном (отображаемом) угле,
+    // чтобы башня не «доезжала» после выстрела и призрак совпадал с ним.
+    this.displayElevationDeg[owner] = angle;
+    this.setSideAngle(owner, angle);
+    const power = this.getSidePower(owner);
     const muzzle = this.getMuzzle(owner, angle);
     const velocity = getWeaponLaunchVelocity(owner, angle, power, weapon.behavior);
 
-    if (this.meta) {
+    if (this.meta && !this.isPvp) {
       // Ход = одна атака (выстрел игрока или врага).
       this.metaStats.turns += 1;
       if (owner === 'player') {
@@ -6621,12 +7335,19 @@ export class GameScene extends Phaser.Scene {
         this.emitBattleProgressEvent({ type: 'shot_fired', weaponId: metaShotWeaponId });
       }
     }
+    if (this.isPvp) {
+      // PvP-статистика матча: выстрелы и максимальный урон за выстрел каждой стороны.
+      this.pvpStats[owner].shots += 1;
+      this.pvpStats[owner].currentShotDamage = 0;
+    }
 
-    // «Призрак» прошлого выстрела: запоминаем угол/силу для следующих ходов игрока.
-    if (owner === 'player') {
-      this.lastPlayerShot = { angle, power };
+    // «Призрак» прошлого выстрела: у каждой стороны свой угол/сила.
+    this.setSideLastShot(owner, { angle, power });
+    if (this.isHumanSide(owner)) {
       this.turnTimerFired = true;
-      // Статистика боя: каждый реальный выстрел игрока (включая хитскан).
+    }
+    if (!this.isPvp && owner === 'player') {
+      // Статистика боя кампании: каждый реальный выстрел игрока (включая хитскан).
       this.battleStats.shotsFired += 1;
       this.shotHitCounted = false;
     }
@@ -6637,31 +7358,41 @@ export class GameScene extends Phaser.Scene {
     audio.playSfx('shot');
     // Визуальная отдача для любого оружия (включая хитскан с ранним return ниже).
     this.playShotRecoil(this.getTank(owner), owner);
-    const flashAngleDeg = owner === 'player' ? angle : 180 - angle;
+    // Вспышка у дула вдоль того же направления ствола (угол вверх-положительный от +X).
+    const flashDir = barrelDirection(sideFacing(owner), angle);
+    const flashAngleDeg = (Math.atan2(-flashDir.y, flashDir.x) * 180) / Math.PI;
     this.vfx.muzzleFlash(muzzle.x, muzzle.y, flashAngleDeg);
-    if (owner === 'player') {
+    if (this.isHumanSide(owner)) {
       this.updateTurnTimerHud();
     }
 
-    if (owner === 'player') {
-      // Один заряд за атаку (дробовик с 2 лучами тратит 1 заряд).
-      consumeWeaponAmmo(weapon, this.playerAmmo);
+    // Один заряд за атаку (дробовик с 2 лучами тратит 1 заряд).
+    consumeWeaponAmmo(weapon, ammo);
+    if (this.isPvp) {
+      this.ensurePlayerWeaponAvailable();
+      this.updateWeaponHud();
+    } else if (owner === 'player') {
       this.ensurePlayerWeaponAvailable();
       this.updateWeaponHud();
     } else {
-      // Боезапас ИИ и запоминание HP игрока до выстрела для пристрелки.
-      consumeWeaponAmmo(weapon, this.enemyAmmo);
+      // Запоминание HP игрока до выстрела ИИ для пристрелки.
       this.botPlayerHpBeforeShot = this.playerHp;
       this.botFiredThisTurn = true;
     }
 
     this.clearGhostAim();
     this.setFireEnabled(false);
-    this.setStatus(() =>
-      owner === 'player'
-        ? tr('Снаряд в полёте…', 'Shell in flight…')
-        : tr('Ход противника…', 'Enemy turn…'),
-    );
+    if (this.isPvp) {
+      this.setStatus(
+        () => `${this.getPvpSideLabel(owner)} · ${tr('СНАРЯД В ПОЛЁТЕ…', 'SHELL IN FLIGHT…')}`,
+      );
+    } else {
+      this.setStatus(() =>
+        owner === 'player'
+          ? tr('Снаряд в полёте…', 'Shell in flight…')
+          : tr('Ход противника…', 'Enemy turn…'),
+      );
+    }
 
     analytics.track(owner === 'player' ? 'shot_player' : 'shot_enemy', {
       angle: Math.round(angle),
@@ -6755,11 +7486,6 @@ export class GameScene extends Phaser.Scene {
     power: number,
   ): void {
     const muzzle = this.getMuzzle(owner, angle);
-    const gravity = getEffectiveGravity(
-      PROJECTILE.gravity,
-      owner === 'player' ? this.playerUtilities : this.enemyUtilities,
-      this.turn.turnNumber,
-    );
     const impact = predictImpact(
       muzzle.x,
       muzzle.y,
@@ -6767,7 +7493,7 @@ export class GameScene extends Phaser.Scene {
       angle,
       power,
       this.terrain,
-      { gravity },
+      { gravity: PROJECTILE.gravity },
     );
     const effective = this.getEffectiveBlastProfile(weapon, owner, weapon.id);
     const count = Math.max(1, Math.floor(weapon.projectilesCount));
@@ -6994,15 +7720,8 @@ export class GameScene extends Phaser.Scene {
     }
     const steps = 4;
     const h = Math.min(dt, 0.04) / steps;
-    const ownerUtilities =
-      projectile.owner === 'player' ? this.playerUtilities : this.enemyUtilities;
-    const gravity = getEffectiveGravity(
-      PROJECTILE.gravity,
-      ownerUtilities,
-      this.turn.turnNumber,
-    );
     const modifiers = {
-      gravity,
+      gravity: PROJECTILE.gravity,
       windAcceleration: this.getWindAccelerationForOwner(
         projectile.owner,
         this.wind,
@@ -7087,7 +7806,7 @@ export class GameScene extends Phaser.Scene {
           projectile.vx = reflected.vx;
           projectile.vy = reflected.vy;
           projectile.bounces += 1;
-          if (projectile.owner === 'player') {
+          if (!this.isPvp && projectile.owner === 'player') {
             this.metaShotRicocheted = true;
           }
           if (shouldSettleMine(projectile.bounces, Math.hypot(projectile.vx, projectile.vy))) {
@@ -7107,7 +7826,7 @@ export class GameScene extends Phaser.Scene {
           );
           projectile.vx = reflected.vx;
           projectile.vy = reflected.vy;
-          if (projectile.owner === 'player') {
+          if (!this.isPvp && projectile.owner === 'player') {
             this.metaShotRicocheted = true;
           }
           continue;
@@ -7462,12 +8181,25 @@ export class GameScene extends Phaser.Scene {
     return effective;
   }
 
-  /** Радиус/кратер оружия игрока масштабируются уровнем прокачки именно этого оружия. */
+  /** Радиус/кратер оружия стороны: в PvP — только при «Из прокачки», в кампании — бонусы игрока. */
   private getEffectiveBlastProfile(
     profile: ExplosionProfile,
     owner: TurnSide,
     source: string,
   ): ExplosionProfile {
+    if (this.isPvp) {
+      const config = this.pvpConfig;
+      if (!config || config.fairPlayStats !== false) return profile;
+      if (source === 'barrel' || source === 'crate') return profile;
+      const entry = this.getWeaponEntryForSide(owner, source);
+      const radiusMultiplier = safeMultiplier(entry?.radiusMultiplier ?? 1);
+      if (radiusMultiplier <= 1) return profile;
+      return {
+        ...profile,
+        blastRadius: Math.round(profile.blastRadius * radiusMultiplier),
+        craterRadius: Math.round(profile.craterRadius * radiusMultiplier),
+      };
+    }
     const modifiers = this.getActiveModifiers();
     if (!modifiers || owner !== 'player') return profile;
     if (source === 'barrel') {
@@ -7519,6 +8251,10 @@ export class GameScene extends Phaser.Scene {
   ): void {
     if (!this.hasMechanic('knockback')) return;
     if (!(profile.knockbackForce > 0)) return;
+    const force =
+      this.pvpConfig?.modifiers.superKnockback === true
+        ? profile.knockbackForce * PVP_TUNING.superKnockbackMultiplier
+        : profile.knockbackForce;
 
     for (const side of ['player', 'enemy'] as const) {
       if (this.getTankHp(side) <= 0) continue;
@@ -7529,7 +8265,7 @@ export class GameScene extends Phaser.Scene {
         y,
         center.x,
         center.y,
-        profile.knockbackForce,
+        force,
         profile.blastRadius,
       );
       if (impulse.vx === 0 && impulse.vy === 0) continue;
@@ -7553,7 +8289,7 @@ export class GameScene extends Phaser.Scene {
       analytics.track('unit_knocked', {
         side,
         source,
-        force: profile.knockbackForce,
+        force,
         vx: Math.round(impulse.vx),
         vy: Math.round(impulse.vy),
       });
@@ -7613,14 +8349,14 @@ export class GameScene extends Phaser.Scene {
     barrel.pending = false;
     this.tweens.killTweensOf(barrel.root);
     barrel.root.destroy();
-    if (this.meta && owner === 'player') {
+    if (!this.isPvp && this.meta && owner === 'player') {
       // Миссия «Взорвать 3 бочки»: считаем подрывы, инициированные игроком (включая цепные).
       this.metaStats.barrelsDestroyed += 1;
       this.emitBattleProgressEvent({ type: 'barrel_destroyed' });
     }
     const enemyHpBefore = this.enemyHp;
     const blast = this.resolveBlast(BARREL, barrel.x, barrel.y, owner, false, 'barrel');
-    if (this.meta && owner === 'player' && this.enemyHp < enemyHpBefore) {
+    if (!this.isPvp && this.meta && owner === 'player' && this.enemyHp < enemyHpBefore) {
       this.metaStats.barrelBlastsNearEnemy += 1;
     }
     analytics.track('barrel_exploded', {
@@ -7783,6 +8519,12 @@ export class GameScene extends Phaser.Scene {
   /** Понятный статус на время RETREAT: игроку подсказка о движении, врагу — ожидание. */
   private getRetreatStatus(prefix: string): string {
     if (this.playerHp <= 0 || this.enemyHp <= 0) return prefix;
+    if (this.isPvp) {
+      return `${prefix} ${this.getPvpSideLabel(this.turn.activeSide)} · ${tr(
+        'ОТСТУПЛЕНИЕ — можно двигаться',
+        'RETREAT — you can move',
+      )}`;
+    }
     if (this.turn.activeSide === 'player') {
       return `${prefix} ${tr('ОТСТУПЛЕНИЕ — можно двигаться', 'RETREAT — you can move')}`;
     }
@@ -7831,7 +8573,28 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (damage > 0) {
-        if (owner === 'player') {
+        if (this.isPvp) {
+          // PvP: утилиты стороны; при «Из прокачки» — бонусы урона её лоадаута, в Fair Play — нет.
+          let multiplier = getUtilityDamageMultiplier(
+            this.getSideUtilities(owner),
+            this.turn.turnNumber,
+          );
+          const config = this.pvpConfig;
+          if (config && config.fairPlayStats === false) {
+            const loadout = this.getSideLoadout(owner);
+            if (loadout) {
+              if (isWeaponAttack) {
+                const entry = this.getWeaponEntryForSide(owner, source);
+                multiplier *=
+                  safeMultiplier(loadout.stats.damageMultiplier) *
+                  safeMultiplier(entry?.damageMultiplier ?? 1);
+              } else {
+                multiplier *= safeMultiplier(loadout.stats.explosionDamageMultiplier);
+              }
+            }
+          }
+          damage = Math.round(damage * multiplier);
+        } else if (owner === 'player') {
           let multiplier = getUtilityDamageMultiplier(
             this.playerUtilities,
             this.turn.turnNumber,
@@ -7897,8 +8660,8 @@ export class GameScene extends Phaser.Scene {
           );
         }
 
-        // Механик: броня игрока уменьшает любой входящий урон.
-        if (damage > 0 && target === 'player') {
+        // Механик: броня игрока уменьшает любой входящий урон (только кампания).
+        if (!this.isPvp && damage > 0 && target === 'player') {
           const activeModifiers = this.getActiveModifiers();
           if (activeModifiers) {
             damage = scaleDamage(
@@ -7919,17 +8682,25 @@ export class GameScene extends Phaser.Scene {
       }
       if (damage <= 0) continue;
 
-      const shield = target === 'player' && this.meta ? this.metaPlayerShield : 0;
+      const shield = !this.isPvp && target === 'player' && this.meta ? this.metaPlayerShield : 0;
       const absorption = absorbDamage(hp, shield, damage);
       const actualDamage = absorption.hpLost;
-      if (target === 'player' && this.meta && absorption.shieldLost > 0) {
+      if (!this.isPvp && target === 'player' && this.meta && absorption.shieldLost > 0) {
         this.metaPlayerShield = absorption.shield;
         this.updateUtilityHud();
       }
 
       // Статистика боя: фактически нанесённый урон врагу и одно попадание на выстрел.
       // shotStats=false — периодический урон зон (огонь): идёт в урон/миссии, но не в счёт выстрела.
-      if (owner === 'player' && target === 'enemy' && actualDamage > 0) {
+      if (this.isPvp) {
+        if (target !== owner && actualDamage > 0 && shotStats) {
+          const stats = this.pvpStats[owner];
+          stats.currentShotDamage += actualDamage;
+          if (stats.currentShotDamage > stats.maxShotDamage) {
+            stats.maxShotDamage = stats.currentShotDamage;
+          }
+        }
+      } else if (owner === 'player' && target === 'enemy' && actualDamage > 0) {
         this.battleStats.damageDealt += actualDamage;
         if (shotStats && !this.shotHitCounted) {
           this.battleStats.shotsHit += 1;
@@ -7976,23 +8747,22 @@ export class GameScene extends Phaser.Scene {
         this.startHitFlash(target);
       }
       const critHit =
+        !this.isPvp &&
         owner === 'player' &&
         target === 'enemy' &&
         this.meta !== null &&
         this.metaShotCritical;
       this.spawnDamageText(center.x, center.y - 34, damage, critHit);
-      if (
-        owner === 'player' &&
-        target === 'enemy' &&
-        directHit &&
-        actualDamage > 0 &&
-        !critHit
-      ) {
+      const directCallout =
+        this.isPvp
+          ? target !== owner
+          : owner === 'player' && target === 'enemy';
+      if (directCallout && directHit && actualDamage > 0 && !critHit) {
         // Крит уже показан подписью «КРИТ!» в гигантской цифре и не дублируется выкриком.
         this.announceCallout('direct_hit');
       }
       analytics.track('hit_tank', { target, damage, owner });
-      if (target === 'player') {
+      if (!this.isPvp && target === 'player') {
         this.tryAutoRepair();
       }
     }
@@ -8548,17 +9318,26 @@ export class GameScene extends Phaser.Scene {
    */
   private checkMineTriggers(timeMs: number): void {
     if (this.mines.length === 0) return;
+    const activePhase =
+      this.turn.state === TURN_STATE.PLAYER_CONTROL ||
+      this.turn.state === TURN_STATE.RETREAT;
     const canTrigger =
       this.turn.state === TURN_STATE.PROJECTILE_SIM ||
-      ((this.turn.state === TURN_STATE.PLAYER_CONTROL ||
-        this.turn.state === TURN_STATE.RETREAT) &&
-        this.turn.activeSide === 'enemy');
+      (activePhase && (this.isPvp || this.turn.activeSide === 'enemy'));
     if (!canTrigger) return;
 
     const snapshot = [...this.mines];
     for (const mine of snapshot) {
       if (!mine.alive || mine.pending || timeMs < mine.armedAtMs) continue;
       const targetSide: TurnSide = mine.owner === 'player' ? 'enemy' : 'player';
+      if (
+        this.isPvp &&
+        activePhase &&
+        targetSide !== this.turn.activeSide
+      ) {
+        // В PvP мина срабатывает в ход той стороны, по чьему танку она поставлена.
+        continue;
+      }
       if (this.getTankHp(targetSide) <= 0) continue;
       const center = this.getTankCenter(targetSide);
       if (isMineTriggered(mine.x, mine.y, mine.triggerRadius, center.x, center.y)) {
@@ -8683,15 +9462,15 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Live-событие мета-боя (миссии/тосты); только при активной мета-сессии. */
+  /** Live-событие мета-боя (миссии/тосты); только при активной кампанийной сессии. */
   private emitBattleProgressEvent(event: BattleProgressEvent): void {
-    if (!this.meta) return;
+    if (!this.meta || this.isPvp) return;
     getBattleRuntime()?.emitBattleProgress(event);
   }
 
-  /** Авто-ремонт (Ремкомплект): один раз за бой при HP ниже 30% максимума. */
+  /** Авто-ремонт (Ремкомплект, кампания): один раз за бой при HP ниже 30% максимума. */
   private tryAutoRepair(): void {
-    if (!this.meta || this.metaStats.autoRepairUsed) return;
+    if (this.isPvp || !this.meta || this.metaStats.autoRepairUsed) return;
     const modifiers = this.getActiveModifiers();
     const percent = modifiers?.autoRepairPercent ?? 0;
     if (!(percent > 0)) return;
@@ -8711,13 +9490,14 @@ export class GameScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  /** Множитель ветра с учётом playerWindFactor (только для снарядов игрока). */
+  /** Множитель ветра с учётом playerWindFactor (только для снарядов игрока в кампании). */
   private getWindAccelerationForOwner(
     owner: TurnSide,
     wind: number,
     affectedByWind: boolean,
   ): number {
     const acceleration = windAcceleration(wind, affectedByWind);
+    if (this.isPvp) return acceleration;
     const modifiers = this.getActiveModifiers();
     if (!modifiers || owner !== 'player') return acceleration;
     return scaleWindForOwner(
@@ -8750,7 +9530,7 @@ export class GameScene extends Phaser.Scene {
    * Подъём кислоты пока не реализован в сцене — момент входа определяется по ходам.
    */
   private updateSuddenDeathState(): void {
-    if (!this.meta || this.metaStats.suddenDeathStarted) return;
+    if (this.isPvp || !this.meta || this.metaStats.suddenDeathStarted) return;
     if (!shouldActivateSuddenDeath(this.turn.turnNumber, this.level.suddenDeathTurn)) {
       return;
     }
@@ -8773,6 +9553,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Запускает читаемую цепочку хода ИИ: пауза размышления → оружие → движение → ... */
   private startBotTurn(): void {
+    if (this.isPvp) return;
     this.cancelBotTurn();
     this.botFiredThisTurn = false;
     this.botPlayerHpBeforeShot = this.playerHp;
@@ -8818,6 +9599,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Один кадр цепочки ИИ; планирование выстрела выполняется один раз за ход. */
   private updateBotTurn(dt: number): void {
+    if (this.isPvp) return;
     const bot = this.botTurn;
     if (!bot) return;
     if (
@@ -8932,7 +9714,6 @@ export class GameScene extends Phaser.Scene {
     );
     this.setEnemyTankX(nextX);
     bot.moveRemaining = Math.abs(targetX - nextX);
-    this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
     this.updateBotOverlayPosition();
 
     if (
@@ -8948,8 +9729,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Ставит танк врага на X; Y и наклон плавно ведёт updateTankVisuals. */
   private setEnemyTankX(x: number): void {
-    this.enemyTank.x = x;
-    this.enemyTank.root.x = x;
+    this.setTankX('enemy', x);
   }
 
   /** План выстрела (один раз, после движения) + ошибка прицела и пристрелка. */
@@ -8972,11 +9752,6 @@ export class GameScene extends Phaser.Scene {
         radius: crate.radius,
         alive: crate.alive,
       }));
-    const gravity = getEffectiveGravity(
-      PROJECTILE.gravity,
-      this.enemyUtilities,
-      this.turn.turnNumber,
-    );
     const shot = planBotShot({
       weapon: this.enemyWeapon,
       profile: this.effectiveBotProfile,
@@ -8989,7 +9764,8 @@ export class GameScene extends Phaser.Scene {
       crates,
       terrain: this.terrain,
       wind: this.wind,
-      gravity,
+      gravity: PROJECTILE.gravity,
+      hullTiltRad: this.getSlopeRotation(this.enemyTank.x),
       missStreak,
     });
 
@@ -9014,13 +9790,17 @@ export class GameScene extends Phaser.Scene {
   private updateBotAim(bot: BotTurnState): void {
     const duration = Math.max(1, AI.aimTurnMs);
     const t = Phaser.Math.Clamp(bot.elapsedMs / duration, 0, 1);
-    this.enemyAngle = bot.aimFromAngle + (bot.aimToAngle - bot.aimFromAngle) * t;
-    this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+    this.enemyAngle = clampElevation(
+      bot.aimFromAngle + (bot.aimToAngle - bot.aimFromAngle) * t,
+      this.getSideAimLimits('enemy'),
+    );
+    // У бота цель уже анимирована по t: display синхронизируем с ней (без лишнего лага).
+    this.syncSideDisplayElevation('enemy');
     this.updateBotOverlayPosition();
     this.drawEnemyLaserIfActive();
     if (t >= 1) {
-      this.enemyAngle = bot.aimToAngle;
-      this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+      this.enemyAngle = clampElevation(bot.aimToAngle, this.getSideAimLimits('enemy'));
+      this.syncSideDisplayElevation('enemy');
       this.beginBotPower(bot);
     }
   }
@@ -9044,9 +9824,9 @@ export class GameScene extends Phaser.Scene {
     this.updateBotOverlayPosition();
     this.drawEnemyLaserIfActive();
     if (t >= 1) {
-      this.enemyAngle = bot.aimToAngle;
+      this.enemyAngle = clampElevation(bot.aimToAngle, this.getSideAimLimits('enemy'));
       this.enemyPower = bot.powerTo;
-      this.enemyTank.turret.rotation = Math.PI + Phaser.Math.DegToRad(this.enemyAngle);
+      this.syncSideDisplayElevation('enemy');
       this.botTurn = null;
       this.destroyBotObjects();
       this.trajectoryGraphics.clear();
@@ -9058,7 +9838,12 @@ export class GameScene extends Phaser.Scene {
   private drawEnemyLaserIfActive(): void {
     this.trajectoryGraphics.clear();
     if (!isUtilityActive(this.enemyUtilities, 'laser_sight', this.turn.turnNumber)) return;
-    this.drawLaserSight(this.trajectoryGraphics, 'enemy', this.enemyWeapon, this.enemyAngle);
+    this.drawLaserSight(
+      this.trajectoryGraphics,
+      'enemy',
+      this.enemyWeapon,
+      this.getSideDisplayElevation('enemy'),
+    );
   }
 
   /** Процедурный бейдж выбранного оружия над вражеским танком (до выстрела). */
@@ -9178,13 +9963,16 @@ export class GameScene extends Phaser.Scene {
 
   /** Начало хода активной стороны: TURN_START (ветер + топливо) → PLAYER_CONTROL. */
   private beginTurn(): void {
-    const activeX =
-      this.turn.activeSide === 'player' ? this.playerTank.x : this.enemyTank.x;
+    const side = this.turn.activeSide;
+    const activeX = this.getTank(side).x;
     // Умная камера: плавный переезд к активному танку с кадрированием обоих (600 мс).
     this.cameraController?.resume();
     this.cameraController?.onTurnStart(this.getCameraFocusX());
     if (this.hasMechanic('wind')) {
-      this.wind = generateWind(this.previousWind, activeX, WORLD_WIDTH);
+      this.wind =
+        this.pvpConfig?.modifiers.stormWind === true
+          ? pickStormWind(this.previousWind)
+          : generateWind(this.previousWind, activeX, WORLD_WIDTH);
       this.previousWind = this.wind;
     } else {
       // На уровнях без флага wind ветер всегда 0 (generateWind не вызывается).
@@ -9196,7 +9984,7 @@ export class GameScene extends Phaser.Scene {
     this.updateSuddenDeathState();
 
     analytics.track('turn_start', {
-      side: this.turn.activeSide,
+      side,
       turn: this.turn.turnNumber,
       wind: this.wind,
       level_id: this.getAnalyticsLevelId(),
@@ -9209,24 +9997,54 @@ export class GameScene extends Phaser.Scene {
     this.closeWeaponSelector();
     this.updateUtilityHud();
 
-    if (this.turn.activeSide === 'player') {
-      const playerFrozen = this.frozenTurns.player > 0;
-      this.playerFuel = Math.max(
-        1,
-        Math.round(this.playerMaxFuel * getFreezeFuelMultiplier(this.frozenTurns.player)),
+    if (this.isPvp) {
+      // Быстрая кислота: подъём кромки с 3-го хода и проверка стоящих в жидкости танков.
+      this.updatePvpSuddenDeathAtTurnStart();
+      if (this.playerHp <= 0 || this.enemyHp <= 0) {
+        this.turn.beginProjectile();
+        this.turn.beginRetreat();
+        this.finishTurn();
+        return;
+      }
+      this.updatePvpSeriesHud();
+      this.showPvpTurnBanner(side);
+    }
+
+    if (this.isHumanSide(side)) {
+      const frozen = this.frozenTurns[side] > 0;
+      this.setSideFuel(
+        side,
+        Math.max(
+          1,
+          Math.round(
+            this.getSideMaxFuel(side) * getFreezeFuelMultiplier(this.frozenTurns[side]),
+          ),
+        ),
       );
       this.updateFuelHud();
       this.ensurePlayerWeaponAvailable();
       this.updateWeaponHud();
-      this.setStatus(() =>
-        playerFrozen
+      this.setStatus(() => {
+        if (this.isPvp) {
+          const base = tr(
+            `ХОД ИГРОКА ${side === 'player' ? 1 : 2}`,
+            `PLAYER ${side === 'player' ? 1 : 2} TURN`,
+          );
+          return frozen
+            ? `${base} · ${tr('ЗАМОРОЗКА (−50% ТОПЛИВА)', 'FROZEN (−50% FUEL)')}`
+            : base;
+        }
+        return frozen
           ? tr('ВАШ ХОД · ЗАМОРОЗКА (−50% ТОПЛИВА)', 'YOUR TURN · FROZEN (−50% FUEL)')
-          : tr('ВАШ ХОД', 'YOUR TURN'),
-      );
+          : tr('ВАШ ХОД', 'YOUR TURN');
+      });
       this.setFireEnabled(true);
       this.updateAimText();
-      // Таймер хода игрока: 30 с, тикает только в PLAYER_CONTROL и не во время паузы.
-      this.turnTimeLeftMs = TURN.turnTimeSec * 1000;
+      // Таймер хода: 0 в PvP — без таймера; 20/30 с и кампанийные 30 с тикают в PLAYER_CONTROL.
+      const timerSec = this.isPvp
+        ? (this.pvpConfig?.turnTimerSec ?? 0)
+        : TURN.turnTimeSec;
+      this.turnTimeLeftMs = Math.max(0, timerSec * 1000);
       this.turnTimerUiAccum = 0;
       this.turnTimerFired = false;
       this.updateTurnTimerHud();
@@ -9264,7 +10082,7 @@ export class GameScene extends Phaser.Scene {
     this.cancelBotTurn();
     this.turn.finishRetreat();
 
-    if (this.meta && endedSide === 'player') {
+    if (!this.isPvp && this.meta && endedSide === 'player') {
       if (this.metaShotFiredThisTurn && !this.metaShotDealtDamage) {
         this.emitBattleProgressEvent({ type: 'shot_missed' });
       }
@@ -9275,7 +10093,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Пристрелка ИИ: попадание/промах определяем по HP игрока до выстрела врага.
-    if (endedSide === 'enemy' && this.botFiredThisTurn) {
+    if (!this.isPvp && endedSide === 'enemy' && this.botFiredThisTurn) {
       const hit = this.playerHp < this.botPlayerHpBeforeShot;
       this.botAim = updateAimCorrection(this.botAim, this.enemyTank.x, hit);
       this.botFiredThisTurn = false;
@@ -9287,7 +10105,12 @@ export class GameScene extends Phaser.Scene {
     this.tickFrozenTurns(endedSide, endedTurnNumber);
 
     const battleOver = this.playerHp <= 0 || this.enemyHp <= 0;
-    const playerWon = this.enemyHp <= 0;
+    // В PvP при взаимном уничтожении раунд забирает сторона, которая стреляла/активна.
+    const playerWon = this.isPvp
+      ? this.playerHp <= 0 && this.enemyHp <= 0
+        ? endedSide === 'player'
+        : this.enemyHp <= 0
+      : this.enemyHp <= 0;
     this.turn.finishTurn(battleOver);
     // Утилиты обеих сторон истекают в конце хода с номером expiresAfterTurn (до смены хода).
     this.playerUtilities = expireUtilities(this.playerUtilities, endedTurnNumber);
@@ -9318,6 +10141,46 @@ export class GameScene extends Phaser.Scene {
     this.updateTurnTimerHud();
     this.setFireEnabled(false);
     this.resetMoveHeld();
+    if (this.isPvp) {
+      this.clearPendingPvPMimics(true);
+      this.hidePvpBanner();
+      this.setStatus(() => tr('Бой окончен', 'Battle over'));
+
+      const winner: TurnSide = playerWon ? 'player' : 'enemy';
+      this.pvpWinner = winner;
+      if (winner === 'player') {
+        this.pvpSeriesScore.p1 += 1;
+      } else {
+        this.pvpSeriesScore.p2 += 1;
+      }
+      this.updatePvpSeriesHud();
+      const config = this.getPvpConfigWithScore();
+      const seriesComplete = config
+        ? isPvpSeriesComplete(config.bestOf, this.pvpSeriesScore)
+        : true;
+      const pvpInfo: PvpEndInfo = {
+        winner,
+        score: { ...this.pvpSeriesScore },
+        seriesComplete,
+      };
+      analytics.track('battle_end', {
+        result: playerWon ? 'win' : 'lose',
+        level_id: 'local_pvp',
+        p1: this.pvpSeriesScore.p1,
+        p2: this.pvpSeriesScore.p2,
+        best_of: config?.bestOf ?? 1,
+        series_complete: seriesComplete,
+      });
+
+      const revealDelayMs = this.getBattleEndRevealDelayMs();
+      if (revealDelayMs > 0) {
+        this.pendingBattleEnd = { metaPayload: null, pvp: pvpInfo };
+        this.battleEndRevealRemainingMs = revealDelayMs;
+        return;
+      }
+      this.revealBattleResult(null, pvpInfo);
+      return;
+    }
     this.setStatus(() => tr('Бой окончен', 'Battle over'));
 
     const isLastLevel = this.campaign.levelIndex >= LEVELS.length - 1;
@@ -9394,11 +10257,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Показывает результат/отправляет emitBattleEnd после завершения анимации гибели. */
-  private revealBattleResult(metaPayload: BattleEndPayload | null): void {
+  private revealBattleResult(metaPayload: BattleEndPayload | null, pvpInfo?: PvpEndInfo): void {
     this.pendingBattleEnd = null;
     this.battleEndRevealRemainingMs = 0;
     this.clearTankFxForBattleEnd();
-    if (this.meta) {
+    if (pvpInfo) {
+      this.revealPvpBattleResult(pvpInfo);
+      return;
+    }
+    if (this.meta && !this.isPvp) {
       if (metaPayload) {
         getBattleRuntime()?.emitBattleEnd(metaPayload);
       }
@@ -9427,7 +10294,469 @@ export class GameScene extends Phaser.Scene {
     const pending = this.pendingBattleEnd;
     this.battleEndRevealRemainingMs = 0;
     this.pendingBattleEnd = null;
-    this.revealBattleResult(pending.metaPayload);
+    this.revealBattleResult(pending.metaPayload, pending.pvp);
+  }
+
+  // --------------------------------------------------------------------------
+  // PvP: серия Bo1/Bo3/Bo5, таймеры, мимики, экран результата
+  // --------------------------------------------------------------------------
+
+  /** Реальное время PvP-эффектов (баннер, отложенные мимики, переход раунда). */
+  private updatePvpTimedEffects(deltaMs: number): void {
+    if (!this.isPvp || !Number.isFinite(deltaMs) || deltaMs <= 0) return;
+    this.updatePvpBanner(deltaMs);
+    this.updatePendingPvPMimics(deltaMs);
+    const transition = this.pvpRoundTransition;
+    if (!transition) return;
+    transition.remainingMs = Math.max(0, transition.remainingMs - deltaMs);
+    if (transition.remainingMs > 0) return;
+    this.pvpRoundTransition = null;
+    const runtime = getBattleRuntime();
+    if (runtime) {
+      runtime.requestPvpRematch(transition.config);
+    } else {
+      this.scene.restart();
+    }
+  }
+
+  /** Отложенный взрыв мимика по реальному delta (не зависит от hitstop/slow-mo). */
+  private updatePendingPvPMimics(deltaMs: number): void {
+    if (this.pendingPvPMimics.length === 0) return;
+    const due: PendingMimicDetonation[] = [];
+    const remaining: PendingMimicDetonation[] = [];
+    for (const entry of this.pendingPvPMimics) {
+      entry.remainingMs = Math.max(0, entry.remainingMs - deltaMs);
+      if (entry.remainingMs <= 0) {
+        due.push(entry);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    this.pendingPvPMimics = remaining;
+    for (const entry of due) {
+      if (this.mode !== 'playing' || this.battleEnded) continue;
+      this.detonatePendingMimic(entry);
+    }
+  }
+
+  /** Взрыв мимика: профиль CRATE, цепные реакции и досрочное завершение хода при гибели. */
+  private detonatePendingMimic(entry: PendingMimicDetonation): void {
+    const { crate } = entry;
+    crate.alive = false;
+    crate.pending = false;
+    this.tweens.killTweensOf(crate.root);
+    crate.root.destroy();
+    const wasOver = this.playerHp <= 0 || this.enemyHp <= 0;
+    this.resolveBlast(CRATE, entry.x, entry.y, entry.owner, false, 'crate');
+    this.triggerBarrelChain(entry.x, entry.y, CRATE.blastRadius, entry.owner, 0);
+    this.triggerCrateChain(entry.x, entry.y, CRATE.blastRadius, entry.owner, 0);
+    this.triggerMineChain(entry.x, entry.y, CRATE.blastRadius, entry.owner, 0);
+    this.processDueChainDetonations();
+    analytics.track('crate_destroyed', {
+      kind: 'mimic',
+      x: Math.round(entry.x),
+      y: Math.round(entry.y),
+      owner: entry.owner,
+    });
+    this.updateHud();
+    if (!wasOver && (this.playerHp <= 0 || this.enemyHp <= 0)) {
+      if (this.turn.state === TURN_STATE.PLAYER_CONTROL) {
+        this.turn.beginProjectile();
+        this.turn.beginRetreat();
+        this.finishTurn();
+      } else if (this.turn.state === TURN_STATE.RETREAT) {
+        this.finishTurn();
+      }
+    }
+  }
+
+  /** Сбрасывает ожидающие взрывы мимиков (без детонации); при необходимости уничтожает спрайты. */
+  private clearPendingPvPMimics(destroyRoots: boolean): void {
+    for (const entry of this.pendingPvPMimics) {
+      entry.crate.alive = false;
+      if (destroyRoots && entry.crate.root?.scene) {
+        entry.crate.root.destroy();
+      }
+    }
+    this.pendingPvPMimics = [];
+  }
+
+  /**
+   * «Быстрая кислота» (PvP): с 3-го хода кромка поднимается на 18 px/ход
+   * (не выше 220 px); стоящие в кислоте танки мгновенно тонут (ring-out).
+   */
+  private updatePvpSuddenDeathAtTurnStart(): void {
+    const config = this.pvpConfig;
+    if (!config || !config.modifiers.fastSuddenDeath) return;
+    const turnNumber = this.turn.turnNumber;
+    if (turnNumber < PVP_TUNING.fastSuddenDeathTurn) return;
+    const riseTurns = turnNumber - PVP_TUNING.fastSuddenDeathTurn + 1;
+    const raisePx = Math.min(
+      PVP_TUNING.fastSuddenDeathMaxRisePx,
+      riseTurns * PVP_TUNING.fastSuddenDeathRisePxPerTurn,
+    );
+    this.terrain.setAcidTopY(TERRAIN.acidTopY - raisePx);
+    this.acidRenderer.setRaisePx(raisePx);
+    const acidTopY = this.terrain.acidTopY;
+    for (const side of ['player', 'enemy'] as const) {
+      if (this.getTankHp(side) <= 0) continue;
+      const tank = this.getTank(side);
+      const submerged =
+        tank.root.y >= acidTopY ||
+        (!tank.airborne && this.terrain.surfaceYAt(tank.x) >= acidTopY);
+      if (!submerged) continue;
+      tank.airborne = false;
+      tank.vx = 0;
+      tank.vy = 0;
+      this.handleRingOut(side, tank);
+    }
+  }
+
+  /** После анимации гибели: либо баннер раунда + авто-реванш, либо экран результата серии. */
+  private revealPvpBattleResult(info: PvpEndInfo): void {
+    const config = this.getPvpConfigWithScore();
+    if (!info.seriesComplete && config) {
+      const next = clonePvpConfig(config);
+      next.seriesScore = { ...info.score };
+      const color =
+        info.winner === 'player' ? PVP_COLORS.p1Css : PVP_COLORS.p2Css;
+      const text = `${this.getPvpSideLabel(info.winner)} ${tr(
+        'ЗАБИРАЕТ РАУНД',
+        'TAKES THE ROUND',
+      )} · ${tr('СЧЁТ', 'SCORE')} ${info.score.p1} : ${info.score.p2}`;
+      this.showPvpBanner(text, color, PVP_HUD_FX.roundTransitionMs);
+      this.pvpRoundTransition = {
+        config: next,
+        remainingMs: PVP_HUD_FX.roundTransitionMs,
+      };
+      return;
+    }
+    const bestOf = config?.bestOf ?? 1;
+    const seriesWinner = config
+      ? getPvpSeriesWinner(bestOf, this.pvpSeriesScore)
+      : null;
+    const winner: TurnSide =
+      seriesWinner === 1
+        ? 'player'
+        : seriesWinner === 2
+          ? 'enemy'
+          : info.winner;
+    this.showPvpResultScreen(winner);
+  }
+
+  /** Создаёт отдельный слой результата PvP-серии (кампанийный resultLayer не трогается). */
+  private createPvpResultLayer(): void {
+    if (!this.isPvp) {
+      this.pvpResultLayer = null;
+      return;
+    }
+    const layer = this.add.container(0, 0).setDepth(DEPTH.RESULT + 1).setVisible(false);
+    this.pvpResultLayer = layer;
+
+    const shade = this.add.graphics();
+    shade.fillStyle(toPhaserColor(UI.hpBack), PVP_RESULT_UI.shadeAlpha);
+    shade.fillRect(0, 0, GAME.width, GAME.height);
+    this.pvpResultShade = shade;
+    layer.add(shade);
+
+    const card = this.add.container(GAME.width / 2, GAME.height / 2);
+    this.pvpResultCard = card;
+    layer.add(card);
+
+    const cardGraphics = this.add.graphics();
+    const statsGraphics = this.add.graphics();
+    this.pvpResultCardGraphics = cardGraphics;
+    this.pvpResultStatsGraphics = statsGraphics;
+    card.add([cardGraphics, statsGraphics]);
+
+    this.pvpResultTitle = this.add
+      .text(0, PVP_RESULT_UI.titleY, '', textStyle(PVP_RESULT_UI.titleFontSize, UI.textLight))
+      .setOrigin(0.5)
+      .setStroke(UI.panelEdge, 6)
+      .setShadow(0, 4, UI.panelEdge, 10, true, true);
+    this.pvpResultSubtitle = this.add
+      .text(0, PVP_RESULT_UI.subtitleY, '', textStyle(PVP_RESULT_UI.subtitleFontSize, UI.textMuted))
+      .setOrigin(0.5);
+    this.pvpResultScore = this.add
+      .text(0, PVP_RESULT_UI.scoreY, '', textStyle(PVP_RESULT_UI.scoreFontSize, UI.textLight))
+      .setOrigin(0.5)
+      .setStroke(UI.panelEdge, 6)
+      .setShadow(0, 4, UI.panelEdge, 10, true, true);
+    card.add([this.pvpResultTitle, this.pvpResultSubtitle, this.pvpResultScore]);
+
+    this.pvpResultStatTexts = PVP_RESULT_UI.statRowYs.map((rowY) => {
+      const text = this.add
+        .text(0, rowY, '', textStyle(PVP_RESULT_UI.statFontSize, UI.textLight))
+        .setOrigin(0.5);
+      card.add(text);
+      return text;
+    });
+
+    const buttonGap = 14;
+    const step = PVP_RESULT_UI.buttonWidth + buttonGap;
+    const makeButton = (
+      x: number,
+      scheme: 'fire' | 'secondary',
+      onClick: () => void,
+    ): Button3D => {
+      const button = create3DButton(this, {
+        x,
+        y: PVP_RESULT_UI.buttonsY,
+        width: PVP_RESULT_UI.buttonWidth,
+        height: PVP_RESULT_UI.buttonHeight,
+        radius: PVP_RESULT_UI.buttonRadius,
+        label: '',
+        fontSize: PVP_RESULT_UI.buttonFontSize,
+        scheme,
+        enabled: false,
+        onClick,
+      });
+      button.hitArea.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        this.aimSuppressedPointerId = pointer?.id ?? -1;
+      });
+      card.add(button.root);
+      return button;
+    };
+    this.pvpResultButtons = [
+      makeButton(-step, 'fire', () => this.onPvpRematchClick()),
+      makeButton(0, 'secondary', () => this.onPvpSettingsClick()),
+      makeButton(step, 'secondary', () => this.onPvpMenuClick()),
+    ];
+
+    this.pvpResultHint = this.add
+      .text(
+        0,
+        PVP_RESULT_UI.hintY,
+        '',
+        textStyle(PVP_RESULT_UI.hintFontSize, UI.textMuted),
+      )
+      .setOrigin(0.5)
+      .setAlpha(0.85);
+    card.add(this.pvpResultHint);
+
+    card.setScale(PVP_RESULT_UI.popInScale).setAlpha(0);
+    this.refreshPvpResultTexts();
+    this.drawPvpResultCard('player');
+  }
+
+  /** Фон карточки результата PvP и три тёмные строки номинаций. */
+  private drawPvpResultCard(winner: TurnSide): void {
+    const g = this.pvpResultCardGraphics;
+    const statsG = this.pvpResultStatsGraphics;
+    if (!g || !statsG) return;
+    const width = PVP_RESULT_UI.cardWidth;
+    const height = PVP_RESULT_UI.cardHeight;
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const radius = PVP_RESULT_UI.cardRadius;
+    const faceHeight = height - PVP_RESULT_UI.cardEdgeDepth;
+    const faceRadius = Math.min(radius, faceHeight / 2);
+    const accent = toPhaserColor(
+      winner === 'player' ? PVP_COLORS.p1Css : PVP_COLORS.p2Css,
+    );
+
+    g.clear();
+    // Тень и нижняя грань панели.
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(-halfW, -halfH + 10, width, height, radius);
+    g.fillStyle(toPhaserColor(UI.panelEdge), 1);
+    g.fillRoundedRect(-halfW, -halfH, width, height, radius);
+    // Лицевая часть: тёмный градиент panelLight → panel.
+    g.fillGradientStyle(
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panelLight),
+      toPhaserColor(UI.panel),
+      toPhaserColor(UI.panel),
+      1,
+      1,
+      1,
+      1,
+    );
+    g.fillRoundedRect(-halfW, -halfH, width, faceHeight, faceRadius);
+    g.fillStyle(toPhaserColor(UI.panelEdge), 0.22);
+    g.fillRoundedRect(
+      -halfW + 3,
+      -halfH + faceHeight * 0.58,
+      width - 6,
+      faceHeight * 0.42 - 1,
+      Math.max(0, faceRadius - 3),
+    );
+    // Тёплое свечение в цвет победителя за заголовком/счётом.
+    g.fillStyle(accent, 0.12);
+    g.fillRoundedRect(-300, PVP_RESULT_UI.titleY - 30, 600, 60, 14);
+    g.fillStyle(accent, 0.08);
+    g.fillRoundedRect(-220, PVP_RESULT_UI.titleY - 18, 440, 36, 10);
+    g.fillStyle(accent, 0.1);
+    g.fillRoundedRect(-180, PVP_RESULT_UI.scoreY - 32, 360, 64, 12);
+    // Верхний глянцевый блик и внутренняя кромка.
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRoundedRect(-halfW + 14, -halfH + 6, width - 28, 18, 6);
+    g.lineStyle(2, 0xffffff, 0.14);
+    g.strokeRoundedRect(
+      -halfW + 3,
+      -halfH + 3,
+      width - 6,
+      faceHeight - 6,
+      Math.max(0, faceRadius - 3),
+    );
+    // Тонкая цветная рамка победителя.
+    g.lineStyle(2, accent, 0.6);
+    g.strokeRoundedRect(-halfW + 1, -halfH + 1, width - 2, height - 2, Math.max(0, radius - 1));
+
+    // Три строки номинаций.
+    statsG.clear();
+    const rowW = PVP_RESULT_UI.statRowWidth;
+    const rowH = PVP_RESULT_UI.statRowHeight;
+    const rowR = PVP_RESULT_UI.statRowRadius;
+    for (const rowY of PVP_RESULT_UI.statRowYs) {
+      const left = -rowW / 2;
+      const top = rowY - rowH / 2;
+      statsG.fillStyle(toPhaserColor(UI.panelEdge), 0.72);
+      statsG.fillRoundedRect(left, top, rowW, rowH, rowR);
+      statsG.lineStyle(1.5, toPhaserColor(UI.panelLight), 0.75);
+      statsG.strokeRoundedRect(left + 1, top + 1, rowW - 2, rowH - 2, Math.max(0, rowR - 1));
+      statsG.fillStyle(accent, 0.55);
+      statsG.fillRoundedRect(left + 8, top + 10, 4, rowH - 20, 2);
+    }
+  }
+
+  /** Тексты экрана результата PvP (победитель, счёт серии и 3 номинации). */
+  private refreshPvpResultTexts(): void {
+    if (!this.isPvp || !this.pvpResultTitle || !this.pvpResultScore) return;
+    const config = this.getPvpConfigWithScore();
+    const bestOf = config?.bestOf ?? 1;
+    const seriesWinner = config
+      ? getPvpSeriesWinner(bestOf, this.pvpSeriesScore)
+      : null;
+    const winner: TurnSide =
+      seriesWinner === 1
+        ? 'player'
+        : seriesWinner === 2
+          ? 'enemy'
+          : (this.pvpWinner ?? 'player');
+    const color = winner === 'player' ? PVP_COLORS.p1Css : PVP_COLORS.p2Css;
+    this.pvpResultTitle.setText(
+      winner === 'player'
+        ? tr('ПОБЕДИЛ ИГРОК 1!', 'PLAYER 1 WINS!')
+        : tr('ПОБЕДИЛ ИГРОК 2!', 'PLAYER 2 WINS!'),
+    );
+    this.pvpResultTitle.setColor(color);
+    this.pvpResultSubtitle?.setText(
+      tr(`СЕРИЯ ЗАВЕРШЕНА · Bo${bestOf}`, `SERIES COMPLETE · Bo${bestOf}`),
+    );
+    this.pvpResultScore?.setText(
+      `${this.pvpSeriesScore.p1} : ${this.pvpSeriesScore.p2}`,
+    );
+
+    const maxShotDamage = Math.max(
+      this.pvpStats.player.maxShotDamage,
+      this.pvpStats.enemy.maxShotDamage,
+    );
+    const totalShots = this.pvpStats.player.shots + this.pvpStats.enemy.shots;
+    const totalAcidDrops =
+      this.pvpStats.player.acidDrops + this.pvpStats.enemy.acidDrops;
+    const lines = [
+      tr(
+        `Макс. урон за выстрел: ${formatBattleNumber(maxShotDamage)}`,
+        `Best shot damage: ${formatBattleNumber(maxShotDamage)}`,
+      ),
+      tr(
+        `Сделано выстрелов: ${formatBattleNumber(totalShots)}`,
+        `Shots fired: ${formatBattleNumber(totalShots)}`,
+      ),
+      tr(
+        `Сбито в кислоту: ${formatBattleNumber(totalAcidDrops)}`,
+        `Knocked into acid: ${formatBattleNumber(totalAcidDrops)}`,
+      ),
+    ];
+    this.pvpResultStatTexts.forEach((text, index) => {
+      text.setText(lines[index] ?? '');
+    });
+    this.pvpResultButtons.forEach((button, index) => {
+      const label =
+        index === 0
+          ? tr('РЕВАНШ', 'REMATCH')
+          : index === 1
+            ? tr('НАСТРОЙКИ', 'SETTINGS')
+            : tr('В МЕНЮ', 'MENU');
+      button.setLabel(label);
+    });
+    this.pvpResultHint?.setText(
+      tr(
+        'Реванш начнёт новую серию на новой карте',
+        'Rematch starts a new series on fresh terrain',
+      ),
+    );
+    this.drawPvpResultCard(winner);
+  }
+
+  private setPvpResultButtonsEnabled(enabled: boolean): void {
+    for (const button of this.pvpResultButtons) {
+      button.setEnabled(enabled);
+    }
+  }
+
+  /** Показ экрана результата завершённой PvP-серии. */
+  private showPvpResultScreen(winner: TurnSide): void {
+    this.pvpWinner = winner;
+    this.pvpResultLocked = false;
+    if (!this.pvpResultLayer || !this.pvpResultCard) return;
+    this.pvpResultLayer.setVisible(true);
+    this.refreshPvpResultTexts();
+    this.setPvpResultButtonsEnabled(true);
+    this.pvpResultCard.setScale(PVP_RESULT_UI.popInScale).setAlpha(0);
+    this.tweens.killTweensOf(this.pvpResultCard);
+    this.tweens.add({
+      targets: this.pvpResultCard,
+      scale: 1,
+      alpha: 1,
+      duration: PVP_RESULT_UI.popInMs,
+      ease: 'Back.easeOut',
+    });
+    this.cameraController?.pause();
+    this.resetCameraGestures();
+  }
+
+  private onPvpRematchClick(): void {
+    if (!this.isPvp || this.pvpResultLocked || !this.pvpResultLayer?.visible) return;
+    this.playUiClick();
+    this.pvpResultLocked = true;
+    this.setPvpResultButtonsEnabled(false);
+    const config = this.getPvpConfigWithScore();
+    const runtime = getBattleRuntime();
+    if (!config) {
+      this.scene.restart();
+      return;
+    }
+    const next = clonePvpConfig(config);
+    next.seriesScore = { p1: 0, p2: 0 };
+    if (runtime) {
+      runtime.requestPvpRematch(next);
+    } else {
+      this.scene.restart();
+    }
+  }
+
+  private onPvpSettingsClick(): void {
+    this.exitPvpResult('lobby');
+  }
+
+  private onPvpMenuClick(): void {
+    this.exitPvpResult('menu');
+  }
+
+  private exitPvpResult(destination: 'lobby' | 'menu'): void {
+    if (!this.isPvp || this.pvpResultLocked || !this.pvpResultLayer?.visible) return;
+    this.playUiClick();
+    this.pvpResultLocked = true;
+    this.setPvpResultButtonsEnabled(false);
+    const config = this.getPvpConfigWithScore();
+    const runtime = getBattleRuntime();
+    if (config && runtime) {
+      runtime.exitPvpBattle(config, destination);
+    } else {
+      this.scene.restart();
+    }
   }
 
   /** Собирает BattleResultStats мета-боя из накопленной статистики сцены. */
@@ -10492,35 +11821,42 @@ export class GameScene extends Phaser.Scene {
     if (hp <= 0) return;
 
     let damage = baseDamage;
-    if (this.meta && side === 'player') {
-      const modifiers = this.getActiveModifiers();
-      if (modifiers) {
-        damage = scaleDamage(
-          baseDamage,
-          safeMultiplier(modifiers.incomingDamageMultiplier),
-        );
+    let nextHp: number;
+    if (this.isPvp) {
+      // PvP: урон от падения без кампанийных бонусов/щита/статистики.
+      nextHp = Math.max(0, hp - damage);
+      this.setTankHp(side, nextHp);
+    } else {
+      if (this.meta && side === 'player') {
+        const modifiers = this.getActiveModifiers();
+        if (modifiers) {
+          damage = scaleDamage(
+            baseDamage,
+            safeMultiplier(modifiers.incomingDamageMultiplier),
+          );
+        }
+      }
+      if (damage <= 0) return;
+
+      if (this.meta && side === 'player') {
+        const absorption = absorbDamage(hp, this.metaPlayerShield, damage);
+        if (absorption.shieldLost > 0) {
+          this.metaPlayerShield = absorption.shield;
+          this.updateUtilityHud();
+        }
+        nextHp = absorption.hp;
+        this.setTankHp(side, nextHp);
+        this.metaStats.damageTaken += absorption.totalLost;
+      } else {
+        nextHp = Math.max(0, hp - damage);
+        this.setTankHp(side, nextHp);
+        if (this.meta && side === 'enemy' && this.turn.activeSide === 'player') {
+          // Падение врага от взрыва игрока — попадание, а не промах.
+          this.metaShotDealtDamage = true;
+        }
       }
     }
     if (damage <= 0) return;
-
-    let nextHp: number;
-    if (this.meta && side === 'player') {
-      const absorption = absorbDamage(hp, this.metaPlayerShield, damage);
-      if (absorption.shieldLost > 0) {
-        this.metaPlayerShield = absorption.shield;
-        this.updateUtilityHud();
-      }
-      nextHp = absorption.hp;
-      this.setTankHp(side, nextHp);
-      this.metaStats.damageTaken += absorption.totalLost;
-    } else {
-      nextHp = Math.max(0, hp - damage);
-      this.setTankHp(side, nextHp);
-      if (this.meta && side === 'enemy' && this.turn.activeSide === 'player') {
-        // Падение врага от взрыва игрока — попадание, а не промах.
-        this.metaShotDealtDamage = true;
-      }
-    }
     const center = this.getTankCenter(side);
     this.startHitFlash(side);
     this.spawnDamageText(center.x, center.y - 34, damage);
@@ -10530,7 +11866,7 @@ export class GameScene extends Phaser.Scene {
       fallDistance: Math.round(fallDistance),
     });
     this.interruptRetreatOnHazard(side, nextHp <= 0);
-    if (this.meta && side === 'player') {
+    if (!this.isPvp && this.meta && side === 'player') {
       this.tryAutoRepair();
     }
     this.updateHud();
@@ -10543,7 +11879,7 @@ export class GameScene extends Phaser.Scene {
     tank.vy = 0;
     this.restoreHitFlash(side);
     this.setTankHp(side, 0);
-    if (this.meta && side === 'player') {
+    if (!this.isPvp && this.meta && side === 'player') {
       if (hp > 0) {
         this.metaStats.damageTaken += hp;
       }
@@ -10562,10 +11898,12 @@ export class GameScene extends Phaser.Scene {
     );
     this.updateHud();
     if (hp <= 0) return;
-    if (side === 'enemy') {
+    if (this.isPvp) {
+      // PvP-номинация «Сбито в кислоту»: засчитываем противоположной стороне.
+      const opponent: TurnSide = side === 'player' ? 'enemy' : 'player';
+      this.pvpStats[opponent].acidDrops += 1;
       this.announceCallout('acid_drop');
-    }
-    if (this.meta && side === 'enemy') {
+    } else if (this.meta && side === 'enemy') {
       this.metaStats.acidDrops += 1;
       if (this.turn.activeSide === 'player') {
         this.metaShotDealtDamage = true;
@@ -10573,6 +11911,9 @@ export class GameScene extends Phaser.Scene {
       this.emitBattleProgressEvent({ type: 'ring_out' });
     }
 
+    if (!this.isPvp && side === 'enemy') {
+      this.announceCallout('acid_drop');
+    }
     analytics.track('ring_out', { side });
     this.interruptRetreatOnHazard(side, true);
   }
@@ -10664,7 +12005,7 @@ export class GameScene extends Phaser.Scene {
     );
     this.drawShieldBadge(g, L.hpBadgeLeftX, L.hpBadgeY, UI.hpPlayer, UI.hpPlayerLight);
     this.drawShieldBadge(g, L.hpBadgeRightX, L.hpBadgeY, UI.hpEnemy, UI.hpEnemyLight);
-    if (this.meta && this.metaPlayerShield > 0) {
+    if (!this.isPvp && this.meta && this.metaPlayerShield > 0) {
       this.drawActiveShieldOverlay(g, L);
     }
   }
@@ -10825,6 +12166,13 @@ export class GameScene extends Phaser.Scene {
 
   private updateStatus(text: string): void {
     this.statusText.setText(text);
+    if (this.isPvp) {
+      this.statusText.setColor(
+        this.turn.activeSide === 'player' ? PVP_COLORS.p1Css : PVP_COLORS.p2Css,
+      );
+    } else {
+      this.statusText.setColor(UI.textLight);
+    }
     // Длинные статусы (например, отступление) ужимаем по ширине центральной таблетки.
     const L = this.hud;
     const maxWidth = Math.max(1, L.centerPillWidth - L.statusHorizontalPadding);
@@ -10832,6 +12180,248 @@ export class GameScene extends Phaser.Scene {
     const width = this.statusText.width;
     const scale = width > maxWidth ? maxWidth / width : 1;
     this.statusText.setFontSize(Math.max(L.statusMinSize, Math.round(L.statusSize * scale)));
+  }
+
+  /** Подписи HP-полос: в PvP — ИГРОК 1/2 в цветах сторон, в кампании — ВЫ/ПРОТИВНИК. */
+  private applyPvpTextStyles(): void {
+    if (!this.hudReady || !this.hpLabelLeftText || !this.hpLabelRightText) return;
+    if (this.isPvp) {
+      this.hpLabelLeftText.setText(tr('ИГРОК 1', 'PLAYER 1')).setColor(PVP_COLORS.p1Css);
+      this.hpLabelRightText.setText(tr('ИГРОК 2', 'PLAYER 2')).setColor(PVP_COLORS.p2Css);
+    } else {
+      this.hpLabelLeftText.setText(tr('ВЫ', 'YOU')).setColor(UI.textMuted);
+      this.hpLabelRightText
+        .setText(tr('ПРОТИВНИК', 'ENEMY'))
+        .setColor(UI.textMuted);
+    }
+  }
+
+  /** Квадратные индикаторы побед серии в центральной плашке статуса (PvP). */
+  private updatePvpSeriesHud(): void {
+    const g = this.pvpSeriesGraphics;
+    if (!g || !this.hud) return;
+    g.clear();
+    if (!this.isPvp || !this.hudReady) return;
+    const config = this.pvpConfig;
+    if (!config) return;
+    const L = this.hud;
+    const needed = getPvpWinsNeeded(config.bestOf);
+    const size = Math.max(4, PVP_HUD_FX.seriesChipSize * L.scale);
+    const gap = Math.max(1.5, PVP_HUD_FX.seriesChipGap * L.scale);
+    const inset = Math.max(2, PVP_HUD_FX.seriesChipBottomInset * L.scale);
+    const sepW = Math.max(8, PVP_HUD_FX.seriesSeparatorWidth * L.scale);
+    const sideW = needed * size + Math.max(0, needed - 1) * gap;
+    const totalW = sideW * 2 + sepW;
+    const startX = L.centerX - totalW / 2;
+    const centerY = L.centerPillY + L.centerPillHeight / 2 - inset - size / 2;
+    const radius = Math.max(1, size * 0.25);
+
+    const drawSide = (originX: number, score: number, colorCss: string): void => {
+      const filledColor = toPhaserColor(colorCss);
+      for (let i = 0; i < needed; i += 1) {
+        const chipX = originX + i * (size + gap);
+        const chipY = centerY - size / 2;
+        if (i < score) {
+          g.fillStyle(filledColor, 1);
+          g.fillRoundedRect(chipX, chipY, size, size, radius);
+        } else {
+          g.fillStyle(toPhaserColor(UI.panelEdge), 0.95);
+          g.fillRoundedRect(chipX, chipY, size, size, radius);
+          g.lineStyle(1, 0xffffff, 0.16);
+          g.strokeRoundedRect(chipX + 0.5, chipY + 0.5, size - 1, size - 1, Math.max(0, radius - 0.5));
+        }
+      }
+    };
+    drawSide(startX, this.pvpSeriesScore.p1, PVP_COLORS.p1Css);
+    drawSide(startX + sideW + sepW, this.pvpSeriesScore.p2, PVP_COLORS.p2Css);
+
+    const sepX = startX + sideW + sepW / 2;
+    const sepH = Math.max(1.5, 2 * L.scale);
+    g.fillStyle(toPhaserColor(UI.textMuted), 0.7);
+    g.fillRoundedRect(sepX - sepW * 0.32, centerY - sepH / 2, sepW * 0.64, sepH, sepH / 2);
+  }
+
+  /** Мировые маркеры P1/P2 над танками (PvP, в т.ч. зеркальные танки). */
+  private createPvpMarkers(): void {
+    this.pvpMarkersGraphics?.destroy();
+    this.pvpMarkersGraphics = null;
+    this.pvpMarkerP1Text?.destroy();
+    this.pvpMarkerP1Text = null;
+    this.pvpMarkerP2Text?.destroy();
+    this.pvpMarkerP2Text = null;
+    if (!this.isPvp) return;
+    this.pvpMarkersGraphics = this.add.graphics().setDepth(DEPTH.OVERLAY_FX);
+    const makeLabel = (label: string, colorCss: string): Phaser.GameObjects.Text =>
+      this.add
+        .text(0, 0, label, textStyle(PVP_HUD_FX.markerTextSize, colorCss, {
+          stroke: PVP_HUD_FX.markerStroke,
+          strokeThickness: PVP_HUD_FX.markerTextStroke,
+        }))
+        .setOrigin(0.5, 1)
+        .setDepth(DEPTH.OVERLAY_FX + 1)
+        .setResolution(this.desiredWorldTextResolution())
+        .setVisible(false);
+    this.pvpMarkerP1Text = makeLabel('P1', PVP_COLORS.p1Css);
+    this.pvpMarkerP2Text = makeLabel('P2', PVP_COLORS.p2Css);
+  }
+
+  /** Каждый кадр перерисовывает треугольники и подписи P1/P2 над живыми танками. */
+  private drawPvpTankMarkers(): void {
+    const g = this.pvpMarkersGraphics;
+    if (!g) return;
+    g.clear();
+    if (!this.isPvp) {
+      this.pvpMarkerP1Text?.setVisible(false);
+      this.pvpMarkerP2Text?.setVisible(false);
+      return;
+    }
+    const half = PVP_HUD_FX.markerTriangleHalf;
+    const height = PVP_HUD_FX.markerTriangleHeight;
+    for (const side of ['player', 'enemy'] as const) {
+      const tank = this.getTank(side);
+      const label = side === 'player' ? this.pvpMarkerP1Text : this.pvpMarkerP2Text;
+      const visible =
+        tank.root.visible && this.getTankHp(side) > 0 && !this.tankDestruction[side].started;
+      if (!visible) {
+        label?.setVisible(false);
+        continue;
+      }
+      const color = toPhaserColor(
+        side === 'player' ? PVP_COLORS.p1Css : PVP_COLORS.p2Css,
+      );
+      const x = tank.root.x;
+      const triTop = tank.root.y - PVP_HUD_FX.markerOffsetY - height;
+      const tip = triTop + height;
+      g.fillStyle(color, 0.96);
+      g.fillTriangle(x - half, triTop, x + half, triTop, x, tip);
+      g.lineStyle(1.5, toPhaserColor(PVP_HUD_FX.markerStroke), 0.85);
+      g.lineBetween(x - half, triTop, x + half, triTop);
+      g.lineBetween(x + half, triTop, x, tip);
+      g.lineBetween(x, tip, x - half, triTop);
+      if (label) {
+        label.setPosition(x, triTop - 2).setVisible(true);
+      }
+    }
+  }
+
+  /** Показывает баннер хода/раунда в центре экрана (не блокирует ввод). */
+  private showPvpBanner(text: string, colorCss: string, durationMs: number): void {
+    if (
+      !this.isPvp ||
+      !this.pvpBannerRoot ||
+      !this.pvpBannerText ||
+      !this.pvpBannerGraphics
+    ) {
+      return;
+    }
+    const duration =
+      Number.isFinite(durationMs) && durationMs > 0 ? durationMs : PVP_TUNING.turnBannerMs;
+    this.pvpBannerState = {
+      text,
+      colorCss,
+      durationMs: duration,
+      elapsedMs: 0,
+    };
+    this.pvpBannerText.setText(text);
+    this.pvpBannerRoot.setVisible(true);
+    this.pvpBannerRoot.setAlpha(0);
+    this.hudRoot?.bringToTop(this.pvpBannerRoot);
+    this.drawPvpBannerFrame();
+  }
+
+  private showPvpTurnBanner(side: TurnSide): void {
+    const text =
+      side === 'player'
+        ? tr('ХОД ИГРОКА 1', 'PLAYER 1 TURN')
+        : tr('ХОД ИГРОКА 2', 'PLAYER 2 TURN');
+    this.showPvpBanner(
+      text,
+      side === 'player' ? PVP_COLORS.p1Css : PVP_COLORS.p2Css,
+      PVP_TUNING.turnBannerMs,
+    );
+  }
+
+  private hidePvpBanner(): void {
+    this.pvpBannerState = null;
+    if (this.pvpBannerRoot) {
+      this.pvpBannerRoot.setVisible(false).setAlpha(1).setScale(1);
+    }
+  }
+
+  private updatePvpBanner(deltaMs: number): void {
+    const state = this.pvpBannerState;
+    if (!state || !this.pvpBannerRoot) return;
+    state.elapsedMs += deltaMs;
+    if (state.elapsedMs >= state.durationMs) {
+      this.hidePvpBanner();
+      return;
+    }
+    this.drawPvpBannerFrame();
+  }
+
+  /** Перерисовывает фон/текст баннера и лёгкую анимацию появления/скрытия. */
+  private drawPvpBannerFrame(): void {
+    const state = this.pvpBannerState;
+    const root = this.pvpBannerRoot;
+    const g = this.pvpBannerGraphics;
+    const text = this.pvpBannerText;
+    const L = this.hud;
+    if (!state || !root || !g || !text || !L || !this.hudReady) return;
+    const uiScale = Math.max(0.65, Math.min(1.5, L.scale));
+    const fontSize = Math.max(16, Math.round(PVP_HUD_FX.bannerFontSize * uiScale));
+    text.setText(state.text);
+    text.setFontSize(fontSize);
+    const padX = PVP_HUD_FX.bannerPaddingX * uiScale;
+    const padY = PVP_HUD_FX.bannerPaddingY * uiScale;
+    const width = Math.max(220 * uiScale, text.width + padX * 2);
+    const height = Math.max(52 * uiScale, fontSize * 1.25 + padY * 2);
+    const radius = Math.min(PVP_HUD_FX.bannerRadius * uiScale, height / 2);
+
+    const fadeIn = Math.min(
+      1,
+      state.elapsedMs / Math.max(1, PVP_HUD_FX.bannerFadeInMs),
+    );
+    const remaining = Math.max(0, state.durationMs - state.elapsedMs);
+    const fadeOut = Math.min(
+      1,
+      remaining / Math.max(1, PVP_HUD_FX.bannerFadeOutMs),
+    );
+    const easedIn = easeOutCubic(fadeIn);
+    root.setPosition(
+      L.cssWidth / 2,
+      L.cssHeight * PVP_HUD_FX.bannerYRatio - (1 - easedIn) * 10 * uiScale,
+    );
+    root.setScale(0.92 + 0.08 * easedIn);
+    root.setAlpha(Math.min(easedIn, fadeOut));
+
+    const color = toPhaserColor(state.colorCss);
+    g.clear();
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(-width / 2, -height / 2 + 5 * uiScale, width, height, radius);
+    g.fillStyle(color, 0.95);
+    g.fillRoundedRect(-width / 2, -height / 2, width, height, radius);
+    g.fillStyle(0xffffff, 0.14);
+    g.fillRoundedRect(
+      -width / 2 + 4 * uiScale,
+      -height / 2 + 3 * uiScale,
+      width - 8 * uiScale,
+      Math.max(2, height * 0.32),
+      Math.max(2, radius - 3 * uiScale),
+    );
+    g.lineStyle(Math.max(1.5, 2 * uiScale), 0xffffff, 0.4);
+    g.strokeRoundedRect(
+      -width / 2 + 1,
+      -height / 2 + 1,
+      width - 2,
+      height - 2,
+      Math.max(0, radius - 1),
+    );
+    text.setPosition(0, 0);
+    text.setColor('#ffffff');
+    text.setStroke(
+      PVP_HUD_FX.markerStroke,
+      Math.max(2, Math.round(3 * uiScale)),
+    );
   }
 
   /** Обновляет подпись/стиль HUD-ветра и перерисовывает индикатор (смена ветра, resize). */
@@ -11036,8 +12626,9 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(toPhaserColor(UI.hpBack), 0.55);
     g.fillRoundedRect(barX, barY, barWidth, barHeight, Math.min(6, barHeight / 2));
 
+    const side = this.getControlledSide();
     const ratio = Phaser.Math.Clamp(
-      this.playerFuel / Math.max(1, this.playerMaxFuel),
+      this.getSideFuel(side) / Math.max(1, this.getSideMaxFuel(side)),
       0,
       1,
     );

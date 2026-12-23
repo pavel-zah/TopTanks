@@ -192,6 +192,27 @@ test('tutorialCompleted: новый прогресс false, старый сей�
   assert.equal(normalizeProgress(null).tutorialCompleted, false);
 });
 
+test('promoSeen: новый прогресс false, старый сейв без поля — true, явный false сохраняется', () => {
+  assert.equal(createDefaultProgress().promoSeen, false);
+
+  // Старое сохранение без promoSeen: промо после обновления не показываем.
+  const oldSave = createDefaultProgress();
+  delete oldSave.promoSeen;
+  oldSave.coins = 77;
+  const migrated = parseProgress(JSON.stringify(oldSave));
+  assert.equal(migrated.promoSeen, true);
+  assert.equal(migrated.coins, 77);
+
+  // Новый игрок: promoSeen=false переживает нормализацию и сериализацию.
+  const fresh = createDefaultProgress();
+  assert.equal(normalizeProgress(fresh).promoSeen, false);
+  assert.equal(parseProgress(serializeProgress(fresh, 1)).promoSeen, false);
+
+  assert.equal(normalizeProgress({ ...fresh, promoSeen: true }).promoSeen, true);
+  assert.equal(normalizeProgress({ ...fresh, promoSeen: 'no' }).promoSeen, true);
+  assert.equal(normalizeProgress(null).promoSeen, false);
+});
+
 test('applyChestLoot: карточка avatar открывает аватар один раз и не портит валюты', () => {
   const base = deepFreeze(createDefaultProgress());
   const once = applyChestLoot(base, [

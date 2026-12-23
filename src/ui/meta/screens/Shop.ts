@@ -7,13 +7,14 @@ import {
   clear,
   createButton3D,
   createCurrencyPill,
+  createModal,
   createNotificationDot,
   el,
   formatNumber,
   icon,
   tankSvg,
 } from '../index';
-import type { Button3DHandle, IconName, NotificationDotHandle } from '../index';
+import type { Button3DHandle, IconName, ModalHandle, NotificationDotHandle } from '../index';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
 import {
   BOOSTER_DEFS,
@@ -73,6 +74,16 @@ type ShopChestKind = 'free' | 'heroic' | 'epic';
 
 const SHOP_CHEST_KINDS: readonly ShopChestKind[] = ['free', 'heroic', 'epic'];
 
+function getChestCardTitle(kind: ShopChestKind): string {
+  if (kind === 'free') {
+    return tr('БЕСПЛАТНЫЙ', 'FREE');
+  }
+  if (kind === 'heroic') {
+    return tr('ГЕРОИЧЕСКИЙ', 'HEROIC');
+  }
+  return tr('ЭПИЧЕСКИЙ', 'EPIC');
+}
+
 // Геометрические иконки бустеров из общего набора icons.ts.
 const BOOSTER_ICONS: Readonly<Record<BoosterId, IconName>> = {
   armor_plate: 'booster-armor',
@@ -96,15 +107,16 @@ interface BoosterView {
 const SHOP_CSS = `
 .tt-shop-screen { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
 .tt-shop-screen .tt-card { border-radius: 12px; }
-.tt-shop-screen .tt-panel { border-radius: 14px; }
+.tt-shop-screen .tt-panel { border-radius: 12px; }
 .tt-shop-screen .tt-panel--tight { border-radius: 12px; }
 .tt-shop-screen .tt-btn { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
-.tt-shop-screen .tt-btn--sm { border-radius: 10px; }
-.tt-shop-screen .tt-btn--md { border-radius: 12px; }
+.tt-shop-screen .tt-btn--sm { border-radius: 12px; }
+.tt-shop-screen .tt-btn--md,
+.tt-shop-screen .tt-btn--lg { border-radius: 12px; }
 .tt-shop-screen .tt-btn--neutral {
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   color: #ffffff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
@@ -116,52 +128,59 @@ const SHOP_CSS = `
 }
 .tt-shop-screen .tt-progress { border-radius: 6px; }
 .tt-shop-screen .tt-progress__fill { border-radius: 6px; }
-.tt-shop-topbar .tt-currency-pill {
+.tt-shop-screen .tt-shop-topbar .tt-currency-pill {
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   color: #ffffff;
+  font-size: 18px;
 }
-.tt-shop-topbar .tt-currency-pill__value { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
-.tt-shop-topbar__left { flex: 0 1 auto; }
-.tt-shop-topbar__right { margin-left: auto; flex-wrap: nowrap; }
-.tt-shop-title {
+.tt-shop-screen .tt-shop-topbar .tt-currency-pill__value {
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 900;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-shop-screen .tt-shop-topbar__left { flex: 0 1 auto; }
+.tt-shop-screen .tt-shop-topbar__right { margin-left: auto; flex-wrap: nowrap; }
+.tt-shop-screen .tt-shop-title {
   margin: 0;
   color: #ffffff;
-  font-size: clamp(19px, 2.8vw, 28px);
+  font-size: clamp(22px, 3vw, 32px);
+  font-weight: 900;
   letter-spacing: 0.05em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 
-.tt-shop-tabs {
+.tt-shop-screen .tt-shop-tabs {
   display: flex;
   align-items: center;
   align-self: flex-start;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
   max-width: 100%;
   padding: 4px;
   border: 0;
   border-radius: 12px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(30, 41, 59, 0.92);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
-.tt-shop-tab {
+.tt-shop-screen .tt-shop-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 5px 16px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 18px;
   border: 2px solid transparent;
   border-radius: 12px;
   background: transparent;
   color: #ffffff;
   font-family: var(--tt-font);
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0.06em;
@@ -178,27 +197,27 @@ const SHOP_CSS = `
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-.tt-shop-tab svg { display: block; width: 17px; height: 17px; flex: 0 0 auto; }
-.tt-shop-tab:hover:not(.is-active) { color: #ffffff; background: rgba(255, 255, 255, 0.1); }
-.tt-shop-tab.is-active {
+.tt-shop-screen .tt-shop-tab svg { display: block; width: 22px; height: 22px; flex: 0 0 auto; }
+.tt-shop-screen .tt-shop-tab:hover:not(.is-active) { color: #ffffff; background: rgba(255, 255, 255, 0.1); }
+.tt-shop-screen .tt-shop-tab.is-active {
   border-color: rgba(56, 189, 248, 0.85);
-  background: rgba(12, 16, 26, 0.82);
+  background: rgba(15, 23, 42, 0.95);
   color: #ffffff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
-.tt-shop-tab.is-active:active {
+.tt-shop-screen .tt-shop-tab.is-active:active {
   transform: translateY(2px);
   box-shadow:
     0 1px 4px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.tt-shop-tab:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
-.tt-shop-tab .tt-dot { top: -4px; right: -4px; }
+.tt-shop-screen .tt-shop-tab:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.tt-shop-screen .tt-shop-tab .tt-dot { top: -4px; right: -4px; }
 
-.tt-shop-body {
+.tt-shop-screen .tt-shop-body {
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -206,7 +225,7 @@ const SHOP_CSS = `
   min-width: 0;
   min-height: 0;
 }
-.tt-shop-panel {
+.tt-shop-screen .tt-shop-panel {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -218,631 +237,805 @@ const SHOP_CSS = `
   overscroll-behavior: contain;
   padding-right: 2px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
 }
-.tt-shop-panel[hidden] { display: none; }
-.tt-shop-panel::-webkit-scrollbar { width: 8px; }
-.tt-shop-panel::-webkit-scrollbar-thumb {
-  background: rgba(196, 181, 253, 0.42);
+.tt-shop-screen .tt-shop-panel[hidden] { display: none; }
+.tt-shop-screen .tt-shop-panel::-webkit-scrollbar { width: 8px; }
+.tt-shop-screen .tt-shop-panel::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
   border-radius: 6px;
 }
+.tt-shop-screen .tt-shop-panel--chests { gap: 0; overflow: hidden; }
 
 /* --- Вкладка «Сундуки» ---------------------------------------------------- */
 
-.tt-shop-chests {
+.tt-shop-screen .tt-shop-chests {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: start;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
   gap: var(--tt-gap-md);
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1280px;
   min-width: 0;
-  margin: auto;
+  min-height: 0;
+  margin: 0 auto;
 }
-.tt-shop-chest {
+.tt-shop-screen .tt-card.tt-shop-chest {
+  --tt-shop-chest-accent: #a3e635;
+  --tt-shop-chest-glow: rgba(163, 230, 53, 0.55);
+  --tt-shop-chest-glow-soft: rgba(163, 230, 53, 0.16);
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: stretch;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 18px 18px;
+  overflow: hidden;
+  border: 2px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow:
+    0 10px 22px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.tt-shop-screen .tt-shop-chest--heroic {
+  --tt-shop-chest-accent: #38bdf8;
+  --tt-shop-chest-glow: rgba(56, 189, 248, 0.55);
+  --tt-shop-chest-glow-soft: rgba(56, 189, 248, 0.16);
+}
+.tt-shop-screen .tt-shop-chest--epic {
+  --tt-shop-chest-accent: #fbbf24;
+  --tt-shop-chest-glow: rgba(251, 191, 36, 0.6);
+  --tt-shop-chest-glow-soft: rgba(251, 191, 36, 0.18);
+}
+.tt-shop-screen .tt-shop-chest--free.is-ready {
+  border-color: rgba(163, 230, 53, 0.55);
+  box-shadow:
+    0 0 0 3px rgba(163, 230, 53, 0.25),
+    0 10px 22px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.tt-shop-screen .tt-shop-chest__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 0 0 auto;
   min-width: 0;
 }
-.tt-shop-chest__head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.tt-shop-chest__icon {
+.tt-shop-screen .tt-shop-chest__name {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+.tt-shop-screen .tt-shop-chest__info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    transform 0.08s ease,
+    filter 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.tt-shop-screen .tt-shop-chest__info-btn:hover {
+  background: rgba(30, 41, 59, 0.98);
+  border-color: rgba(148, 163, 184, 0.6);
+  filter: brightness(1.08);
+}
+.tt-shop-screen .tt-shop-chest__info-btn:active { transform: translateY(2px); }
+.tt-shop-screen .tt-shop-chest__info-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.tt-shop-screen .tt-shop-chest__info-symbol {
+  display: block;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+  font-style: normal;
+}
+.tt-shop-screen .tt-shop-chest__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.tt-shop-screen .tt-shop-chest__glow {
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    var(--tt-shop-chest-glow) 0%,
+    var(--tt-shop-chest-glow-soft) 42%,
+    transparent 72%
+  );
+  filter: blur(8px);
+  pointer-events: none;
+  opacity: 0.9;
+}
+.tt-shop-screen .tt-shop-chest__art {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 130px;
+  height: 130px;
+}
+.tt-shop-screen .tt-shop-chest__art > svg {
+  display: block;
+  width: 130px;
+  height: 130px;
+  overflow: visible;
+  filter: drop-shadow(0 10px 16px rgba(2, 6, 23, 0.55));
+}
+.tt-shop-screen .tt-shop-chest.is-unaffordable .tt-shop-chest__art {
+  opacity: 0.58;
+  filter: grayscale(0.5) brightness(0.82);
+}
+.tt-shop-screen .tt-shop-chest__button.tt-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 56px;
-  height: 56px;
-  border: 0;
+  width: 100%;
+  height: 68px;
+  min-height: 68px;
+  margin: 0;
+  padding: 12px 16px;
+  gap: 10px;
   border-radius: 12px;
-  background: rgba(12, 16, 26, 0.58);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.16),
-    0 4px 10px rgba(8, 3, 28, 0.35);
-}
-.tt-shop-chest__icon > svg { display: block; width: 42px; height: 42px; }
-.tt-shop-chest__info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.tt-shop-chest__name {
-  margin: 0;
   color: #ffffff;
-  font-size: 14px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-shop-chest__desc {
-  margin: 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.tt-shop-chest__loot {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 6px;
-  min-width: 0;
-}
-.tt-shop-loot {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 3px 6px;
-  overflow: hidden;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.tt-shop-loot svg { display: block; width: 14px; height: 14px; flex: 0 0 auto; }
-.tt-shop-loot span { overflow: hidden; text-overflow: ellipsis; }
-.tt-shop-chest__note {
-  min-height: 15px;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-shop-chest__note.is-ready { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
-.tt-shop-chest__note.is-short { color: #ffffff; }
-.tt-shop-meter { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tt-shop-meter__label {
-  flex: 0 0 auto;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tt-shop-meter .tt-progress { flex: 1 1 auto; height: 8px; }
-.tt-shop-chest__buy {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  margin-top: auto;
-  min-width: 0;
-}
-.tt-shop-chest__buy .tt-shop-price { align-self: center; }
-.tt-shop-chest__buy .tt-btn { width: 100%; }
-.tt-shop-price {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  min-height: 28px;
-  padding: 2px 8px 2px 5px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
+  font-family: var(--tt-font);
+  font-size: 22px;
+  font-weight: 900;
   line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   white-space: nowrap;
+}
+.tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__icon svg { width: 28px; height: 28px; }
+.tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__label { font-size: 22px; font-weight: 900; }
+.tt-shop-screen .tt-shop-chest__button.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+.tt-shop-screen .tt-shop-chest__button-badge {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: none;
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  pointer-events: none;
 }
-.tt-shop-price svg { display: block; width: 17px; height: 17px; }
-.tt-shop-price.is-short { background: rgba(127, 29, 29, 0.55); color: #ffffff; }
-.tt-shop-chest.is-ready {
-  animation: tt-shop-ready-pulse 1.4s ease-in-out infinite;
+.tt-shop-screen .tt-shop-chest__button-badge[hidden] { display: none; }
+@keyframes tt-shop-chest-glow-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.82; }
+  50% { transform: scale(1.12); opacity: 1; }
 }
-.tt-shop-chest.is-unaffordable .tt-shop-chest__icon { opacity: 0.78; }
-@keyframes tt-shop-ready-pulse {
-  0%, 100% {
-    box-shadow:
-      0 6px 14px rgba(8, 3, 28, 0.35),
-      0 0 0 0 rgba(253, 224, 71, 0.55),
-      inset 0 1px 0 var(--tt-panel-highlight);
-  }
-  50% {
-    box-shadow:
-      0 6px 14px rgba(8, 3, 28, 0.35),
-      0 0 0 7px rgba(253, 224, 71, 0),
-      inset 0 1px 0 var(--tt-panel-highlight);
-  }
+@keyframes tt-shop-chest-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+.tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__glow {
+  animation: tt-shop-chest-glow-pulse 1.8s ease-in-out infinite;
+}
+.tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__art {
+  animation: tt-shop-chest-bob 1.8s ease-in-out infinite;
 }
 
 /* --- Вкладка «Карточки» --------------------------------------------------- */
 
-.tt-shop-showcase {
+.tt-shop-screen .tt-shop-showcase {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1280px;
   min-width: 0;
   margin: 0 auto;
 }
-.tt-shop-showcase__head {
+.tt-shop-screen .tt-shop-showcase__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 6px 12px;
   min-width: 0;
 }
-.tt-shop-showcase__title {
+.tt-shop-screen .tt-shop-showcase__title {
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-shop-showcase__timer {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tt-shop-showcase__progress { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tt-shop-showcase__label {
-  flex: 0 0 auto;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tt-shop-showcase__progress .tt-progress { flex: 1 1 auto; height: 8px; }
-.tt-shop-cards {
-  flex: 0 0 auto;
-  width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
-}
-.tt-shop-empty {
-  grid-column: 1 / -1;
-  padding: 24px 12px;
-  border: 0;
-  border-radius: 12px;
-  background: rgba(12, 16, 26, 0.58);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-}
-.tt-shop-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.tt-shop-card.is-purchased { opacity: 0.82; }
-.tt-shop-card.is-unaffordable .tt-shop-card__visual { filter: saturate(0.7); }
-.tt-shop-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-}
-.tt-shop-card__kind {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  color: #ffffff;
-  font-size: 11.5px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-card__kind svg { display: block; width: 14px; height: 14px; flex: 0 0 auto; }
-.tt-shop-card__kind span { overflow: hidden; text-overflow: ellipsis; }
-.tt-shop-card__owned {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  z-index: 1;
+.tt-shop-screen .tt-shop-showcase__timer {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(63, 98, 18, 0.55);
+  gap: 6px;
   color: #ffffff;
-  font-size: 10px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tt-shop-screen .tt-shop-showcase__progress { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tt-shop-screen .tt-shop-showcase__label {
+  flex: 0 0 auto;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tt-shop-screen .tt-shop-showcase__progress .tt-progress { flex: 1 1 auto; height: 12px; }
+.tt-shop-screen .tt-shop-cards {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  gap: var(--tt-gap-md);
+}
+.tt-shop-screen .tt-shop-empty {
+  grid-column: 1 / -1;
+  padding: 24px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+}
+.tt-shop-screen .tt-card.tt-shop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  background: rgba(30, 41, 59, 0.92);
+}
+.tt-shop-screen .tt-shop-card.is-purchased { opacity: 0.82; }
+.tt-shop-screen .tt-shop-card.is-unaffordable .tt-shop-card__visual { filter: saturate(0.75); }
+.tt-shop-screen .tt-shop-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.tt-shop-screen .tt-shop-card__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.tt-shop-card__owned[hidden] { display: none; }
-.tt-shop-card__owned svg { display: block; width: 12px; height: 12px; }
-.tt-shop-card__visual {
+.tt-shop-screen .tt-shop-card__kind svg { display: block; width: 20px; height: 20px; flex: 0 0 auto; }
+.tt-shop-screen .tt-shop-card__kind span { overflow: hidden; text-overflow: ellipsis; }
+.tt-shop-screen .tt-shop-card__owned {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(63, 98, 18, 0.75);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tt-shop-screen .tt-shop-card__owned[hidden] { display: none; }
+.tt-shop-screen .tt-shop-card__owned svg { display: block; width: 16px; height: 16px; }
+.tt-shop-screen .tt-shop-card__visual {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 76px;
+  height: 104px;
   overflow: hidden;
   border: 0;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 45%, rgba(124, 92, 214, 0.32), rgba(12, 6, 32, 0.5) 78%);
+  background: radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.18), rgba(15, 23, 42, 0.72) 78%);
 }
-.tt-shop-card__visual--weapon svg { display: block; width: 64px; height: 64px; }
-.tt-shop-card__tank { width: 112px; height: auto; }
-.tt-shop-card__name {
+.tt-shop-screen .tt-shop-card__visual--weapon svg { display: block; width: 72px; height: 72px; }
+.tt-shop-screen .tt-shop-card__tank { width: 112px; height: auto; }
+.tt-shop-screen .tt-shop-card__name {
   margin: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-card__meta {
+.tt-shop-screen .tt-shop-card__meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
-.tt-shop-card__meta-text {
+.tt-shop-screen .tt-shop-card__meta-text {
   min-width: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: 18px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tt-shop-card__stars {
+.tt-shop-screen .tt-shop-card__stars {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex: 0 0 auto;
   color: #ffffff;
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.tt-shop-card__stars[hidden] { display: none; }
-.tt-shop-card__stars svg { display: block; width: 13px; height: 13px; }
-.tt-shop-card__footer {
+.tt-shop-screen .tt-shop-card__stars[hidden] { display: none; }
+.tt-shop-screen .tt-shop-card__stars svg { display: block; width: 18px; height: 18px; }
+.tt-shop-screen .tt-shop-card__footer {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: auto;
   min-width: 0;
 }
-.tt-shop-card__price {
+.tt-shop-screen .tt-shop-card__price {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex: 0 0 auto;
-  min-height: 28px;
-  padding: 2px 8px 2px 5px;
+  min-height: 46px;
+  padding: 6px 10px 6px 8px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 28px;
+  font-weight: 900;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-card__price svg { display: block; width: 17px; height: 17px; }
-.tt-shop-card__price.is-short { background: rgba(127, 29, 29, 0.55); color: #ffffff; }
-.tt-shop-card__footer .tt-btn { flex: 1 1 auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
+.tt-shop-screen .tt-shop-card__price svg { display: block; width: 24px; height: 24px; }
+.tt-shop-screen .tt-shop-card__price.is-short { background: rgba(127, 29, 29, 0.7); color: #ffffff; }
+.tt-shop-screen .tt-shop-card__footer .tt-btn {
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
 
 /* --- Вкладка «Бустеры» ---------------------------------------------------- */
 
-.tt-shop-boosters {
+.tt-shop-screen .tt-shop-boosters {
   display: flex;
   flex-direction: column;
   gap: var(--tt-gap-sm);
   flex: 0 0 auto;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1280px;
   min-width: 0;
   margin: 0 auto;
 }
-.tt-shop-boosters__head {
+.tt-shop-screen .tt-shop-boosters__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 8px 12px;
   min-width: 0;
 }
-.tt-shop-boosters__hint {
+.tt-shop-screen .tt-shop-boosters__hint {
   margin: 0;
   min-width: 0;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
 }
-.tt-shop-boosters__slots {
+.tt-shop-screen .tt-shop-boosters__slots {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: 0 0 auto;
-  padding: 3px 10px;
+  padding: 6px 12px;
   border: 0;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(30, 41, 59, 0.92);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 800;
   line-height: 1.1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-boosters__slots.is-full {
-  background: rgba(63, 98, 18, 0.55);
+.tt-shop-screen .tt-shop-boosters__slots.is-full {
+  background: rgba(63, 98, 18, 0.75);
   color: #ffffff;
 }
-.tt-shop-boosters__grid {
+.tt-shop-screen .tt-shop-boosters__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   align-content: start;
-  gap: var(--tt-gap-sm);
+  gap: var(--tt-gap-md);
   min-width: 0;
 }
-.tt-card.tt-shop-booster {
+.tt-shop-screen .tt-card.tt-shop-booster {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px;
-}
-.tt-card.tt-shop-booster.is-equipped {
-  box-shadow:
-    0 0 0 3px rgba(163, 230, 53, 0.45),
-    0 6px 14px rgba(8, 3, 28, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-.tt-card.tt-shop-booster.is-unaffordable .tt-shop-booster__icon { opacity: 0.78; }
-.tt-shop-booster__head {
-  display: flex;
-  align-items: flex-start;
   gap: 8px;
   min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
 }
-.tt-shop-booster__icon {
+.tt-shop-screen .tt-card.tt-shop-booster.is-equipped {
+  box-shadow:
+    0 0 0 3px rgba(163, 230, 53, 0.45),
+    0 8px 18px rgba(2, 6, 23, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.tt-shop-screen .tt-card.tt-shop-booster.is-unaffordable .tt-shop-booster__icon { opacity: 0.78; }
+.tt-shop-screen .tt-shop-booster__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.tt-shop-screen .tt-shop-booster__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.14),
-    0 3px 8px rgba(8, 3, 28, 0.32);
+    0 3px 8px rgba(2, 6, 23, 0.32);
 }
-.tt-shop-booster__icon svg { display: block; width: 22px; height: 22px; }
-.tt-shop-booster__heading {
+.tt-shop-screen .tt-shop-booster__icon svg { display: block; width: 26px; height: 26px; }
+.tt-shop-screen .tt-shop-booster__heading {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
 }
-.tt-shop-booster__name {
+.tt-shop-screen .tt-shop-booster__name {
   margin: 0;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.02em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-booster__badge {
+.tt-shop-screen .tt-shop-booster__badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
+  gap: 4px;
+  padding: 3px 8px;
   border: 0;
-  border-radius: 6px;
-  background: rgba(63, 98, 18, 0.55);
+  border-radius: 8px;
+  background: rgba(63, 98, 18, 0.75);
   color: #ffffff;
-  font-size: 9px;
+  font-size: 16px;
   font-weight: 800;
-  line-height: 1.35;
-  letter-spacing: 0.05em;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
 }
-.tt-shop-booster__badge[hidden] { display: none; }
-.tt-shop-booster__badge svg { display: block; width: 10px; height: 10px; }
-.tt-shop-booster__desc {
+.tt-shop-screen .tt-shop-booster__badge[hidden] { display: none; }
+.tt-shop-screen .tt-shop-booster__badge svg { display: block; width: 16px; height: 16px; }
+.tt-shop-screen .tt-shop-booster__desc {
   margin: 0;
   flex: 1 1 auto;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.35;
 }
-.tt-shop-booster__meta {
+.tt-shop-screen .tt-shop-booster__meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   min-width: 0;
 }
-.tt-shop-booster__count {
+.tt-shop-screen .tt-shop-booster__count {
   min-width: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.tt-shop-booster__count.is-empty {
+.tt-shop-screen .tt-shop-booster__count.is-empty { color: #ffffff; font-weight: 700; }
+.tt-shop-screen .tt-shop-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 6px 10px 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
-  font-weight: 700;
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-shop-booster__price { min-height: 26px; }
-.tt-shop-booster__actions {
+.tt-shop-screen .tt-shop-price svg { display: block; width: 24px; height: 24px; }
+.tt-shop-screen .tt-shop-price.is-short { background: rgba(127, 29, 29, 0.7); color: #ffffff; }
+.tt-shop-screen .tt-shop-booster__price { min-height: 46px; }
+.tt-shop-screen .tt-shop-booster__actions {
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   margin-top: auto;
 }
-.tt-shop-booster__actions .tt-btn {
+.tt-shop-screen .tt-shop-booster__actions .tt-btn {
   flex: 1 1 0;
   width: 100%;
   min-width: 0;
-  padding-left: 6px;
-  padding-right: 6px;
-  gap: 4px;
+  min-height: 58px;
+  padding: 10px 8px;
+  gap: 6px;
+  border-radius: 12px;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
 }
-.tt-shop-booster__actions .tt-btn[hidden] { display: none; }
+.tt-shop-screen .tt-shop-booster__actions .tt-btn[hidden] { display: none; }
+
+/* --- Модалка состава сундука ---------------------------------------------- */
+
+.tt-modal.tt-shop-chest-modal {
+  width: min(520px, 100%);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
+}
+.tt-shop-chest-modal .tt-modal__title {
+  font-size: clamp(22px, 3vw, 28px);
+  font-weight: 900;
+  line-height: 1.12;
+}
+.tt-shop-chest-modal .tt-shop-chest-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.tt-shop-chest-modal .tt-shop-chest-info__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.82);
+}
+.tt-shop-chest-modal .tt-shop-chest-info__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.92);
+}
+.tt-shop-chest-modal .tt-shop-chest-info__icon svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+.tt-shop-chest-modal .tt-shop-chest-info__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.tt-shop-chest-modal .tt-shop-chest-info__value {
+  flex: 0 0 auto;
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
 
 @media (max-width: 559px) {
-  .tt-shop-chests { grid-template-columns: minmax(0, 1fr); }
+  .tt-shop-screen .tt-shop-chests {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: minmax(340px, auto);
+    flex: 0 0 auto;
+  }
+  .tt-shop-screen .tt-shop-panel--chests { overflow-y: auto; }
+  .tt-shop-screen .tt-card.tt-shop-chest { min-height: 340px; height: auto; }
+  .tt-shop-screen .tt-shop-chest__stage { min-height: 150px; padding: 12px 0; }
 }
 
 @media (max-width: 520px) {
-  .tt-shop-topbar { flex-wrap: wrap; row-gap: 6px; }
-  .tt-shop-topbar__right { margin-left: 0; width: 100%; }
-  .tt-shop-tabs { align-self: stretch; }
-  .tt-shop-tab { flex: 1 1 0; padding-left: 8px; padding-right: 8px; font-size: 12px; }
-  .tt-shop-tab svg { width: 15px; height: 15px; }
+  .tt-shop-screen .tt-shop-topbar { flex-wrap: wrap; row-gap: 6px; }
+  .tt-shop-screen .tt-shop-topbar__right { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .tt-shop-screen .tt-shop-tabs { align-self: stretch; }
+  .tt-shop-screen .tt-shop-tab {
+    flex: 1 1 0;
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 16px;
+  }
+  .tt-shop-screen .tt-shop-tab svg { width: 18px; height: 18px; }
 }
 
 @media (max-height: 460px) {
-  .tt-shop-title { font-size: 18px; }
-  .tt-shop-tabs { gap: 4px; padding: 3px; }
-  .tt-shop-tab { min-height: 28px; padding: 4px 12px; border-radius: 10px; font-size: 12px; }
-  .tt-shop-tabs { border-radius: 12px; }
-  .tt-shop-tab svg { width: 15px; height: 15px; }
-  .tt-shop-chests { gap: 8px; }
-  .tt-shop-chest { gap: 5px; }
-  .tt-shop-chest__icon { width: 44px; height: 44px; border-radius: 12px; }
-  .tt-shop-chest__icon > svg { width: 32px; height: 32px; }
-  .tt-shop-chest__name { font-size: 12px; }
-  .tt-shop-chest__desc { font-size: 11.5px; line-height: 1.25; }
-  .tt-shop-loot { gap: 3px; padding: 2px 5px; font-size: 10px; }
-  .tt-shop-loot svg { width: 12px; height: 12px; }
-  .tt-shop-chest__note { min-height: 13px; font-size: 11px; }
-  .tt-shop-meter__label { font-size: 10px; }
-  .tt-shop-meter .tt-progress { height: 6px; }
-  .tt-shop-chest__buy { gap: 4px; }
-  .tt-shop-price { min-height: 24px; padding: 2px 7px 2px 4px; font-size: 11px; }
-  .tt-shop-price svg { width: 14px; height: 14px; }
-  .tt-shop-showcase { gap: 4px; padding: 6px 8px; }
-  .tt-shop-showcase__title { font-size: 11px; }
-  .tt-shop-showcase__timer { font-size: 11px; }
-  .tt-shop-showcase__label { font-size: 10px; }
-  .tt-shop-showcase__progress .tt-progress { height: 6px; }
-  .tt-shop-cards { gap: 8px; }
-  .tt-shop-card { gap: 4px; padding: 8px; }
-  .tt-shop-card__visual { height: 60px; border-radius: 10px; }
-  .tt-shop-card__tank { width: 92px; }
-  .tt-shop-card__visual--weapon svg { width: 48px; height: 48px; }
-  .tt-shop-card__owned { top: 4px; right: 4px; padding: 1px 6px; font-size: 9px; }
-  .tt-shop-card__name { font-size: 13px; }
-  .tt-shop-card__meta-text { font-size: 11px; }
-  .tt-shop-card__stars { font-size: 10px; }
-  .tt-shop-card__stars svg { width: 12px; height: 12px; }
-  .tt-shop-card__price { min-height: 24px; padding: 2px 7px 2px 4px; font-size: 11px; }
-  .tt-shop-card__price svg { width: 14px; height: 14px; }
-  .tt-shop-card .tt-btn--sm { min-height: 30px; padding: 4px 8px; font-size: 11px; }
-  .tt-shop-boosters { gap: 6px; }
-  .tt-shop-boosters__hint { font-size: 11.5px; }
-  .tt-shop-boosters__slots { padding: 2px 8px; font-size: 11px; }
-  .tt-shop-boosters__grid { gap: 6px; }
-  .tt-card.tt-shop-booster { gap: 4px; padding: 7px; }
-  .tt-shop-booster__icon { width: 30px; height: 30px; border-radius: 8px; }
-  .tt-shop-booster__icon svg { width: 18px; height: 18px; }
-  .tt-shop-booster__name { font-size: 12px; }
-  .tt-shop-booster__desc { font-size: 11.5px; line-height: 1.25; }
-  .tt-shop-booster__count { font-size: 10px; }
-  .tt-shop-booster__price { min-height: 22px; padding: 2px 7px 2px 4px; font-size: 11px; }
-  .tt-shop-booster__price svg { width: 14px; height: 14px; }
-  .tt-shop-booster__actions { gap: 4px; }
-  .tt-shop-booster__actions .tt-btn--sm { min-height: 28px; padding: 4px 5px; font-size: 11px; }
+  .tt-shop-screen .tt-shop-title { font-size: 20px; }
+  .tt-shop-screen .tt-shop-topbar .tt-currency-pill { font-size: 16px; min-height: 34px; padding: 3px 10px 3px 6px; }
+  .tt-shop-screen .tt-shop-topbar .tt-currency-pill__value { font-size: 16px; }
+  .tt-shop-screen .tt-shop-tabs { gap: 4px; padding: 3px; }
+  .tt-shop-screen .tt-shop-tab { min-height: 40px; padding: 6px 14px; font-size: 20px; }
+  .tt-shop-screen .tt-shop-tab svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-shop-chests { gap: 8px; }
+  .tt-shop-screen .tt-card.tt-shop-chest { gap: 8px; padding: 10px 12px 12px; }
+  .tt-shop-screen .tt-shop-chest__art,
+  .tt-shop-screen .tt-shop-chest__art > svg { width: clamp(96px, 26vh, 130px); height: clamp(96px, 26vh, 130px); }
+  .tt-shop-screen .tt-shop-chest__glow { width: 150px; height: 150px; }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn { padding: 8px 12px; gap: 8px; }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-shop-screen .tt-shop-chest__button-badge { top: 5px; right: 8px; }
+  .tt-shop-screen .tt-shop-showcase { gap: 4px; }
+  .tt-shop-screen .tt-shop-showcase__progress .tt-progress { height: 10px; }
+  .tt-shop-screen .tt-shop-cards { gap: 8px; }
+  .tt-shop-screen .tt-card.tt-shop-card { gap: 6px; padding: 8px; }
+  .tt-shop-screen .tt-shop-card__visual { height: 76px; border-radius: 10px; }
+  .tt-shop-screen .tt-shop-card__tank { width: 92px; }
+  .tt-shop-screen .tt-shop-card__visual--weapon svg { width: 56px; height: 56px; }
+  .tt-shop-screen .tt-shop-card__price { min-height: 40px; padding: 4px 8px 4px 6px; }
+  .tt-shop-screen .tt-shop-card__price svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-shop-card__footer .tt-btn { min-height: 58px; padding: 8px 10px; }
+  .tt-shop-screen .tt-shop-boosters { gap: 6px; }
+  .tt-shop-screen .tt-shop-boosters__slots { padding: 4px 10px; }
+  .tt-shop-screen .tt-shop-boosters__grid { gap: 8px; }
+  .tt-shop-screen .tt-card.tt-shop-booster { gap: 6px; padding: 8px; }
+  .tt-shop-screen .tt-shop-booster__icon { width: 36px; height: 36px; }
+  .tt-shop-screen .tt-shop-booster__icon svg { width: 22px; height: 22px; }
+  .tt-shop-screen .tt-shop-booster__price { min-height: 40px; padding: 4px 8px 4px 6px; }
+  .tt-shop-screen .tt-shop-booster__price svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-shop-booster__actions { gap: 6px; }
+  .tt-shop-screen .tt-shop-booster__actions .tt-btn { padding: 8px 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tt-shop-chest.is-ready {
+  .tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__glow,
+  .tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__art {
     animation: none;
-    box-shadow:
-      0 0 0 3px rgba(253, 224, 71, 0.35),
-      0 6px 14px rgba(8, 3, 28, 0.35),
-      inset 0 1px 0 var(--tt-panel-highlight);
   }
-  .tt-shop-tab { transition: none; }
+  .tt-shop-screen .tt-shop-tab,
+  .tt-shop-screen .tt-shop-chest__info-btn { transition: none; }
 }
+
 `;
 
 interface ChestCardHandle {
   kind: ShopChestKind;
   element: HTMLElement;
-  noteEl: HTMLElement;
-  meterLabelEl: HTMLElement;
-  meterFillEl: HTMLElement;
-  priceEl: HTMLElement;
   button: Button3DHandle;
+  buttonBadgeEl: HTMLElement | null;
   dot: NotificationDotHandle | null;
 }
 
@@ -922,12 +1115,17 @@ function coinsWord(count: number): string {
   return tr(ru, en);
 }
 
-function createLootChip(iconName: 'coin' | 'tank' | 'parts' | 'weapon', text: string, title: string): HTMLElement {
+function createChestInfoRow(
+  iconName: 'coin' | 'tank' | 'parts' | 'weapon',
+  label: string,
+  range: { min: number; max: number },
+): HTMLElement {
   return el(
-    'span',
-    { className: 'tt-shop-loot', attrs: { title } },
-    icon(iconName, 14),
-    el('span', { text }),
+    'div',
+    { className: 'tt-shop-chest-info__row' },
+    el('span', { className: 'tt-shop-chest-info__icon' }, icon(iconName, 28)),
+    el('span', { className: 'tt-shop-chest-info__label', text: label }),
+    el('span', { className: 'tt-shop-chest-info__value', text: formatRange(range) }),
   );
 }
 
@@ -946,6 +1144,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let cardViews: ShopCardView[] = [];
   let chestViews: ChestCardHandle[] = [];
   let boosterViews: BoosterView[] = [];
+  let chestInfoModal: ModalHandle | null = null;
 
   // --- Верхняя панель --------------------------------------------------------
 
@@ -1156,84 +1355,60 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const config = CHESTS[kind];
     const dot = kind === 'free' ? createNotificationDot({ visible: false }) : null;
 
-    const iconWrap = el('div', { className: `tt-shop-chest__icon tt-shop-chest__icon--${kind}` });
-    iconWrap.append(icon('chest', 42));
+    const glowEl = el('span', {
+      className: 'tt-shop-chest__glow',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    const artEl = el('span', {
+      className: 'tt-shop-chest__art',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    artEl.append(icon('chest', 130));
     if (dot) {
-      iconWrap.append(dot.element);
+      artEl.append(dot.element);
     }
+    const stageEl = el('div', { className: 'tt-shop-chest__stage' }, glowEl, artEl);
+
+    const infoLabel = tr(`Состав сундука «${config.name}»`, `Contents of "${config.name}"`);
+    const infoButton = el(
+      'button',
+      {
+        className: 'tt-shop-chest__info-btn',
+        attrs: { type: 'button', 'aria-label': infoLabel, title: infoLabel },
+        onClick: () => openChestInfoModal(kind),
+      },
+      el('span', {
+        className: 'tt-shop-chest__info-symbol',
+        text: 'i',
+        attrs: { 'aria-hidden': 'true' },
+      }),
+    );
 
     const head = el(
       'div',
       { className: 'tt-shop-chest__head' },
-      iconWrap,
-      el(
-        'div',
-        { className: 'tt-shop-chest__info' },
-        el('h2', { className: 'tt-shop-chest__name', text: config.name }),
-        el('p', { className: 'tt-shop-chest__desc', text: config.description }),
-      ),
+      el('h2', { className: 'tt-shop-chest__name', text: getChestCardTitle(kind) }),
+      infoButton,
     );
-
-    const loot = el(
-      'div',
-      { className: 'tt-shop-chest__loot' },
-      createLootChip(
-        'coin',
-        formatRange(config.coins),
-        tr(`Монеты: ${formatRange(config.coins)}`, `Coins: ${formatRange(config.coins)}`),
-      ),
-      createLootChip(
-        'tank',
-        formatRange(config.tankCards),
-        tr(
-          `Карточки танка: ${formatRange(config.tankCards)}`,
-          `Tank cards: ${formatRange(config.tankCards)}`,
-        ),
-      ),
-      createLootChip(
-        'parts',
-        formatRange(config.parts),
-        tr(`Шестерёнки: ${formatRange(config.parts)}`, `Gears: ${formatRange(config.parts)}`),
-      ),
-      createLootChip(
-        'weapon',
-        formatRange(config.weaponCards),
-        tr(
-          `Карточки оружия: ${formatRange(config.weaponCards)}`,
-          `Weapon cards: ${formatRange(config.weaponCards)}`,
-        ),
-      ),
-    );
-
-    const noteEl = el('div', { className: 'tt-shop-chest__note' });
-    const meterLabelEl = el('span', { className: 'tt-shop-meter__label' });
-    const meterBarClass =
-      kind === 'heroic'
-        ? 'tt-progress tt-progress--blue'
-        : kind === 'epic'
-          ? 'tt-progress tt-progress--gold'
-          : 'tt-progress';
-    const meterBar = el('div', { className: meterBarClass });
-    const meterFillEl = el('div', { className: 'tt-progress__fill' });
-    meterBar.append(meterFillEl);
-    const meter = el('div', { className: 'tt-shop-meter' }, meterLabelEl, meterBar);
-
-    const priceEl = el('div', { className: 'tt-shop-price' });
-    if (kind === 'free') {
-      priceEl.append(icon('gift', 17), el('span', { text: tr('Бесплатно', 'Free') }));
-    } else {
-      priceEl.append(icon('gem', 17), el('span', { text: formatNumber(config.gemCost) }));
-    }
 
     const button = createButton3D({
-      label: tr('Открыть', 'Open'),
+      label: kind === 'free' ? tr('ОТКРЫТЬ', 'OPEN') : formatNumber(config.gemCost),
       scheme: kind === 'free' ? 'green' : kind === 'heroic' ? 'blue' : 'gold',
-      size: 'md',
-      icon: 'chest',
+      size: 'lg',
+      icon: kind === 'free' ? 'chest' : 'gem',
+      className: 'tt-shop-chest__button',
       onClick: () => handleOpenChest(kind),
     });
 
-    const buy = el('div', { className: 'tt-shop-chest__buy' }, priceEl, button.element);
+    let buttonBadgeEl: HTMLElement | null = null;
+    if (kind === 'free') {
+      buttonBadgeEl = el('span', {
+        className: 'tt-shop-chest__button-badge',
+        attrs: { 'aria-hidden': 'true' },
+      });
+      buttonBadgeEl.hidden = true;
+      button.element.append(buttonBadgeEl);
+    }
 
     const element = el(
       'article',
@@ -1242,13 +1417,46 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         dataset: { chest: kind },
       },
       head,
-      loot,
-      noteEl,
-      meter,
-      buy,
+      stageEl,
+      button.element,
     );
 
-    return { kind, element, noteEl, meterLabelEl, meterFillEl, priceEl, button, dot };
+    return { kind, element, button, buttonBadgeEl, dot };
+  }
+
+  function openChestInfoModal(kind: ShopChestKind): void {
+    if (destroyed) {
+      return;
+    }
+    closeChestInfoModal();
+    const config = CHESTS[kind];
+    const content = el(
+      'div',
+      { className: 'tt-shop-chest-info' },
+      createChestInfoRow('coin', tr('Монеты', 'Coins'), config.coins),
+      createChestInfoRow('tank', tr('Карточки танка', 'Tank cards'), config.tankCards),
+      createChestInfoRow('parts', tr('Шестерёнки', 'Gears'), config.parts),
+      createChestInfoRow('weapon', tr('Карточки оружия', 'Weapon cards'), config.weaponCards),
+    );
+    const handle = createModal({
+      title: config.name,
+      content,
+      dismissible: true,
+      className: 'tt-shop-chest-modal',
+      onClose: () => {
+        chestInfoModal = null;
+      },
+    });
+    chestInfoModal = handle;
+  }
+
+  function closeChestInfoModal(): void {
+    if (!chestInfoModal) {
+      return;
+    }
+    const handle = chestInfoModal;
+    chestInfoModal = null;
+    handle.destroy();
   }
 
   function createShopCardView(card: ShopCard): ShopCardView {
@@ -1427,18 +1635,16 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     if (handle.kind === 'free') {
       const battles = clampInt(progress.freeChestBattles, 0, FREE_CHEST_BATTLES);
-      handle.meterLabelEl.textContent = tr(
-        `Бои: ${battles}/${FREE_CHEST_BATTLES}`,
-        `Battles: ${battles}/${FREE_CHEST_BATTLES}`,
-      );
-      handle.meterFillEl.style.width = `${((battles / FREE_CHEST_BATTLES) * 100).toFixed(1)}%`;
       handle.dot?.setVisible(ready);
       handle.element.classList.toggle('is-ready', ready);
-      handle.noteEl.classList.toggle('is-ready', ready);
-      handle.noteEl.classList.remove('is-short');
 
       if (ready) {
-        handle.noteEl.textContent = tr('Готов к открытию!', 'Ready to open!');
+        handle.button.setLabel(tr('ОТКРЫТЬ', 'OPEN'));
+        if (handle.buttonBadgeEl) {
+          const showBadge = battles >= FREE_CHEST_BATTLES;
+          handle.buttonBadgeEl.hidden = !showBadge;
+          handle.buttonBadgeEl.textContent = `${battles}/${FREE_CHEST_BATTLES}`;
+        }
         handle.button.element.title = tr(
           'Бесплатный сундук готов — откройте его',
           'Free chest is ready — open it',
@@ -1457,10 +1663,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       const lastAt = Number.isFinite(progress.lastFreeChestAt) ? progress.lastFreeChestAt : 0;
       const remainingMs = lastAt > 0 ? lastAt + FREE_CHEST_COOLDOWN_MS - now : 0;
       const timerText = formatDuration(remainingMs, true);
-      handle.noteEl.textContent = tr(
-        `Доступен через ${timerText}`,
-        `Available in ${timerText}`,
-      );
+      handle.button.setLabel(timerText);
+      if (handle.buttonBadgeEl) {
+        handle.buttonBadgeEl.hidden = false;
+        handle.buttonBadgeEl.textContent = `${battles}/${FREE_CHEST_BATTLES}`;
+      }
       const hint = tr(
         `Сундук будет доступен через ${timerText} или после ${FREE_CHEST_BATTLES} боёв (сейчас ${battles}/${FREE_CHEST_BATTLES})`,
         `Chest will be available in ${timerText} or after ${FREE_CHEST_BATTLES} battles (now ${battles}/${FREE_CHEST_BATTLES})`,
@@ -1476,20 +1683,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     const cost = config.gemCost;
     const gems = Number.isFinite(progress.gems) ? Math.max(0, Math.floor(progress.gems)) : 0;
-    const capped = Math.min(gems, cost);
-    const short = Math.max(0, cost - gems);
-    handle.meterLabelEl.textContent = tr(
-      `Кристаллы: ${capped}/${cost}`,
-      `Gems: ${capped}/${cost}`,
-    );
-    handle.meterFillEl.style.width = `${((capped / cost) * 100).toFixed(1)}%`;
-    handle.priceEl.classList.toggle('is-short', !ready);
     handle.element.classList.toggle('is-unaffordable', !ready);
-    handle.noteEl.classList.toggle('is-short', !ready);
-    handle.noteEl.classList.toggle('is-ready', ready);
 
     if (ready) {
-      handle.noteEl.textContent = tr('Кристаллов хватает', 'Enough gems');
       const hint = tr(
         `Открыть ${config.name.toLowerCase()} за ${formatNumber(cost)} ${crystalsWord(cost)}`,
         `Open ${config.name.toLowerCase()} for ${formatNumber(cost)} ${crystalsWord(cost)}`,
@@ -1500,11 +1696,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
 
-    const lackText = `${formatNumber(short)} ${crystalsWord(short)}`;
-    handle.noteEl.textContent = tr(`Не хватает ${lackText}`, `Need ${lackText} more`);
     const hint = tr(
-      `Не хватает ${lackText}: нужно ${formatNumber(cost)} ${crystalsWord(cost)}, у вас ${formatNumber(gems)}`,
-      `Not enough: ${lackText} (need ${formatNumber(cost)} ${crystalsWord(cost)}, you have ${formatNumber(gems)})`,
+      `Нужно ${formatNumber(cost)} ${crystalsWord(cost)}, у вас ${formatNumber(gems)}`,
+      `Requires ${formatNumber(cost)} ${crystalsWord(cost)}, you have ${formatNumber(gems)}`,
     );
     handle.button.element.title = hint;
     handle.button.element.setAttribute(
@@ -1908,6 +2102,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       destroyed = true;
       unsubscribe();
       window.clearInterval(tickTimer);
+      closeChestInfoModal();
 
       backButton.destroy();
       for (const view of chestViews) {

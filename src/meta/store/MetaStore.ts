@@ -655,6 +655,15 @@ export class MetaStore {
     this.commitProgress({ ...current, tutorialCompleted: true });
   }
 
+  /** Отмечает промо-ролик первого запуска показанным и сохраняет флаг. */
+  markPromoSeen(): void {
+    const current = this.state.progress;
+    if (current.promoSeen) {
+      return;
+    }
+    this.commitProgress({ ...current, promoSeen: true });
+  }
+
   async resetProgress(): Promise<void> {
     await this.storage.resetProgress();
     const fresh = this.prepareProgress(createDefaultProgress());

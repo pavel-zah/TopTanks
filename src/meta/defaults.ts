@@ -110,6 +110,8 @@ export function createDefaultProgress(): GameProgress {
     freeChestBattles: 0,
     // Новый игрок при первом запуске попадает в туториальный бой (Спринт 4).
     tutorialCompleted: false,
+    // Промо-ролик показывается один раз перед первым боем.
+    promoSeen: false,
     selectedTankId: 'avanguard',
     selectedWeaponId: 'bazooka',
     tanks,

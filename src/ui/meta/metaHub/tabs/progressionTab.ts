@@ -1,4 +1,4 @@
-// Вкладка «Прогрессия» единого мета-хаба (R4b): крупные светло-сиреневые карточки
+// Вкладка «Прогрессия» единого мета-хаба (R4b): крупные сланцевые карточки
 // наград за уровни, непрерывная шкала со звёздами-узлами и кнопка «ЗАБРАТЬ».
 // Строит DOM внутри container, живёт на подписке MetaStore и чистит всё в destroy().
 
@@ -22,12 +22,12 @@ const MIN_REWARD_LEVEL = PLAYER_PROGRESS_REWARDS[0]?.level ?? DEFAULT_MIN_REWARD
 const MAX_REWARD_LEVEL =
   PLAYER_PROGRESS_REWARDS[PLAYER_PROGRESS_REWARDS.length - 1]?.level ?? DEFAULT_MIN_REWARD_LEVEL;
 
-const LEVEL_STAR_SIZE = 34;
-const CARD_ICON_SIZE = 96;
+const LEVEL_STAR_SIZE = 42;
+const CARD_ICON_SIZE = 120;
 const NODE_STAR_SIZE = 56;
-const STAMP_ICON_SIZE = 24;
-const STATUS_ICON_SIZE = 20;
-const COUNTER_ICON_SIZE = 22;
+const STAMP_ICON_SIZE = 26;
+const STATUS_ICON_SIZE = 24;
+const COUNTER_ICON_SIZE = 28;
 
 const TIER_ROMAN: Readonly<Record<number, string>> = {
   1: 'I',
@@ -64,7 +64,7 @@ const PROGRESSION_CSS = `
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -79,33 +79,37 @@ const PROGRESSION_CSS = `
 .tt-metahub-prog__head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex: 0 0 auto;
   flex-wrap: wrap;
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  box-shadow:
+    0 8px 22px rgba(2, 6, 23, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-metahub-prog__level {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 5px 16px 5px 8px;
-  border: 0;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  box-shadow: none;
-  color: #ffffff;
+  gap: 12px;
+  flex: 1 1 320px;
   min-width: 0;
+  min-height: 56px;
+  padding: 6px 16px 6px 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
 }
 .tt-metahub-prog__level-star {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: clamp(38px, 5.6vh, 46px);
+  height: clamp(38px, 5.6vh, 46px);
 }
 .tt-metahub-prog__level-star svg {
   display: block;
@@ -113,11 +117,12 @@ const PROGRESSION_CSS = `
   height: 100%;
 }
 .tt-metahub-prog__level-num {
+  flex: 0 0 auto;
   color: #ffffff;
-  font-size: clamp(17px, 2vw, 22px);
+  font-size: clamp(28px, 4vh, 34px);
   font-weight: 900;
   line-height: 1;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
@@ -125,19 +130,22 @@ const PROGRESSION_CSS = `
 .tt-metahub-prog__xp {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .tt-metahub-prog__xp-bar {
   position: relative;
-  width: clamp(84px, 13vw, 170px);
-  height: 12px;
+  flex: 1 1 auto;
+  min-width: 64px;
+  max-width: 300px;
+  height: clamp(14px, 2.4vh, 20px);
   overflow: hidden;
-  border-radius: 6px;
-  background: rgba(10, 4, 30, 0.66);
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.72);
   box-shadow:
     inset 0 3px 5px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.14);
+    0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-metahub-prog__xp-fill {
   height: 100%;
@@ -148,8 +156,9 @@ const PROGRESSION_CSS = `
   transition: width 0.25s ease;
 }
 .tt-metahub-prog__xp-text {
+  flex: 0 0 auto;
   color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 16px);
+  font-size: clamp(20px, 2.4vh, 22px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.01em;
@@ -161,32 +170,33 @@ const PROGRESSION_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   margin-left: auto;
-  min-height: 44px;
-  padding: 6px 16px;
+  min-height: 56px;
+  padding: 8px 18px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
   color: #ffffff;
-  font-size: clamp(14px, 1.6vw, 18px);
+  font-size: clamp(20px, 2.2vw, 24px);
   font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0.04em;
+  line-height: 1.05;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.55),
-    0 8px 14px rgba(5, 2, 20, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.25);
+    0 4px 0 rgba(2, 6, 23, 0.55),
+    0 8px 14px rgba(2, 6, 23, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.18);
 }
 .tt-metahub-prog__counter-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: clamp(24px, 3.6vh, 30px);
+  height: clamp(24px, 3.6vh, 30px);
 }
 .tt-metahub-prog__counter-icon svg {
   display: block;
@@ -198,11 +208,11 @@ const PROGRESSION_CSS = `
   color: #ffffff;
   box-shadow:
     0 4px 0 #3f6212,
-    0 8px 14px rgba(8, 3, 28, 0.35),
+    0 8px 14px rgba(2, 6, 23, 0.35),
     inset 0 2px 0 rgba(255, 255, 255, 0.42);
 }
 .tt-metahub-prog__counter.is-done {
-  background: linear-gradient(180deg, rgba(78, 44, 156, 0.94), rgba(24, 12, 58, 0.96));
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
   color: #ffffff;
 }
 
@@ -219,16 +229,16 @@ const PROGRESSION_CSS = `
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
-  padding: 8px 6px 10px;
-  scroll-padding-left: 6px;
-  scroll-padding-right: 6px;
+  padding: 10px 8px 12px;
+  scroll-padding-left: 8px;
+  scroll-padding-right: 8px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 .tt-metahub-prog__scroll:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: -3px;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 .tt-metahub-prog__scroll::-webkit-scrollbar {
   width: 8px;
@@ -236,7 +246,7 @@ const PROGRESSION_CSS = `
 }
 .tt-metahub-prog__scroll::-webkit-scrollbar-thumb {
   border-radius: 6px;
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(148, 163, 184, 0.42);
 }
 .tt-metahub-prog__scroll::-webkit-scrollbar-track {
   background: transparent;
@@ -256,9 +266,9 @@ const PROGRESSION_CSS = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  flex: 0 0 clamp(146px, 17cqw, 196px);
-  width: clamp(146px, 17cqw, 196px);
+  gap: 8px;
+  flex: 0 0 clamp(172px, 25cqw, 232px);
+  width: clamp(172px, 25cqw, 232px);
   min-height: 0;
   padding: 0;
   box-sizing: border-box;
@@ -269,78 +279,63 @@ const PROGRESSION_CSS = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex: 1 1 auto;
-  width: calc(100% - 16px);
-  min-height: clamp(108px, 20vh, 220px);
-  padding: 6px 8px 8px;
-  border: 0;
-  border-radius: 14px;
+  width: calc(100% - 12px);
+  min-height: 186px;
+  padding: 10px 10px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #7c5cd6 0%, #5b3fb8 100%);
+  background: rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 7px 0 #3f1a8a,
-    0 14px 22px rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -3px 0 rgba(29, 13, 70, 0.3);
+    0 8px 20px rgba(2, 6, 23, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition:
     transform 0.12s ease,
     box-shadow 0.12s ease,
     filter 0.12s ease;
 }
 .tt-metahub-prog__card.is-available {
-  background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #8b5cf6 0%, #6d28d9 100%);
+  background: linear-gradient(180deg, rgba(51, 65, 85, 0.96) 0%, rgba(30, 41, 59, 0.96) 100%);
+  border-color: rgba(253, 224, 71, 0.85);
   box-shadow:
-    0 0 0 5px #fde047,
-    0 8px 0 #4c1d95,
-    0 18px 26px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.4);
+    0 0 0 3px #fde047,
+    0 10px 24px rgba(2, 6, 23, 0.5),
+    0 0 22px rgba(253, 224, 71, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   animation: tt-metahub-prog-ready 1.8s ease-in-out infinite;
 }
 .tt-metahub-prog__card.is-claimed {
-  background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #6b5aa8 0%, #4f4080 100%);
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.16);
   box-shadow:
-    0 6px 0 #3a2d66,
-    0 12px 18px rgba(8, 3, 28, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -2px 0 rgba(20, 12, 36, 0.24);
+    0 6px 16px rgba(2, 6, 23, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .tt-metahub-prog__card.is-locked {
-  background:
-    radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 58%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 34%),
-    linear-gradient(165deg, #6d5cae 0%, #4f4182 100%);
+  background: rgba(30, 41, 59, 0.68);
+  border-color: rgba(148, 163, 184, 0.14);
   box-shadow:
-    0 6px 0 #3a2d66,
-    0 12px 18px rgba(8, 3, 28, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -2px 0 rgba(20, 12, 36, 0.24);
+    0 6px 16px rgba(2, 6, 23, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 @keyframes tt-metahub-prog-ready {
   0%,
   100% {
     box-shadow:
-      0 0 0 5px #fde047,
-      0 8px 0 #4c1d95,
-      0 18px 26px rgba(8, 3, 28, 0.45),
-      inset 0 2px 0 rgba(255, 255, 255, 0.4);
+      0 0 0 3px #fde047,
+      0 10px 24px rgba(2, 6, 23, 0.5),
+      0 0 16px rgba(253, 224, 71, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
   50% {
     box-shadow:
-      0 0 0 7px #fef08a,
-      0 8px 0 #4c1d95,
-      0 20px 30px rgba(253, 224, 71, 0.36),
-      inset 0 2px 0 rgba(255, 255, 255, 0.4);
+      0 0 0 5px #fef08a,
+      0 12px 28px rgba(2, 6, 23, 0.52),
+      0 0 28px rgba(253, 224, 71, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 }
 
@@ -348,53 +343,51 @@ const PROGRESSION_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  min-height: 24px;
+  min-height: 32px;
   flex: 0 0 auto;
 }
 .tt-metahub-prog__card-level {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: rgba(46, 16, 101, 0.92);
+  padding: 4px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.92);
   color: #ffffff;
-  font-size: clamp(12px, 1.5vh, 15px);
-  font-weight: 900;
-  line-height: 1.1;
+  font-size: clamp(20px, 2.6vh, 22px);
+  font-weight: 800;
+  line-height: 1.05;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
-  box-shadow:
-    0 2px 0 rgba(20, 8, 50, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 .tt-metahub-prog__stamp {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(28px, 4.4vh, 38px);
-  height: clamp(28px, 4.4vh, 38px);
-  border-radius: 8px;
+  width: clamp(34px, 5.4vh, 42px);
+  height: clamp(34px, 5.4vh, 42px);
+  border-radius: 10px;
   box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.5),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 3px 0 rgba(2, 6, 23, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 .tt-metahub-prog__stamp svg {
   display: block;
-  width: 62%;
-  height: 62%;
+  width: 64%;
+  height: 64%;
 }
 .tt-metahub-prog__stamp.is-claimed {
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
   color: #ffffff;
 }
 .tt-metahub-prog__stamp.is-locked {
-  background: linear-gradient(180deg, #4c1d95 0%, #2e1065 100%);
+  background: linear-gradient(180deg, #475569 0%, #334155 100%);
   color: #ffffff;
 }
 
@@ -403,7 +396,7 @@ const PROGRESSION_CSS = `
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 10px;
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
@@ -414,16 +407,16 @@ const PROGRESSION_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(42px, 17vh, 138px);
-  height: clamp(42px, 17vh, 138px);
-  border-radius: 12px;
+  width: clamp(96px, 18vh, 126px);
+  height: clamp(96px, 18vh, 126px);
+  border-radius: 16px;
   background: radial-gradient(
-    circle at 50% 36%,
-    rgba(255, 255, 255, 0.42),
-    rgba(255, 255, 255, 0.12) 55%,
-    rgba(255, 255, 255, 0) 72%
+    circle at 50% 42%,
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.04) 55%,
+    rgba(255, 255, 255, 0) 74%
   );
-  filter: drop-shadow(0 6px 6px rgba(46, 16, 101, 0.35));
+  filter: drop-shadow(0 8px 10px rgba(2, 6, 23, 0.45));
 }
 .tt-metahub-prog__card-icon svg {
   display: block;
@@ -431,19 +424,19 @@ const PROGRESSION_CSS = `
   height: 100%;
 }
 .tt-metahub-prog__card.is-claimed .tt-metahub-prog__card-icon {
-  opacity: 0.74;
-  filter: saturate(0.72) drop-shadow(0 5px 5px rgba(46, 16, 101, 0.3));
+  opacity: 0.72;
+  filter: saturate(0.7) drop-shadow(0 6px 8px rgba(2, 6, 23, 0.4));
 }
 .tt-metahub-prog__card.is-locked .tt-metahub-prog__card-icon {
   opacity: 0.82;
-  filter: grayscale(0.55) brightness(0.86) drop-shadow(0 5px 5px rgba(46, 16, 101, 0.3));
+  filter: grayscale(0.55) brightness(0.86) drop-shadow(0 6px 8px rgba(2, 6, 23, 0.4));
 }
 
 .tt-metahub-prog__card-value {
   max-width: 100%;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(20px, 4vh, 34px);
+  font-size: clamp(28px, 4.4vh, 34px);
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: 0.01em;
@@ -469,30 +462,30 @@ const PROGRESSION_CSS = `
   justify-content: center;
   flex: 0 0 auto;
   width: 100%;
-  height: clamp(42px, 8vh, 68px);
+  height: clamp(46px, 8vh, 64px);
 }
 .tt-metahub-prog__line {
   position: absolute;
   left: 0;
   right: 0;
   top: 50%;
-  height: 10px;
+  height: clamp(10px, 1.6vh, 14px);
   overflow: hidden;
   border-radius: 0;
-  background: rgba(20, 12, 36, 0.64);
+  background: rgba(15, 23, 42, 0.85);
   box-shadow:
     inset 0 3px 5px rgba(0, 0, 0, 0.5),
-    0 1px 0 rgba(255, 255, 255, 0.14);
+    0 1px 0 rgba(255, 255, 255, 0.1);
   transform: translateY(-50%);
 }
 .tt-metahub-prog__col:first-child .tt-metahub-prog__line {
-  border-radius: 6px 0 0 6px;
+  border-radius: 7px 0 0 7px;
 }
 .tt-metahub-prog__col:last-child .tt-metahub-prog__line {
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 7px 7px 0;
 }
 .tt-metahub-prog__col:only-child .tt-metahub-prog__line {
-  border-radius: 6px;
+  border-radius: 7px;
 }
 .tt-metahub-prog__line-fill {
   display: block;
@@ -510,8 +503,8 @@ const PROGRESSION_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(38px, 7vh, 62px);
-  height: clamp(38px, 7vh, 62px);
+  width: clamp(46px, 8vh, 64px);
+  height: clamp(46px, 8vh, 64px);
 }
 .tt-metahub-prog__node svg {
   position: absolute;
@@ -519,27 +512,27 @@ const PROGRESSION_CSS = `
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 4px 4px rgba(8, 3, 28, 0.45));
+  filter: drop-shadow(0 4px 4px rgba(2, 6, 23, 0.45));
 }
 .tt-metahub-prog__node-num {
   position: relative;
   z-index: 1;
   color: #ffffff;
-  font-size: clamp(14px, 2.4vh, 22px);
+  font-size: clamp(20px, 2.8vh, 24px);
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   font-variant-numeric: tabular-nums;
 }
 .tt-metahub-prog__node.is-locked svg {
-  filter: grayscale(0.9) brightness(0.55) drop-shadow(0 3px 3px rgba(8, 3, 28, 0.45));
+  filter: grayscale(0.9) brightness(0.55) drop-shadow(0 3px 3px rgba(2, 6, 23, 0.45));
 }
 .tt-metahub-prog__node.is-locked .tt-metahub-prog__node-num {
   color: #ffffff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-metahub-prog__node.is-current svg {
-  filter: drop-shadow(0 0 10px rgba(253, 224, 71, 0.95)) drop-shadow(0 4px 4px rgba(8, 3, 28, 0.45));
+  filter: drop-shadow(0 0 10px rgba(253, 224, 71, 0.95)) drop-shadow(0 4px 4px rgba(2, 6, 23, 0.45));
   animation: tt-metahub-prog-star 1.4s ease-in-out infinite;
 }
 @keyframes tt-metahub-prog-star {
@@ -559,16 +552,19 @@ const PROGRESSION_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: calc(100% - 16px);
-  min-height: clamp(38px, 6.5vh, 54px);
+  width: calc(100% - 12px);
+  min-height: 58px;
 }
 .tt-metahub-prog__claim.tt-btn {
   width: 100%;
-  min-height: clamp(38px, 6.5vh, 54px);
-  padding: 8px 12px;
-  gap: 8px;
+  min-width: 0;
+  height: clamp(58px, 9vh, 66px);
+  min-height: clamp(58px, 9vh, 66px);
+  padding: 8px 10px;
+  gap: 6px;
   border-radius: 12px;
-  font-size: clamp(15px, 1.8vw, 20px);
+  font-size: clamp(20px, 2.2vw, 24px);
+  letter-spacing: 0.02em;
 }
 .tt-metahub-prog__claim.tt-btn .tt-btn__icon svg {
   width: 1.15em;
@@ -578,28 +574,29 @@ const PROGRESSION_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
-  min-height: clamp(38px, 6.5vh, 54px);
-  padding: 8px 10px;
+  min-height: 58px;
+  height: clamp(58px, 9vh, 66px);
+  padding: 8px 6px;
   border-radius: 12px;
-  font-size: clamp(14px, 1.7vw, 18px);
+  font-size: clamp(20px, 2.2vw, 22px);
   font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.04em;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
   text-align: center;
   text-transform: uppercase;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.55),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28);
+    0 4px 0 rgba(2, 6, 23, 0.55),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2);
 }
 .tt-metahub-prog__status svg {
   display: block;
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
+  width: clamp(22px, 3.2vh, 28px);
+  height: clamp(22px, 3.2vh, 28px);
 }
 .tt-metahub-prog__status.is-claimed {
   background: linear-gradient(180deg, #65a30d 0%, #365314 100%);
@@ -609,179 +606,341 @@ const PROGRESSION_CSS = `
     inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 .tt-metahub-prog__status.is-locked {
-  background: linear-gradient(180deg, #4c1d95 0%, #2e1065 100%);
+  background: linear-gradient(180deg, #475569 0%, #334155 100%);
   color: #ffffff;
   box-shadow:
-    0 4px 0 #1e0b45,
+    0 4px 0 #1e293b,
     inset 0 2px 0 rgba(255, 255, 255, 0.22);
 }
 
 /* --- Узкая область контента (мобильный ландшафт / сайдбар) ---------------- */
 
 @container (max-width: 619px) {
+  .tt-metahub-prog__head {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .tt-metahub-prog__level {
+    flex: 1 1 240px;
+    min-width: min-content;
+    gap: 8px;
+    min-height: 50px;
+    padding: 4px 10px 4px 6px;
+  }
+  .tt-metahub-prog__level-star {
+    width: 34px;
+    height: 34px;
+  }
+  .tt-metahub-prog__xp {
+    gap: 6px;
+  }
+  .tt-metahub-prog__xp-bar {
+    min-width: 48px;
+  }
+  .tt-metahub-prog__counter {
+    gap: 6px;
+    min-height: 50px;
+    padding: 6px 12px;
+  }
   .tt-metahub-prog__col {
-    flex-basis: 138px;
-    width: 138px;
+    flex-basis: 168px;
+    width: 168px;
   }
   .tt-metahub-prog__card {
-    width: calc(100% - 12px);
-    border-radius: 14px;
-    padding: 5px 6px 7px;
+    width: calc(100% - 8px);
+    padding: 8px 8px 10px;
   }
   .tt-metahub-prog__action {
-    width: calc(100% - 12px);
-  }
-  .tt-metahub-prog__card-level {
-    padding: 2px 7px;
-    font-size: 12px;
-  }
-  .tt-metahub-prog__status {
-    gap: 5px;
-    padding: 6px 6px;
-    font-size: 13px;
-  }
-  .tt-metahub-prog__status svg {
-    width: 16px;
-    height: 16px;
+    width: calc(100% - 8px);
   }
   .tt-metahub-prog__claim.tt-btn {
-    padding: 7px 8px;
-    gap: 6px;
-    font-size: 15px;
+    padding: 8px 6px;
+    gap: 4px;
+  }
+  .tt-metahub-prog__status {
+    padding: 8px 4px;
+    gap: 4px;
   }
 }
 
-/* --- Низкий ландшафт (640x360) -------------------------------------------- */
-
-@media (max-height: 460px) {
-  .tt-metahub-prog {
-    gap: 6px;
-  }
+@container (max-width: 460px) {
   .tt-metahub-prog__head {
+    padding: 6px 8px;
+  }
+  .tt-metahub-prog__level {
+    gap: 6px;
+    padding: 4px 8px 4px 5px;
+  }
+  .tt-metahub-prog__xp-bar {
+    min-width: 32px;
+  }
+  .tt-metahub-prog__col {
+    flex-basis: 152px;
+    width: 152px;
+  }
+  .tt-metahub-prog__card {
+    width: calc(100% - 6px);
+    padding: 6px 6px 8px;
+  }
+  .tt-metahub-prog__card-level {
+    padding: 3px 6px;
+    font-size: 20px;
+  }
+  .tt-metahub-prog__card-icon {
+    width: 88px;
+    height: 88px;
+  }
+  .tt-metahub-prog__card-value {
+    font-size: 28px;
+  }
+  .tt-metahub-prog__action {
+    width: calc(100% - 6px);
+  }
+  .tt-metahub-prog__claim.tt-btn {
+    padding: 6px 5px;
+    gap: 4px;
+    font-size: 20px;
+  }
+  .tt-metahub-prog__status {
+    padding: 6px 4px;
+    gap: 4px;
+    font-size: 20px;
+  }
+  .tt-metahub-prog__status svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+@container (max-width: 330px) {
+  .tt-metahub-prog__head {
+    padding: 6px 8px;
     gap: 6px;
   }
   .tt-metahub-prog__level {
+    flex: 0 1 auto;
+    gap: 4px;
+    padding: 4px;
+  }
+  .tt-metahub-prog__level-star {
+    width: 24px;
+    height: 24px;
+  }
+  .tt-metahub-prog__xp {
+    display: none;
+  }
+  .tt-metahub-prog__counter {
+    padding: 4px 6px;
     min-height: 44px;
+    white-space: normal;
+    line-height: 1.1;
+  }
+  .tt-metahub-prog__counter-icon {
+    display: none;
+  }
+  .tt-metahub-prog__col {
+    flex-basis: 136px;
+    width: 136px;
+  }
+  .tt-metahub-prog__card {
+    width: calc(100% - 4px);
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .tt-metahub-prog__card-top {
+    gap: 4px;
+  }
+  .tt-metahub-prog__card-level {
+    padding: 2px 4px;
+    font-size: 20px;
+  }
+  .tt-metahub-prog__stamp {
+    width: 26px;
+    height: 26px;
+  }
+  .tt-metahub-prog__card-icon {
+    width: 88px;
+    height: 88px;
+  }
+  .tt-metahub-prog__card-value {
+    font-size: 28px;
+  }
+  .tt-metahub-prog__action {
+    width: calc(100% - 4px);
+  }
+  .tt-metahub-prog__claim.tt-btn {
+    padding: 6px 4px;
+    font-size: 20px;
+  }
+  .tt-metahub-prog__claim.tt-btn .tt-btn__icon {
+    display: none;
+  }
+  .tt-metahub-prog__status {
+    padding: 4px;
+    gap: 4px;
+    font-size: 20px;
+  }
+  .tt-metahub-prog__status svg {
+    display: none;
+  }
+}
+
+/* --- Низкий ландшафт и невысокие экраны (до 560px) ------------------------ */
+
+@media (max-height: 560px) {
+  .tt-metahub-prog {
+    gap: 4px;
+  }
+  .tt-metahub-prog__head {
+    padding: 2px 6px;
     gap: 6px;
-    padding: 3px 10px 3px 6px;
+  }
+  .tt-metahub-prog__level {
+    flex: 1 1 auto;
+    min-height: 40px;
+    gap: 4px;
+    padding: 2px 8px 2px 4px;
+    border-radius: 10px;
   }
   .tt-metahub-prog__level-star {
     width: 26px;
     height: 26px;
   }
   .tt-metahub-prog__level-num {
-    font-size: 15px;
+    font-size: 28px;
+    letter-spacing: 0.01em;
+  }
+  .tt-metahub-prog__xp {
+    gap: 4px;
   }
   .tt-metahub-prog__xp-bar {
-    width: clamp(64px, 11vw, 110px);
-    height: 9px;
+    flex: 0 0 36px;
+    width: 36px;
+    min-width: 0;
+    max-width: none;
+    height: 10px;
+    border-radius: 6px;
   }
   .tt-metahub-prog__xp-text {
-    font-size: 12px;
+    display: none;
+    font-size: 16px;
   }
   .tt-metahub-prog__counter {
-    min-height: 34px;
-    padding: 4px 12px;
-    gap: 6px;
-    font-size: 13px;
+    min-height: 40px;
+    padding: 4px 6px;
+    gap: 4px;
+    border-radius: 10px;
+    font-size: 20px;
   }
   .tt-metahub-prog__counter-icon {
     width: 18px;
     height: 18px;
   }
   .tt-metahub-prog__scroll {
-    padding: 4px 4px 6px;
+    padding: 2px 4px 3px;
   }
   .tt-metahub-prog__col {
-    flex-basis: 134px;
-    width: 134px;
-    gap: 4px;
+    gap: 3px;
+    flex-basis: clamp(156px, 22cqw, 196px);
+    width: clamp(156px, 22cqw, 196px);
   }
   .tt-metahub-prog__card {
-    width: calc(100% - 10px);
-    min-height: 100px;
-    border-radius: 14px;
-    padding: 5px 6px 6px;
+    width: calc(100% - 8px);
+    min-height: 148px;
+    gap: 2px;
+    padding: 3px 6px 5px;
+    border-radius: 12px;
     box-shadow:
-      0 5px 0 #7c3aed,
-      0 9px 14px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.5);
+      0 6px 14px rgba(2, 6, 23, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
   .tt-metahub-prog__card.is-available {
     box-shadow:
-      0 0 0 4px #fde047,
-      0 5px 0 #4c1d95,
-      0 10px 16px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.38);
+      0 0 0 3px #fde047,
+      0 6px 14px rgba(2, 6, 23, 0.42),
+      0 0 14px rgba(253, 224, 71, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
     animation: none;
   }
-  .tt-metahub-prog__card.is-claimed {
-    box-shadow:
-      0 5px 0 #3a2d66,
-      0 8px 12px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.24);
-  }
+  .tt-metahub-prog__card.is-claimed,
   .tt-metahub-prog__card.is-locked {
     box-shadow:
-      0 5px 0 #3a2d66,
-      0 8px 12px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.22);
+      0 5px 12px rgba(2, 6, 23, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
   }
   .tt-metahub-prog__card-top {
-    min-height: 20px;
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    right: 6px;
+    min-height: 0;
+    z-index: 2;
   }
   .tt-metahub-prog__card-level {
     padding: 2px 6px;
-    font-size: 12px;
+    border-radius: 8px;
+    font-size: 20px;
+    line-height: 1;
   }
   .tt-metahub-prog__stamp {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+  }
+  .tt-metahub-prog__stamp svg {
+    width: 70%;
+    height: 70%;
   }
   .tt-metahub-prog__card-body {
     gap: 2px;
+    justify-content: center;
+    padding-top: 20px;
   }
   .tt-metahub-prog__card-icon {
-    width: 54px;
-    height: 54px;
+    width: clamp(88px, 20vh, 126px);
+    height: clamp(88px, 20vh, 126px);
+    border-radius: 12px;
   }
   .tt-metahub-prog__card-value {
-    font-size: 19px;
+    font-size: 28px;
+    line-height: 1;
   }
   .tt-metahub-prog__rail {
-    height: 38px;
+    height: clamp(34px, 8vh, 56px);
   }
   .tt-metahub-prog__line {
-    height: 8px;
+    height: clamp(10px, 1.6vh, 14px);
   }
   .tt-metahub-prog__node {
-    width: 36px;
-    height: 36px;
+    width: clamp(36px, 7.4vh, 56px);
+    height: clamp(36px, 7.4vh, 56px);
   }
   .tt-metahub-prog__node-num {
-    font-size: 14px;
+    font-size: clamp(20px, 2.8vh, 24px);
   }
   .tt-metahub-prog__action {
-    width: calc(100% - 10px);
-    min-height: 34px;
+    width: calc(100% - 8px);
+    min-height: 58px;
   }
   .tt-metahub-prog__claim.tt-btn {
-    min-height: 34px;
+    height: 58px;
+    min-height: 58px;
     padding: 6px 8px;
-    gap: 5px;
-    border-radius: 10px;
-    font-size: 13px;
+    gap: 4px;
+    border-radius: 12px;
+    font-size: 20px;
   }
   .tt-metahub-prog__status {
-    min-height: 34px;
-    padding: 5px 6px;
-    gap: 5px;
-    border-radius: 10px;
-    font-size: 12px;
+    height: 58px;
+    min-height: 58px;
+    padding: 6px 6px;
+    gap: 4px;
+    border-radius: 12px;
+    font-size: 20px;
   }
   .tt-metahub-prog__status svg {
-    width: 15px;
-    height: 15px;
+    width: 20px;
+    height: 20px;
   }
 }
 
@@ -789,18 +948,31 @@ const PROGRESSION_CSS = `
 
 @media (min-width: 1280px) and (min-height: 720px) {
   .tt-metahub-prog {
-    gap: 12px;
+    gap: 14px;
   }
   .tt-metahub-prog__col {
-    flex-basis: clamp(170px, 16cqw, 210px);
-    width: clamp(170px, 16cqw, 210px);
+    flex-basis: clamp(196px, 22cqw, 244px);
+    width: clamp(196px, 22cqw, 244px);
   }
   .tt-metahub-prog__card {
-    border-radius: 14px;
-    padding: 8px 10px 10px;
+    padding: 12px 12px 14px;
+  }
+  .tt-metahub-prog__card-icon {
+    width: clamp(112px, 18vh, 130px);
+    height: clamp(112px, 18vh, 130px);
   }
   .tt-metahub-prog__card-value {
-    font-size: 32px;
+    font-size: 34px;
+  }
+  .tt-metahub-prog__claim.tt-btn {
+    height: 66px;
+    min-height: 66px;
+    font-size: 24px;
+  }
+  .tt-metahub-prog__status {
+    height: 66px;
+    min-height: 66px;
+    font-size: 22px;
   }
 }
 
@@ -815,6 +987,7 @@ const PROGRESSION_CSS = `
     transition: none;
   }
 }
+
 `;
 
 function ensureProgressionStyles(): void {

@@ -1755,3 +1755,30 @@ test('туториал: resetProgress снова даёт tutorialCompleted=fals
   await store.resetProgress();
   assert.equal(store.getState().progress.tutorialCompleted, false);
 });
+
+test('промо: markPromoSeen сохраняет флаг один раз и не трогает туториал', async () => {
+  const { store, storage } = await createReadyStore({ now: 52_000 });
+  assert.equal(store.getState().progress.promoSeen, false);
+  assert.equal(store.getState().progress.tutorialCompleted, false);
+  const savesAtStart = storage.state.saveProgressCalls.length;
+
+  store.markPromoSeen();
+  assert.equal(store.getState().progress.promoSeen, true);
+  assert.equal(store.getState().progress.tutorialCompleted, false);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
+  assert.equal(storage.state.saveProgressCalls.at(-1).promoSeen, true);
+
+  const stateAfter = store.getState();
+  store.markPromoSeen();
+  assert.equal(store.getState(), stateAfter);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
+});
+
+test('промо: resetProgress снова даёт promoSeen=false', async () => {
+  const { store } = await createReadyStore({ now: 53_000 });
+  store.markPromoSeen();
+  assert.equal(store.getState().progress.promoSeen, true);
+
+  await store.resetProgress();
+  assert.equal(store.getState().progress.promoSeen, false);
+});

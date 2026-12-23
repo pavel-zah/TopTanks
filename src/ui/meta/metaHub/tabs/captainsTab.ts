@@ -26,9 +26,9 @@ import type { GameProgress } from '../../../../meta/types.ts';
 
 const STYLE_ID = 'tt-metahub-captains-tab-styles';
 const TAB_HEADING_ID = 'tt-metahub-captains-title';
-const CAPTAIN_ICON_SIZE = 34;
-const CAPTAIN_LOCK_ICON_SIZE = 24;
-const COST_ICON_SIZE = 18;
+const CAPTAIN_ICON_SIZE = 64;
+const CAPTAIN_LOCK_ICON_SIZE = 34;
+const HEADER_ICON_SIZE = 20;
 
 function getCaptainsLockedText(): string {
   return tr(
@@ -38,7 +38,6 @@ function getCaptainsLockedText(): string {
 }
 
 interface CaptainVisual {
-  rarityLabel: string;
   color: string;
   iconName: IconName;
   bonusText: string;
@@ -46,8 +45,7 @@ interface CaptainVisual {
 
 function getDefaultCaptainVisual(): CaptainVisual {
   return {
-    rarityLabel: tr('Командир', 'Captain'),
-    color: '#c4b5fd',
+    color: '#94a3b8',
     iconName: 'captain',
     bonusText: tr('Бонус капитана', 'Captain bonus'),
   };
@@ -57,28 +55,24 @@ function getCaptainVisual(captainId: string): CaptainVisual {
   switch (captainId) {
     case 'sergeant':
       return {
-        rarityLabel: tr('Обычный', 'Common'),
         color: '#cbd5e1',
         iconName: 'fire',
-        bonusText: tr('+10% урона у бочек', '+10% barrel damage'),
+        bonusText: tr('+10% урона по бочкам', '+10% barrel damage'),
       };
     case 'storm':
       return {
-        rarityLabel: tr('Редкий', 'Rare'),
         color: '#7dd3fc',
         iconName: 'weapon',
         bonusText: tr('Ветер -30%', 'Wind -30%'),
       };
     case 'cryo':
       return {
-        rarityLabel: tr('Эпический', 'Epic'),
         color: '#f0abfc',
         iconName: 'snowflake',
         bonusText: tr('Ящики ближе на 25%', 'Crates 25% closer'),
       };
     case 'titan':
       return {
-        rarityLabel: tr('Легендарный', 'Legendary'),
         color: '#fde047',
         iconName: 'crown',
         bonusText: tr(
@@ -126,17 +120,19 @@ const CAPTAINS_CSS = `
 .tt-metahub-captains__badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   flex: 0 0 auto;
+  min-height: 40px;
   padding: 6px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
   border-radius: 10px;
-  background: linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%);
+  background: rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 4px 0 #4c1d95,
-    0 8px 12px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 4px 10px rgba(2, 6, 23, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 17px);
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.03em;
@@ -146,86 +142,28 @@ const CAPTAINS_CSS = `
 }
 .tt-metahub-captains__badge svg {
   display: block;
-  width: 1.3em;
-  height: 1.3em;
+  width: 22px;
+  height: 22px;
 }
 .tt-metahub-captains__badge.is-locked {
-  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+  gap: 0;
+  min-width: 40px;
+  height: 40px;
+  padding: 6px;
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde047;
   box-shadow:
-    0 4px 0 #92400e,
-    0 8px 12px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.45);
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+    0 4px 10px rgba(2, 6, 23, 0.35),
+    0 0 14px rgba(251, 191, 36, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tt-metahub-captains__body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-}
-
-.tt-metahub-captains__lock {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 0 0 auto;
-  min-width: 0;
-  padding: 8px 14px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(78, 44, 156, 0.92), rgba(24, 12, 58, 0.96));
-  box-shadow:
-    0 5px 0 rgba(8, 3, 28, 0.55),
-    0 10px 18px rgba(8, 3, 28, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.2);
-}
-.tt-metahub-captains__lock-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    0 3px 0 #b45309,
-    inset 0 2px 0 rgba(255, 255, 255, 0.5);
-}
-.tt-metahub-captains__lock-icon svg {
-  display: block;
-  width: 24px;
-  height: 24px;
-}
-.tt-metahub-captains__lock-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.tt-metahub-captains__lock-title {
-  margin: 0;
-  color: #ffffff;
-  font-size: clamp(13px, 1.4vw, 16px);
-  font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-metahub-captains__lock-text {
-  margin: 0;
-  color: #ffffff;
-  font-size: clamp(11px, 1.2vw, 13px);
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0.02em;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-metahub-captains__grid {
@@ -240,14 +178,14 @@ const CAPTAINS_CSS = `
   overflow-y: auto;
   padding: 8px 10px 12px 8px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 .tt-metahub-captains__grid::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 .tt-metahub-captains__grid::-webkit-scrollbar-thumb {
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(148, 163, 184, 0.42);
   border-radius: 6px;
 }
 .tt-metahub-captains__grid::-webkit-scrollbar-track {
@@ -255,25 +193,21 @@ const CAPTAINS_CSS = `
 }
 
 .tt-metahub-captain-card {
-  --cap-color: #c4b5fd;
+  --cap-color: #94a3b8;
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 16px;
   min-width: 0;
   min-height: 0;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 14px;
+  padding: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
   color: #ffffff;
-  background:
-    radial-gradient(circle at 92% 4%, rgba(255, 255, 255, 0.2), transparent 42%),
-    linear-gradient(160deg, #8b5cf6 0%, #6d28d9 62%, #5b21b6 100%);
+  background: rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 5px 0 #3f1a8a,
-    0 10px 18px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+    0 8px 18px rgba(2, 6, 23, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
 .tt-metahub-captain-card::before {
@@ -282,64 +216,57 @@ const CAPTAINS_CSS = `
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(120% 100% at 100% 0%, var(--cap-color), transparent 55%);
-  opacity: 0.26;
+  background: radial-gradient(115% 95% at 0% 50%, var(--cap-color), transparent 52%);
+  opacity: 0.16;
 }
 .tt-metahub-captain-card > * {
   position: relative;
   z-index: 1;
 }
 .tt-metahub-captain-card.is-active {
-  background:
-    radial-gradient(circle at 92% 4%, rgba(255, 255, 255, 0.26), transparent 42%),
-    linear-gradient(160deg, #a78bfa 0%, #7c3aed 58%, #6d28d9 100%);
+  border-color: rgba(253, 224, 71, 0.75);
   box-shadow:
-    0 0 0 4px #fde047,
-    0 0 0 8px rgba(253, 224, 71, 0.28),
-    0 5px 0 #4c1d95,
-    0 14px 22px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 0 0 3px #fde047,
+    0 0 0 6px rgba(253, 224, 71, 0.22),
+    0 10px 20px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-metahub-captain-card.is-locked-level {
-  background:
-    radial-gradient(circle at 92% 4%, rgba(255, 255, 255, 0.12), transparent 42%),
-    linear-gradient(160deg, #6d5aa8 0%, #4f3d86 62%, #3f2d72 100%);
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.12);
   box-shadow:
-    0 5px 0 #2c1a5c,
-    0 10px 18px rgba(8, 3, 28, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+    0 6px 14px rgba(2, 6, 23, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .tt-metahub-captain-card.is-locked-level::before {
-  opacity: 0.14;
+  opacity: 0.08;
 }
 
-.tt-metahub-captain-card__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
 .tt-metahub-captain-card__emblem {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
+  width: 100px;
+  height: 100px;
+  border: 3px solid var(--cap-color);
   border-radius: 12px;
   background:
-    radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 58%),
-    var(--cap-color);
+    radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.22), rgba(15, 23, 42, 0.9) 74%);
   box-shadow:
-    0 4px 0 rgba(30, 10, 70, 0.55),
-    inset 0 2px 0 rgba(255, 255, 255, 0.5);
+    0 0 18px var(--cap-color),
+    inset 0 2px 0 rgba(255, 255, 255, 0.16);
+}
+.tt-metahub-captain-card.is-locked-level .tt-metahub-captain-card__emblem {
+  box-shadow:
+    0 0 10px rgba(148, 163, 184, 0.3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-metahub-captain-card__emblem > svg {
   display: block;
-  width: 34px;
-  height: 34px;
+  width: 64px;
+  height: 64px;
 }
 .tt-metahub-captain-card__emblem-lock {
   position: absolute;
@@ -347,27 +274,30 @@ const CAPTAINS_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: inherit;
-  background: rgba(10, 4, 28, 0.7);
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
 }
 .tt-metahub-captain-card__emblem-lock svg {
   display: block;
-  width: 24px;
-  height: 24px;
+  width: 34px;
+  height: 34px;
 }
-.tt-metahub-captain-card__titles {
+
+.tt-metahub-captain-card__body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   flex: 1 1 auto;
+  align-self: stretch;
   min-width: 0;
+  min-height: 0;
 }
 .tt-metahub-captain-card__name {
   margin: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(16px, 1.6vw, 22px);
+  font-size: 22px;
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: 0.02em;
@@ -376,421 +306,123 @@ const CAPTAINS_CSS = `
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-metahub-captain-card__rarity {
-  overflow: hidden;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-metahub-captain-card__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  padding: 3px 9px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-metahub-captain-card__status svg {
-  display: block;
-  width: 12px;
-  height: 12px;
-}
-.tt-metahub-captain-card__status--active {
-  background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    0 2px 0 #b45309,
-    inset 0 1px 0 rgba(255, 255, 255, 0.55);
-}
-.tt-metahub-captain-card__status--unlocked {
-  background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    0 2px 0 #3f6212,
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
-}
-.tt-metahub-captain-card__status--hire {
-  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    0 2px 0 #075985,
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
 .tt-metahub-captain-card__bonus {
   margin: 0;
-  overflow: hidden;
   color: #ffffff;
-  font-size: clamp(18px, 1.9vw, 26px);
+  font-size: 30px;
   font-weight: 900;
   line-height: 1.05;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   text-transform: uppercase;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-metahub-captain-card__desc {
-  margin: 0;
-  color: #ffffff;
-  font-size: clamp(13px, 1.3vw, 15px);
-  font-weight: 800;
-  line-height: 1.25;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
 }
 
 .tt-metahub-captain-card__footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   margin-top: auto;
+  padding-top: 6px;
   min-width: 0;
 }
-.tt-metahub-captain-card__footer .tt-btn {
+.tt-metahub-captains .tt-metahub-captain-card__btn {
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
-  max-width: 240px;
+  min-height: 62px;
+  padding: 10px 16px;
+  gap: 10px;
+  border-radius: 12px;
+  font-size: 22px;
+  line-height: 1.05;
+  letter-spacing: 0.03em;
 }
-.tt-metahub-captain-cost {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  padding: 3px 10px 3px 5px;
-  border-radius: 8px;
-  background: rgba(15, 8, 40, 0.62);
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 900;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.5),
-    inset 0 2px 0 rgba(255, 255, 255, 0.2);
-}
-.tt-metahub-captain-cost svg {
+.tt-metahub-captains .tt-metahub-captain-card__btn .tt-btn__icon svg {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
 }
-.tt-metahub-captain-cost.is-free {
-  color: #ffffff;
-}
-.tt-metahub-captain-cost.is-short {
-  color: #ffffff;
-  background: rgba(127, 29, 29, 0.62);
+.tt-metahub-captains .tt-metahub-captain-card__btn.is-active-state {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  cursor: default;
   box-shadow:
-    0 3px 0 rgba(69, 10, 10, 0.7),
-    inset 0 2px 0 rgba(255, 255, 255, 0.18);
+    0 5px 0 var(--tt-btn-edge),
+    0 9px 14px rgba(2, 6, 23, 0.4),
+    inset 0 3px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.16);
 }
-.tt-metahub-captain-card__locked {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: #ffffff;
-  font-size: clamp(12px, 1.3vw, 15px);
-  font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-.tt-metahub-captain-card__locked svg {
-  display: block;
-  flex: 0 0 auto;
-  width: 1.2em;
-  height: 1.2em;
-  color: #ffffff;
+.tt-metahub-captains .tt-metahub-captain-card__btn.is-locked-state:disabled {
+  opacity: 0.78;
+  filter: grayscale(0.35) brightness(0.92);
+  transform: none;
+  cursor: not-allowed;
 }
 
-@media (max-height: 560px) {
+@media (max-height: 560px), (max-width: 760px) {
   .tt-metahub-captains {
     gap: 6px;
   }
   .tt-metahub-captains__title {
-    font-size: 18px;
+    font-size: 20px;
   }
   .tt-metahub-captains__badge {
-    gap: 5px;
-    padding: 4px 10px;
-    font-size: 12px;
-  }
-  .tt-metahub-captains__body {
     gap: 6px;
-  }
-  .tt-metahub-captains__lock {
-    gap: 8px;
-    padding: 5px 10px;
-    border-radius: 12px;
-  }
-  .tt-metahub-captains__lock-icon {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-  }
-  .tt-metahub-captains__lock-icon svg {
-    width: 18px;
-    height: 18px;
-  }
-  .tt-metahub-captains__lock-title {
-    font-size: 12px;
-  }
-  .tt-metahub-captains__lock-text {
-    font-size: 10px;
-  }
-  .tt-metahub-captains__grid {
-    grid-template-rows: repeat(2, minmax(118px, 1fr));
-    gap: 8px;
-    padding: 4px 6px 8px 4px;
-  }
-  .tt-metahub-captain-card {
-    gap: 4px;
-    padding: 8px 10px;
-    border-radius: 14px;
-  }
-  .tt-metahub-captain-card__head {
-    gap: 7px;
-  }
-  .tt-metahub-captain-card__emblem {
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-  }
-  .tt-metahub-captain-card__emblem > svg {
-    width: 25px;
-    height: 25px;
-  }
-  .tt-metahub-captain-card__emblem-lock svg {
-    width: 18px;
-    height: 18px;
-  }
-  .tt-metahub-captain-card__name {
-    font-size: 14px;
-  }
-  .tt-metahub-captain-card__rarity {
-    font-size: 10px;
-  }
-  .tt-metahub-captain-card__status {
-    padding: 2px 6px;
-    font-size: 9px;
-  }
-  .tt-metahub-captain-card__status svg {
-    width: 10px;
-    height: 10px;
-  }
-  .tt-metahub-captain-card__bonus {
-    font-size: 18px;
-  }
-  .tt-metahub-captain-card__desc {
-    display: none;
-  }
-  .tt-metahub-captain-card__footer {
-    gap: 6px;
-  }
-  .tt-metahub-captain-card__footer .tt-btn {
     min-height: 32px;
-    padding: 5px 10px;
-    border-radius: 10px;
-    font-size: 12px;
-    letter-spacing: 0.01em;
-    gap: 5px;
-  }
-  .tt-metahub-captain-card__footer .tt-btn .tt-btn__icon svg {
-    width: 13px;
-    height: 13px;
-  }
-  .tt-metahub-captain-cost {
-    gap: 3px;
-    padding: 2px 7px 2px 4px;
-    font-size: 12px;
-  }
-  .tt-metahub-captain-cost svg {
-    width: 14px;
-    height: 14px;
-  }
-  .tt-metahub-captain-card__locked {
-    gap: 4px;
-    font-size: 11px;
-  }
-}
-
-@media (max-height: 460px), (max-width: 760px) {
-  .tt-metahub-captains {
-    gap: 5px;
-  }
-  .tt-metahub-captains__title {
+    padding: 4px 10px;
     font-size: 16px;
   }
-  .tt-metahub-captains__badge {
-    gap: 4px;
-    padding: 3px 8px;
-    font-size: 10.5px;
-    box-shadow:
-      0 3px 0 #4c1d95,
-      0 5px 8px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.3);
-  }
   .tt-metahub-captains__badge svg {
-    width: 13px;
-    height: 13px;
+    width: 18px;
+    height: 18px;
   }
-  .tt-metahub-captains__body {
-    gap: 5px;
-  }
-  .tt-metahub-captains__lock {
-    gap: 6px;
-    padding: 4px 8px;
-    border-radius: 10px;
-    box-shadow:
-      0 3px 0 rgba(8, 3, 28, 0.55),
-      inset 0 2px 0 rgba(255, 255, 255, 0.18);
-  }
-  .tt-metahub-captains__lock-icon {
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    box-shadow:
-      0 2px 0 #b45309,
-      inset 0 2px 0 rgba(255, 255, 255, 0.5);
-  }
-  .tt-metahub-captains__lock-icon svg {
-    width: 15px;
-    height: 15px;
-  }
-  .tt-metahub-captains__lock-body {
-    gap: 0;
-  }
-  .tt-metahub-captains__lock-title {
-    font-size: 10.5px;
-  }
-  .tt-metahub-captains__lock-text {
-    font-size: 9.5px;
+  .tt-metahub-captains__badge.is-locked {
+    min-width: 32px;
+    height: 32px;
+    padding: 4px;
   }
   .tt-metahub-captains__grid {
-    grid-template-rows: repeat(2, minmax(96px, 1fr));
+    grid-template-rows: repeat(2, minmax(176px, 1fr));
     gap: 8px;
-    padding: 4px 6px 8px 4px;
+    padding: 6px 8px 8px 6px;
   }
   .tt-metahub-captain-card {
-    gap: 3px;
-    padding: 6px 7px;
-    border-radius: 12px;
-    box-shadow:
-      0 4px 0 #3f1a8a,
-      0 6px 10px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.28),
-      inset 0 -2px 0 rgba(0, 0, 0, 0.12);
-  }
-  .tt-metahub-captain-card.is-active {
-    box-shadow:
-      0 0 0 3px #fde047,
-      0 0 0 6px rgba(253, 224, 71, 0.26),
-      0 4px 0 #4c1d95,
-      0 8px 12px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.32);
-  }
-  .tt-metahub-captain-card__head {
-    gap: 5px;
+    gap: 10px;
+    padding: 10px;
   }
   .tt-metahub-captain-card__emblem {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    box-shadow:
-      0 2px 0 rgba(30, 10, 70, 0.55),
-      inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    width: 88px;
+    height: 88px;
+    border-width: 2px;
   }
   .tt-metahub-captain-card__emblem > svg {
-    width: 19px;
-    height: 19px;
+    width: 56px;
+    height: 56px;
   }
   .tt-metahub-captain-card__emblem-lock svg {
-    width: 14px;
-    height: 14px;
-  }
-  .tt-metahub-captain-card__titles {
-    gap: 1px;
+    width: 28px;
+    height: 28px;
   }
   .tt-metahub-captain-card__name {
-    font-size: 11px;
-    letter-spacing: 0;
-  }
-  .tt-metahub-captain-card__rarity {
-    font-size: 9px;
-    letter-spacing: 0.02em;
-  }
-  .tt-metahub-captain-card__status {
-    gap: 2px;
-    padding: 1px 4px;
-    font-size: 8.5px;
-    letter-spacing: 0;
-    box-shadow:
-      0 1px 0 rgba(8, 3, 28, 0.45),
-      inset 0 1px 0 rgba(255, 255, 255, 0.4);
-  }
-  .tt-metahub-captain-card__status svg {
-    display: none;
+    font-size: 20px;
   }
   .tt-metahub-captain-card__bonus {
-    font-size: 15px;
-    letter-spacing: 0;
+    font-size: 26px;
   }
   .tt-metahub-captain-card__footer {
-    gap: 4px;
+    padding-top: 4px;
   }
-  .tt-metahub-captain-card__footer .tt-btn {
-    min-height: 28px;
-    padding: 4px 7px;
-    border-radius: 10px;
-    font-size: 10.5px;
-    letter-spacing: 0;
-    gap: 3px;
-    box-shadow:
-      0 3px 0 var(--tt-btn-edge),
-      0 4px 7px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  .tt-metahub-captains .tt-metahub-captain-card__btn {
+    min-height: 58px;
+    padding: 8px 12px;
+    gap: 8px;
+    font-size: 20px;
   }
-  .tt-metahub-captain-card__footer .tt-btn .tt-btn__icon svg {
-    width: 12px;
-    height: 12px;
-  }
-  .tt-metahub-captain-cost {
-    gap: 2px;
-    padding: 1px 6px 1px 3px;
-    font-size: 10.5px;
-    box-shadow:
-      0 2px 0 rgba(8, 3, 28, 0.5),
-      inset 0 2px 0 rgba(255, 255, 255, 0.18);
-  }
-  .tt-metahub-captain-cost svg {
-    width: 12px;
-    height: 12px;
-  }
-  .tt-metahub-captain-card__locked {
-    gap: 3px;
-    font-size: 10px;
-    letter-spacing: 0;
+  .tt-metahub-captains .tt-metahub-captain-card__btn .tt-btn__icon svg {
+    width: 20px;
+    height: 20px;
   }
 }
 
@@ -931,83 +563,68 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
 
   // --- Карточки --------------------------------------------------------------
 
-  function createCaptainCost(def: CaptainDef, gemsValue: number, unlocked: boolean): HTMLElement {
-    if (def.gemCost <= 0) {
-      return el(
-        'span',
-        { className: 'tt-metahub-captain-cost is-free' },
-        icon('gift', COST_ICON_SIZE),
-        el('span', { text: tr('Бесплатно', 'Free') }),
-      );
-    }
-    const gems = toNonNegativeInt(gemsValue);
-    const short = !unlocked && gems < def.gemCost;
-    return el(
-      'span',
-      {
-        className: short ? 'tt-metahub-captain-cost is-short' : 'tt-metahub-captain-cost',
-        attrs: {
-          title: tr(`Кристаллы: ${formatNumber(def.gemCost)}`, `Crystals: ${formatNumber(def.gemCost)}`),
-        },
-      },
-      icon('gem', COST_ICON_SIZE),
-      el('span', { text: formatNumber(def.gemCost) }),
-    );
-  }
-
-  function createLockedCaptainCard(def: CaptainDef): HTMLElement {
-    const visual = getCaptainVisual(def.id);
-    const lockedText = getCaptainsLockedText();
+  function createCaptainEmblem(visual: CaptainVisual, lockedByLevel: boolean): HTMLElement {
     const emblem = el('span', {
       className: 'tt-metahub-captain-card__emblem',
       attrs: { 'aria-hidden': 'true' },
     });
     emblem.append(icon(visual.iconName, CAPTAIN_ICON_SIZE));
-    const lockOverlay = el('span', {
-      className: 'tt-metahub-captain-card__emblem-lock',
-      attrs: { 'aria-hidden': 'true' },
+    if (lockedByLevel) {
+      const lockOverlay = el('span', {
+        className: 'tt-metahub-captain-card__emblem-lock',
+        attrs: { 'aria-hidden': 'true' },
+      });
+      lockOverlay.append(icon('lock', CAPTAIN_LOCK_ICON_SIZE));
+      emblem.append(lockOverlay);
+    }
+    return emblem;
+  }
+
+  function createLockedCaptainCard(def: CaptainDef): HTMLElement {
+    const visual = getCaptainVisual(def.id);
+    const lockedText = getCaptainsLockedText();
+
+    const button = addActionButton({
+      label: tr('Закрыто', 'Locked'),
+      scheme: 'neutral',
+      size: 'lg',
+      icon: 'lock',
+      className: 'tt-metahub-captain-card__btn is-locked-state',
+      disabled: true,
+      onClick: () => undefined,
     });
-    lockOverlay.append(icon('lock', CAPTAIN_LOCK_ICON_SIZE));
-    emblem.append(lockOverlay);
+    button.element.title = lockedText;
+    button.element.setAttribute(
+      'aria-label',
+      tr(
+        `Открыть командира «${def.title}» пока нельзя: ${lockedText}`,
+        `Cannot unlock captain "${def.title}" yet: ${lockedText}`,
+      ),
+    );
 
     return el(
       'article',
       {
         className: 'tt-metahub-captain-card is-locked-level',
         attrs: {
+          role: 'listitem',
           'aria-disabled': 'true',
-          'aria-label': `${def.title}, ${visual.rarityLabel}. ${lockedText}`,
-          title: def.description,
+          'aria-label': `${def.title}. ${visual.bonusText}. ${lockedText}`,
         },
         dataset: { captain: def.id },
         style: { '--cap-color': visual.color },
       },
+      createCaptainEmblem(visual, true),
       el(
         'div',
-        { className: 'tt-metahub-captain-card__head' },
-        emblem,
-        el(
-          'div',
-          { className: 'tt-metahub-captain-card__titles' },
-          el('h3', {
-            className: 'tt-metahub-captain-card__name',
-            text: def.title,
-            attrs: { title: def.title },
-          }),
-          el('span', { className: 'tt-metahub-captain-card__rarity', text: visual.rarityLabel }),
-        ),
-      ),
-      el('p', { className: 'tt-metahub-captain-card__bonus', text: visual.bonusText }),
-      el('p', { className: 'tt-metahub-captain-card__desc', text: def.description }),
-      el(
-        'div',
-        { className: 'tt-metahub-captain-card__footer' },
-        el(
-          'span',
-          { className: 'tt-metahub-captain-card__locked' },
-          icon('lock', 14),
-          el('span', { text: lockedText }),
-        ),
+        { className: 'tt-metahub-captain-card__body' },
+        el('h3', {
+          className: 'tt-metahub-captain-card__name',
+          text: def.title,
+          attrs: { title: def.title },
+        }),
+        el('p', { className: 'tt-metahub-captain-card__bonus', text: visual.bonusText }),
+        el('div', { className: 'tt-metahub-captain-card__footer' }, button.element),
       ),
     );
   }
@@ -1021,68 +638,21 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
     const visual = getCaptainVisual(def.id);
     const isActive = unlocked && active;
 
-    const emblem = el('span', {
-      className: 'tt-metahub-captain-card__emblem',
-      attrs: { 'aria-hidden': 'true' },
-    });
-    emblem.append(icon(visual.iconName, CAPTAIN_ICON_SIZE));
-
-    const head = el(
-      'div',
-      { className: 'tt-metahub-captain-card__head' },
-      emblem,
-      el(
-        'div',
-        { className: 'tt-metahub-captain-card__titles' },
-        el('h3', {
-          className: 'tt-metahub-captain-card__name',
-          text: def.title,
-          attrs: { title: def.title },
-        }),
-        el('span', { className: 'tt-metahub-captain-card__rarity', text: visual.rarityLabel }),
-      ),
-    );
-
-    if (isActive) {
-      const badge = el('span', {
-        className: 'tt-metahub-captain-card__status tt-metahub-captain-card__status--active',
-      });
-      badge.append(icon('check', 12), el('span', { text: tr('Активен', 'Active') }));
-      head.append(badge);
-    } else if (unlocked) {
-      const badge = el('span', {
-        className: 'tt-metahub-captain-card__status tt-metahub-captain-card__status--unlocked',
-      });
-      badge.append(icon('check', 12), el('span', { text: tr('Открыт', 'Unlocked') }));
-      head.append(badge);
-    } else {
-      const badge = el('span', {
-        className: 'tt-metahub-captain-card__status tt-metahub-captain-card__status--hire',
-      });
-      badge.append(icon('plus', 12), el('span', { text: tr('Доступен', 'Available') }));
-      head.append(badge);
-    }
-
-    const bonusEl = el('p', {
-      className: 'tt-metahub-captain-card__bonus',
-      text: visual.bonusText,
-    });
-    const descEl = el('p', { className: 'tt-metahub-captain-card__desc', text: def.description });
     const footer = el('div', { className: 'tt-metahub-captain-card__footer' });
 
     if (unlocked) {
-      footer.append(createCaptainCost(def, progress.gems, true));
       if (isActive) {
         const button = addActionButton({
-          label: tr('Снять', 'Remove'),
-          scheme: 'neutral',
-          size: 'sm',
-          className: 'tt-metahub-captain-card__btn',
+          label: tr('Активен', 'Active'),
+          scheme: 'gold',
+          size: 'lg',
+          icon: 'check',
+          className: 'tt-metahub-captain-card__btn is-active-state',
           onClick: () => handleSelectCaptain(null, def),
         });
         const hint = tr(
-          `Снять активного командира «${def.title}»`,
-          `Remove active captain "${def.title}"`,
+          `Нажмите, чтобы снять активного командира «${def.title}»`,
+          `Tap to remove active captain "${def.title}"`,
         );
         button.element.title = hint;
         button.element.setAttribute('aria-label', hint);
@@ -1091,7 +661,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
         const button = addActionButton({
           label: tr('Выбрать', 'Select'),
           scheme: 'green',
-          size: 'sm',
+          size: 'lg',
           icon: 'check',
           className: 'tt-metahub-captain-card__btn',
           onClick: () => handleSelectCaptain(def.id, def),
@@ -1109,14 +679,9 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       const paid = def.gemCost > 0;
       const scheme: Button3DScheme = paid ? 'gold' : 'green';
       const button = addActionButton({
-        label: paid
-          ? tr(
-              `Открыть за ${formatNumber(def.gemCost)}`,
-              `Unlock for ${formatNumber(def.gemCost)}`,
-            )
-          : tr('Открыть', 'Unlock'),
+        label: paid ? formatNumber(def.gemCost) : tr('Открыть', 'Unlock'),
         scheme,
-        size: 'sm',
+        size: 'lg',
         icon: paid ? 'gem' : 'gift',
         className: 'tt-metahub-captain-card__btn',
         disabled: !canUnlock,
@@ -1152,7 +717,7 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
           ),
         );
       }
-      footer.append(createCaptainCost(def, progress.gems, false), button.element);
+      footer.append(button.element);
     }
 
     const statusSuffix = isActive
@@ -1168,44 +733,23 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
           unlocked ? ' is-unlocked' : ' is-hire'
         }`,
         attrs: {
-          'aria-label': `${def.title}, ${visual.rarityLabel}${statusSuffix}`,
-          title: def.description,
+          role: 'listitem',
+          'aria-label': `${def.title}, ${visual.bonusText}${statusSuffix}`,
         },
         dataset: { captain: def.id },
         style: { '--cap-color': visual.color },
       },
-      head,
-      bonusEl,
-      descEl,
-      footer,
-    );
-  }
-
-  function createCaptainsLockBanner(progress: GameProgress): HTMLElement {
-    const level = Math.max(
-      1,
-      Math.floor(Number.isFinite(progress.playerLevel) ? progress.playerLevel : 1),
-    );
-    const iconWrap = el('span', {
-      className: 'tt-metahub-captains__lock-icon',
-      attrs: { 'aria-hidden': 'true' },
-    });
-    iconWrap.append(icon('lock', 22));
-    return el(
-      'div',
-      { className: 'tt-metahub-captains__lock', attrs: { role: 'status' } },
-      iconWrap,
+      createCaptainEmblem(visual, false),
       el(
         'div',
-        { className: 'tt-metahub-captains__lock-body' },
-        el('p', { className: 'tt-metahub-captains__lock-title', text: getCaptainsLockedText() }),
-        el('p', {
-          className: 'tt-metahub-captains__lock-text',
-          text: tr(
-            `Ваш уровень: ${level}. Нужен ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровень.`,
-            `Your level: ${level}. Required level: ${CAPTAINS_UNLOCK_PLAYER_LEVEL}.`,
-          ),
+        { className: 'tt-metahub-captain-card__body' },
+        el('h3', {
+          className: 'tt-metahub-captain-card__name',
+          text: def.title,
+          attrs: { title: def.title },
         }),
+        el('p', { className: 'tt-metahub-captain-card__bonus', text: visual.bonusText }),
+        footer,
       ),
     );
   }
@@ -1215,16 +759,10 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
   function renderHeaderBadge(progress: GameProgress): void {
     clear(headerBadgeEl);
     if (!isCaptainsUnlocked(progress)) {
+      const lockedText = getCaptainsLockedText();
       headerBadgeEl.className = 'tt-metahub-captains__badge is-locked';
-      headerBadgeEl.append(
-        icon('lock', 18),
-        el('span', {
-          text: tr(
-            `Нужен ${CAPTAINS_UNLOCK_PLAYER_LEVEL} уровень`,
-            `Level ${CAPTAINS_UNLOCK_PLAYER_LEVEL} required`,
-          ),
-        }),
-      );
+      headerBadgeEl.append(icon('lock', HEADER_ICON_SIZE));
+      headerBadgeEl.setAttribute('title', lockedText);
       headerBadgeEl.setAttribute(
         'aria-label',
         tr(
@@ -1234,11 +772,12 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
       );
       return;
     }
+    headerBadgeEl.removeAttribute('title');
     const unlockedIds = progress.meta.unlockedCaptains;
     const hiredCount = CAPTAIN_DEFS.filter((def) => unlockedIds.includes(def.id)).length;
     headerBadgeEl.className = 'tt-metahub-captains__badge';
     headerBadgeEl.append(
-      icon('captain', 18),
+      icon('captain', HEADER_ICON_SIZE),
       el('span', {
         text: tr(
           `Нанято: ${hiredCount} / ${CAPTAIN_DEFS.length}`,
@@ -1259,25 +798,21 @@ export function mountCaptainsTab(container: HTMLElement, ctx: ScreenContext): Sc
     renderHeaderBadge(progress);
     clear(captainsBody);
 
-    const unlockedByLevel = isCaptainsUnlocked(progress);
-    if (!unlockedByLevel) {
-      const grid = el('div', {
-        className: 'tt-metahub-captains__grid',
-        attrs: { role: 'list' },
-      });
+    const grid = el('div', {
+      className: 'tt-metahub-captains__grid',
+      attrs: { role: 'list', 'aria-labelledby': TAB_HEADING_ID },
+    });
+
+    if (!isCaptainsUnlocked(progress)) {
       for (const def of CAPTAIN_DEFS) {
         grid.append(createLockedCaptainCard(def));
       }
-      captainsBody.append(createCaptainsLockBanner(progress), grid);
+      captainsBody.append(grid);
       return;
     }
 
     const unlockedIds = progress.meta.unlockedCaptains;
     const activeId = progress.meta.activeCaptainId;
-    const grid = el('div', {
-      className: 'tt-metahub-captains__grid',
-      attrs: { role: 'list', 'aria-labelledby': TAB_HEADING_ID },
-    });
     for (const def of CAPTAIN_DEFS) {
       grid.append(
         createCaptainCard(

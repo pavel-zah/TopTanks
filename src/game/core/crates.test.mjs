@@ -13,7 +13,6 @@ import {
   expireUtilities,
   findCrateAt,
   findCratesInBlast,
-  getEffectiveGravity,
   getUtilityDamageMultiplier,
   getUtilityExpiry,
   isCratePicked,
@@ -119,19 +118,19 @@ test('pickCrateSpawnX: X в пределах spawnMinX..spawnMaxX и поля к
   assert.deepEqual(first, second);
 });
 
-test('pickUtility: выбор из CRATE.utilityIds по random', () => {
+test('pickUtility: выбор из CRATE.utilityIds по random (2 утилиты)', () => {
   const ids = CRATE.utilityIds;
-  assert.equal(ids.length, 3);
-  assert.deepEqual([...ids].sort(), ['damage_x2', 'laser_sight', 'low_gravity']);
+  assert.equal(ids.length, 2);
+  assert.deepEqual([...ids].sort(), ['damage_x2', 'laser_sight']);
 
   assert.equal(pickUtility(() => 0), ids[0]);
   assert.equal(pickUtility(() => 0.2), ids[0]);
-  assert.equal(pickUtility(() => 1 / 3), ids[1]);
+  assert.equal(pickUtility(() => 0.499), ids[0]);
   assert.equal(pickUtility(() => 0.5), ids[1]);
-  assert.equal(pickUtility(() => 2 / 3), ids[2]);
-  assert.equal(pickUtility(() => 0.999), ids[2]);
+  assert.equal(pickUtility(() => 0.999), ids[1]);
   assert.equal(pickUtility(() => 1), ids[ids.length - 1]);
   assert.equal(pickUtility(() => Number.NaN), ids[0]);
+  assert.equal(pickUtility(() => -5), ids[0]);
 
   for (const value of [0, 0.1, 0.34, 0.66, 0.99]) {
     assert.ok(ids.includes(pickUtility(() => value)), `random ${value}`);
@@ -320,7 +319,9 @@ test('утилиты: добавление, продление без дубле
   assert.equal(isUtilityActive(two, 'damage_x2', 1), true);
   assert.equal(isUtilityActive(two, 'damage_x2', 3), true, 'активна в ход истечения');
   assert.equal(isUtilityActive(two, 'damage_x2', 4), false);
-  assert.equal(isUtilityActive(two, 'low_gravity', 1), false);
+  assert.equal(isUtilityActive(two, 'laser_sight', 3), true);
+  assert.equal(isUtilityActive(two, 'laser_sight', 4), false);
+  assert.equal(isUtilityActive([], 'damage_x2', 1), false);
 
   const expired = expireUtilities(extended, 3);
   assert.deepEqual(expired, [{ id: 'damage_x2', expiresAfterTurn: 5 }]);
@@ -330,31 +331,20 @@ test('утилиты: добавление, продление без дубле
   assert.deepEqual(expireUtilities([], 1), []);
 });
 
-test('getUtilityDamageMultiplier и getEffectiveGravity: активная, истёкшая, отсутствующая', () => {
+test('getUtilityDamageMultiplier: активная, истёкшая, отсутствующая', () => {
   const none = [];
   const damage = [{ id: 'damage_x2', expiresAfterTurn: 5 }];
-  const gravity = [{ id: 'low_gravity', expiresAfterTurn: 5 }];
   const laser = [{ id: 'laser_sight', expiresAfterTurn: 5 }];
-  const both = [...damage, ...gravity];
+  const both = [...damage, ...laser];
 
   assert.equal(CRATE.utilities.damageX2Multiplier, 2);
-  assert.equal(CRATE.utilities.lowGravityScale, 0.5);
 
   assert.equal(getUtilityDamageMultiplier(none, 1), 1);
   assert.equal(getUtilityDamageMultiplier(damage, 1), 2);
   assert.equal(getUtilityDamageMultiplier(damage, 5), 2, 'действует до конца хода истечения');
   assert.equal(getUtilityDamageMultiplier(damage, 6), 1, 'после срока не действует');
   assert.equal(getUtilityDamageMultiplier(laser, 1), 1);
-  assert.equal(getUtilityDamageMultiplier(gravity, 1), 1);
   assert.equal(getUtilityDamageMultiplier(both, 1), 2);
-
-  assert.equal(getEffectiveGravity(520, none, 1), 520);
-  assert.equal(getEffectiveGravity(520, gravity, 1), 520 * CRATE.utilities.lowGravityScale);
-  assert.equal(getEffectiveGravity(520, gravity, 5), 260);
-  assert.equal(getEffectiveGravity(520, gravity, 6), 520, 'после срока — базовая гравитация');
-  assert.equal(getEffectiveGravity(520, damage, 1), 520);
-  assert.equal(getEffectiveGravity(520, laser, 1), 520);
-  assert.equal(getEffectiveGravity(520, both, 1), 520 * CRATE.utilities.lowGravityScale);
 });
 
 test('findCrateAt: первый живой ящик в круге, граница радиуса, мёртвые пропускаются', () => {
@@ -472,9 +462,8 @@ test('CRATE: конфиг согласован (геометрия, распис
     );
   }
 
-  assert.deepEqual([...CRATE.utilityIds].sort(), ['damage_x2', 'laser_sight', 'low_gravity']);
+  assert.deepEqual([...CRATE.utilityIds].sort(), ['damage_x2', 'laser_sight']);
   assert.ok(CRATE.utilities.damageX2Multiplier > 1);
-  assert.ok(CRATE.utilities.lowGravityScale > 0 && CRATE.utilities.lowGravityScale < 1);
 
   assert.ok(CRATE.blastRadius > CRATE.radius);
   assert.ok(CRATE.damage >= CRATE.splashMaxDamage);

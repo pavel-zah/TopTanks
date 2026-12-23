@@ -1,0 +1,299 @@
+/* Промо-ролик первого запуска: полноэкранный оверлей поверх #ui-root. */
+
+.tt-promo {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+  color: #ffffff;
+  font-family: var(--tt-font, "Rubik", "Segoe UI", system-ui, sans-serif);
+  font-weight: 800;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.tt-promo__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #0f172a;
+}
+
+.tt-promo__top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding:
+    calc(12px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    32px
+    calc(16px + env(safe-area-inset-left, 0px));
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.92) 0%,
+    rgba(15, 23, 42, 0.62) 55%,
+    rgba(15, 23, 42, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.tt-promo__brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 10px 18px;
+  border: 2px solid rgba(148, 163, 184, 0.32);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.9),
+    0 8px 20px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  font-size: clamp(20px, 2.4vw, 24px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.tt-promo__controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  pointer-events: auto;
+}
+
+.tt-promo__skip,
+.tt-promo__sound {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 12px 20px;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.95),
+    0 8px 20px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font: inherit;
+  font-size: clamp(20px, 2.2vw, 24px);
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tt-promo__sound[aria-pressed="true"] {
+  color: #fde047;
+  background: rgba(30, 41, 59, 0.95);
+  border-color: rgba(253, 224, 71, 0.65);
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.95),
+    0 8px 20px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+@media (hover: hover) {
+  .tt-promo__skip:hover,
+  .tt-promo__sound:hover {
+    background: rgba(51, 65, 85, 0.96);
+  }
+
+  .tt-promo__sound[aria-pressed="true"]:hover {
+    background: rgba(51, 65, 85, 0.96);
+  }
+}
+
+.tt-promo__skip:active,
+.tt-promo__sound:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 1px 0 rgba(15, 23, 42, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.tt-promo__skip:focus-visible,
+.tt-promo__sound:focus-visible,
+.tt-promo__watch:focus-visible {
+  outline: 3px solid #fde047;
+  outline-offset: 3px;
+}
+
+.tt-promo__icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: 0 0 auto;
+}
+
+.tt-promo__sound-wave {
+  opacity: 0;
+}
+
+.tt-promo__sound-slash {
+  opacity: 1;
+}
+
+.tt-promo__sound[aria-pressed="true"] .tt-promo__sound-wave {
+  opacity: 1;
+}
+
+.tt-promo__sound[aria-pressed="true"] .tt-promo__sound-slash {
+  opacity: 0;
+}
+
+.tt-promo__fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(16px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    calc(16px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  background: rgba(10, 15, 26, 0.82);
+}
+
+.tt-promo__fallback[hidden] {
+  display: none;
+}
+
+.tt-promo__watch {
+  min-height: 68px;
+  padding: 14px 40px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
+  box-shadow:
+    0 5px 0 #3f6212,
+    0 12px 28px rgba(0, 0, 0, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  font: inherit;
+  font-size: clamp(22px, 3vw, 24px);
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tt-promo__watch:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 2px 0 #3f6212,
+    0 6px 16px rgba(0, 0, 0, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.tt-promo__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.tt-promo__progress-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #fde047 0%, #fb923c 100%);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+/* Узкий портрет: бренд сверху, крупные кнопки во всю ширину ниже. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .tt-promo__top {
+    gap: 10px;
+    padding:
+      calc(10px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      28px
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+
+  .tt-promo__controls {
+    width: 100%;
+    gap: 10px;
+    margin-left: 0;
+  }
+
+  .tt-promo__skip,
+  .tt-promo__sound {
+    flex: 1 1 0;
+    min-height: 60px;
+    padding: 12px 14px;
+    font-size: clamp(20px, 5.6vw, 22px);
+  }
+}
+
+/* Тесный ландшафт: компактнее по высоте, но не меньше 48px и 18px. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .tt-promo__top {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding:
+      calc(8px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      18px
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+
+  .tt-promo__brand {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 20px;
+  }
+
+  .tt-promo__controls {
+    width: auto;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .tt-promo__skip,
+  .tt-promo__sound {
+    flex: 0 0 auto;
+    min-height: 48px;
+    padding: 8px 12px;
+    font-size: 18px;
+  }
+
+  .tt-promo__watch {
+    min-height: 58px;
+    padding: 12px 28px;
+    font-size: 20px;
+  }
+}

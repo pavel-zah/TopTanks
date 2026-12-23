@@ -6,8 +6,11 @@ import type Phaser from 'phaser';
 import { audio } from '../../game/view/AudioService';
 import { buildBattleLoadout } from '../../game/battleLoadout.ts';
 import type { BattleLoadout } from '../../game/battleLoadout.ts';
-import { CAMPAIGN_TOTAL_LEVELS } from '../config/index.ts';
+import { clonePvpConfig, normalizePvpConfig } from '../../game/pvpConfig.ts';
+import type { PvpMatchConfig } from '../../game/pvpConfig.ts';
+import { CAMPAIGN_TOTAL_LEVELS, getTankConfig } from '../config/index.ts';
 import { createDefaultProgress, createDefaultSettings } from '../defaults.ts';
+import { TANK_IDS } from '../types.ts';
 import type {
   BattleEndPayload,
   BattleLauncher,
@@ -15,6 +18,7 @@ import type {
   BattleStartRequest,
   GameProgress,
   GameSettings,
+  PvpExitEvent,
 } from '../types.ts';
 import { DEFAULT_CRIT_MULTIPLIER } from '../config/modifiers.ts';
 
@@ -41,6 +45,12 @@ export interface MetaBattleSession {
   readonly weaponLevel: number;
   readonly weaponDamageMultiplier: number;
   readonly weaponRadiusMultiplier: number;
+  /** PvP-сессия 1v1: конфиг матча и лоадауты обоих игроков (только для local_pvp). */
+  readonly pvp?: {
+    readonly config: PvpMatchConfig;
+    readonly player1Loadout: BattleLoadout;
+    readonly player2Loadout: BattleLoadout;
+  };
 }
 
 /** Runtime-доступ для GameScene к активной сессии и событиям моста. */
@@ -54,6 +64,10 @@ export interface BattleRuntime {
   emitBattleProgress(event: BattleProgressEvent): void;
   emitExitRequest(): void;
   emitOpenSettingsRequest(): void;
+  /** Реванш в PvP: обновляет pvp-конфиг сессии (включая счёт серии) и перезапускает сцену. */
+  requestPvpRematch(config: PvpMatchConfig): void;
+  /** Выход из PvP-боя в лобби или меню с передачей конфига и destination в MetaApp. */
+  exitPvpBattle(config: PvpMatchConfig, destination: 'lobby' | 'menu'): void;
 }
 
 let activeRuntime: BattleRuntime | null = null;
@@ -153,6 +167,9 @@ function cloneRequest(request: BattleStartRequest): BattleStartRequest {
   if (request.tutorial === true) {
     cloned.tutorial = true;
   }
+  if (request.pvp) {
+    cloned.pvp = normalizePvpConfig(request.pvp);
+  }
   return cloned;
 }
 
@@ -183,14 +200,44 @@ function createFallbackProgress(
   };
 }
 
+/**
+ * PvP: все 5 танков доступны в бою, поэтому недостающие в снимке танки
+ * добираем из дефолтного прогресса (без изменения исходного объекта).
+ */
+function ensurePvpProgress(progress: GameProgress): GameProgress {
+  let base: GameProgress | null = null;
+  let tanks: Record<string, GameProgress['tanks'][string]> | null = null;
+  for (const tankId of TANK_IDS) {
+    if (Object.hasOwn(progress.tanks, tankId)) {
+      continue;
+    }
+    if (!base) {
+      base = createDefaultProgress();
+    }
+    if (!tanks) {
+      tanks = { ...progress.tanks };
+    }
+    const fallbackTank = base.tanks[tankId];
+    if (fallbackTank && !Object.hasOwn(tanks, tankId)) {
+      tanks[tankId] = { ...fallbackTank, unlocked: true };
+    }
+  }
+  if (!tanks) {
+    return progress;
+  }
+  return { ...progress, tanks };
+}
+
 function buildSession(
   request: BattleStartRequest,
   options: BattleLauncherOptions,
 ): MetaBattleSession {
-  const progress =
+  const rawProgress =
     request.progressSnapshot ??
     options.getProgress?.() ??
     createFallbackProgress(request, options);
+  const pvpConfig = request.pvp ? normalizePvpConfig(request.pvp) : null;
+  const progress = pvpConfig ? ensurePvpProgress(rawProgress) : rawProgress;
   const loadout = buildBattleLoadout(progress, {
     campaignLevel: request.campaignLevel,
     tankId: request.tankId,
@@ -199,6 +246,25 @@ function buildSession(
     modifiers: request.modifiers,
   });
 
+  if (!pvpConfig) {
+    return {
+      request,
+      loadout,
+      battleWeaponId: loadout.startingWeapon.battleId,
+      weaponLevel: loadout.startingWeapon.level,
+      weaponDamageMultiplier: loadout.startingWeapon.damageMultiplier,
+      weaponRadiusMultiplier: loadout.startingWeapon.radiusMultiplier,
+    };
+  }
+
+  const p2Config = getTankConfig(pvpConfig.player2UnitId);
+  const player2Loadout = buildBattleLoadout(progress, {
+    campaignLevel: 1,
+    tankId: pvpConfig.player2UnitId,
+    weaponId: p2Config?.weaponIds[0] ?? FALLBACK_BATTLE_WEAPON_ID,
+    activeBoosterIds: [],
+    modifiers: request.modifiers,
+  });
   return {
     request,
     loadout,
@@ -206,6 +272,11 @@ function buildSession(
     weaponLevel: loadout.startingWeapon.level,
     weaponDamageMultiplier: loadout.startingWeapon.damageMultiplier,
     weaponRadiusMultiplier: loadout.startingWeapon.radiusMultiplier,
+    pvp: {
+      config: clonePvpConfig(pvpConfig),
+      player1Loadout: loadout,
+      player2Loadout,
+    },
   };
 }
 
@@ -230,6 +301,7 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
   const exitListeners = new Set<() => void>();
   const openSettingsListeners = new Set<() => void>();
   const settingsListeners = new Set<(settings: GameSettings) => void>();
+  const pvpExitListeners = new Set<(event: PvpExitEvent) => void>();
 
   let game: Phaser.Game | null = null;
   let gameLoading = false;
@@ -302,6 +374,19 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
     }
   }
 
+  function emitPvpExitInternal(event: PvpExitEvent): void {
+    for (const listener of [...pvpExitListeners]) {
+      try {
+        listener({
+          config: clonePvpConfig(event.config),
+          destination: event.destination,
+        });
+      } catch (error) {
+        console.error('[battleBridge] pvpExit listener failed', error);
+      }
+    }
+  }
+
   function wakeGameLoop(): void {
     if (!game || !game.isBooted) return;
     try {
@@ -344,12 +429,8 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
       });
   }
 
-  function startBattle(request: BattleStartRequest): void {
-    const normalized = cloneRequest(request);
-    session = buildSession(normalized, options);
-    wantBattle = true;
-    setAppScreen('battle');
-
+  /** Будит цикл и перезапускает/стартует сцену боя (как при новом старте). */
+  function resumeBattleScene(): void {
     if (!game) {
       ensureGame();
       return;
@@ -372,6 +453,43 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
       }
     }
     // Первый запуск: сцена ещё грузится и сама прочитает актуальную сессию в create().
+  }
+
+  function startBattle(request: BattleStartRequest): void {
+    const normalized = cloneRequest(request);
+    session = buildSession(normalized, options);
+    wantBattle = true;
+    setAppScreen('battle');
+    resumeBattleScene();
+  }
+
+  /** PvP-реванш: обновляет pvp-конфиг (включая seriesScore) и перезапускает сцену. */
+  function requestPvpRematch(config: PvpMatchConfig): void {
+    if (!session || !session.pvp) {
+      return;
+    }
+    const normalized = normalizePvpConfig(config);
+    session = {
+      ...session,
+      request: { ...session.request, pvp: clonePvpConfig(normalized) },
+      pvp: {
+        config: clonePvpConfig(normalized),
+        player1Loadout: session.pvp.player1Loadout,
+        player2Loadout: session.pvp.player2Loadout,
+      },
+    };
+    wantBattle = true;
+    setAppScreen('battle');
+    resumeBattleScene();
+  }
+
+  /** Выход из PvP-боя: завершает сессию и эмитит onPvpExit с копией конфига. */
+  function exitPvpBattle(config: PvpMatchConfig, destination: 'lobby' | 'menu'): void {
+    exitBattle();
+    emitPvpExitInternal({
+      config: clonePvpConfig(normalizePvpConfig(config)),
+      destination: destination === 'lobby' ? 'lobby' : 'menu',
+    });
   }
 
   function exitBattle(): void {
@@ -447,6 +565,12 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
     emitOpenSettingsRequest(): void {
       emitOpenSettingsRequestInternal();
     },
+    requestPvpRematch(config: PvpMatchConfig): void {
+      requestPvpRematch(config);
+    },
+    exitPvpBattle(config: PvpMatchConfig, destination: 'lobby' | 'menu'): void {
+      exitPvpBattle(config, destination);
+    },
   };
 
   activeRuntime = runtime;
@@ -479,6 +603,12 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
       openSettingsListeners.add(listener);
       return () => {
         openSettingsListeners.delete(listener);
+      };
+    },
+    onPvpExit(listener: (event: PvpExitEvent) => void): () => void {
+      pvpExitListeners.add(listener);
+      return () => {
+        pvpExitListeners.delete(listener);
       };
     },
   };

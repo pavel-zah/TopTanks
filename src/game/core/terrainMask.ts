@@ -39,7 +39,7 @@ export class TerrainMask {
   readonly columns: number;
   readonly rows: number;
   readonly rockTopY: number;
-  readonly acidTopY: number;
+  private _acidTopY: number;
 
   private readonly cells: Uint8Array;
 
@@ -50,9 +50,26 @@ export class TerrainMask {
     this.columns = Math.ceil(this.width / this.cellSize);
     this.rows = Math.ceil(this.height / this.cellSize);
     this.rockTopY = TERRAIN.rockTopY;
-    this.acidTopY = TERRAIN.acidTopY;
+    this._acidTopY = TERRAIN.acidTopY;
     this.cells = new Uint8Array(this.columns * this.rows);
     this.fillInitialMap();
+  }
+
+  /** Текущая верхняя кромка кислоты по Y (может подниматься в PvP). */
+  get acidTopY(): number {
+    return this._acidTopY;
+  }
+
+  /** Задаёт верхнюю кромку кислоты (px); некорректные значения игнорируются. */
+  setAcidTopY(y: number): void {
+    if (!Number.isFinite(y)) return;
+    this._acidTopY = clamp(y, 0, this.height);
+  }
+
+  /** Поднимает кислоту на deltaPx вверх (кромка уходит к меньшему Y). */
+  raiseAcidTop(deltaPx: number): void {
+    if (!Number.isFinite(deltaPx) || deltaPx <= 0) return;
+    this.setAcidTopY(this._acidTopY - deltaPx);
   }
 
   /**
@@ -78,6 +95,34 @@ export class TerrainMask {
       return TERRAIN_CELL.EMPTY;
     }
     return this.cells[row * this.columns + col] as TerrainCell;
+  }
+
+  /** Записывает ячейку по индексам колонки и строки; индексы вне сетки игнорируются. */
+  setCell(col: number, row: number, cell: TerrainCell): void {
+    if (
+      !Number.isInteger(col) ||
+      !Number.isInteger(row) ||
+      col < 0 ||
+      row < 0 ||
+      col >= this.columns ||
+      row >= this.rows
+    ) {
+      return;
+    }
+    this.cells[row * this.columns + col] = cell;
+  }
+
+  /**
+   * Полностью заменяет ячейки маски (порядок row-major, длина columns * rows).
+   * Используется генератором сложного ландшафта; копирует данные, а не хранит ссылку.
+   */
+  setCells(cells: Uint8Array): void {
+    if (cells.length !== this.cells.length) {
+      throw new RangeError(
+        `Ожидалось ${this.cells.length} ячеек маски, получено ${cells.length}.`,
+      );
+    }
+    this.cells.set(cells);
   }
 
   /** Твёрдая ли точка (грунт или камень). Кислота не твёрдая. */

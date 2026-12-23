@@ -1187,15 +1187,18 @@ export class SpriteFactory {
   static createTank(scene: Phaser.Scene, side: TankSide, tankId?: string): TankSprites {
     const variant = normalizePlayerTankId(tankId);
     const playerKeys = PLAYER_TANK_KEYS[variant];
-    const bodyKey = side === 'player' ? playerKeys.body : KEY.enemyBody;
-    const turretKey = side === 'player' ? playerKeys.turret : KEY.enemyTurret;
-    const barrelKey = side === 'player' ? playerKeys.barrel : KEY.tankBarrel;
+    // В PvP обе стороны могут выбрать любой танк: для врага с tankId берём
+    // модель выбранного танка (с зеркалированием влево), иначе — классический алый враг.
+    const useVariantArt = side === 'player' || tankId !== undefined;
+    const bodyKey = useVariantArt ? playerKeys.body : KEY.enemyBody;
+    const turretKey = useVariantArt ? playerKeys.turret : KEY.enemyTurret;
+    const barrelKey = useVariantArt ? playerKeys.barrel : KEY.tankBarrel;
 
     const root = scene.add.container(0, 0).setDepth(DEPTH.TANKS);
 
     // Корпус: origin внизу по центру, низ спрайта на y=0 root (у земли).
     const body = scene.add.image(0, 0, bodyKey).setOrigin(0.5, 1).setScale(LOGIC_SCALE);
-    // Вражеский корпус нарисован «смотрящим вправо» и зеркалится, чтобы смотреть влево.
+    // Модели танков нарисованы «смотрящими вправо» — для врага зеркалим влево.
     if (side === 'enemy') {
       body.setFlipX(true);
     }
@@ -1207,6 +1210,11 @@ export class SpriteFactory {
     // Ствол добавляется первым, чтобы визуально выходить из-под башни.
     turret.add(barrel);
     const turretImage = scene.add.image(0, 0, turretKey).setOrigin(0.5, 0.5).setScale(LOGIC_SCALE);
+    // У врага контейнер башни повёрнут на 180°+угол ради наведения влево;
+    // для модели выбранного танка компенсируем переворот по Y, чтобы башня не была вверх ногами.
+    if (side === 'enemy' && tankId !== undefined) {
+      turretImage.setFlipY(true);
+    }
     turret.add(turretImage);
     root.add(turret);
 

@@ -52,12 +52,17 @@ const REROLL_ICON_SVG = `
 const TIME_REFRESH_INTERVAL_MS = 30_000;
 const PERCENT_MAX = 100;
 const MIN_TARGET = 1;
-const CHEST_ICON_SIZE = 34;
-const MISSION_ICON_SIZE = 28;
-const CALENDAR_ICON_SIZE = 26;
-const CALENDAR_STATE_ICON_SIZE = 12;
-const CHIP_ICON_SIZE = 14;
-const CALENDAR_LOOT_ICON_SIZE = 13;
+const CHEST_ICON_SIZE = 48;
+const MISSION_ICON_SIZE = 64;
+const REWARD_ICON_SIZE = 34;
+const CALENDAR_ICON_SIZE = 56;
+const CALENDAR_LOCK_ICON_SIZE = 18;
+const CALENDAR_CHECK_ICON_SIZE = 44;
+const CALENDAR_VALUE_ICON_SIZE = 24;
+const CHIP_ICON_SIZE = 22;
+const COUNT_ICON_SIZE = 22;
+const STATE_ICON_SIZE = 24;
+const CALENDAR_LOOT_ICON_SIZE = 20;
 const WIDE_CALENDAR_DAY = 7;
 const CURRENCY_KINDS: readonly CurrencyKind[] = ['coins', 'parts', 'gems'];
 const FLY_ICON_COUNT_SINGLE = 6;
@@ -91,19 +96,6 @@ function getMissionStatusLabel(status: DailyMissionStatus): string {
   return tr(label.ru, label.en);
 }
 
-const CALENDAR_DAY_STATUS_LABEL: Readonly<
-  Record<CalendarDayStatus, { ru: string; en: string }>
-> = {
-  claimed: { ru: 'Получено', en: 'Claimed' },
-  available: { ru: 'Доступно', en: 'Available' },
-  future: { ru: 'Будущее', en: 'Upcoming' },
-};
-
-function getCalendarDayStatusLabel(status: CalendarDayStatus): string {
-  const label = CALENDAR_DAY_STATUS_LABEL[status];
-  return tr(label.ru, label.en);
-}
-
 type RewardChipKey = 'coins' | 'parts' | 'gems' | 'xp';
 
 interface RewardChipMeta {
@@ -124,14 +116,17 @@ const REWARD_CHIP_META: readonly RewardChipMeta[] = [
 const MISSIONS_CSS = `
 .tt-mis-screen { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
 .tt-mis-screen .tt-card { border-radius: 12px; }
-.tt-mis-screen .tt-panel { border-radius: 14px; }
+.tt-mis-screen .tt-panel {
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+}
 .tt-mis-screen .tt-btn { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
 .tt-mis-screen .tt-btn--sm { border-radius: 10px; }
 .tt-mis-screen .tt-btn--md { border-radius: 12px; }
 .tt-mis-screen .tt-btn--neutral {
   border: none;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(15, 23, 42, 0.85);
   color: #ffffff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
@@ -141,437 +136,440 @@ const MISSIONS_CSS = `
   transform: translateY(2px);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
-.tt-mis-screen .tt-progress { border-radius: 6px; }
-.tt-mis-screen .tt-progress__fill { border-radius: 6px; }
-.tt-mis-topbar .tt-currency-pill {
+.tt-mis-screen .tt-progress { border-radius: 12px; }
+.tt-mis-screen .tt-progress__fill { border-radius: 12px; }
+
+/* --- Верхняя панель ------------------------------------------------------- */
+
+.tt-mis-screen .tt-mis-topbar { gap: 8px; }
+.tt-mis-screen .tt-mis-topbar .tt-currency-pill {
   border: none;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(15, 23, 42, 0.78);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   color: #ffffff;
 }
-.tt-mis-topbar .tt-currency-pill__value { color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
-.tt-mis-topbar__left { flex: 0 1 auto; }
-.tt-mis-topbar__right { margin-left: auto; flex: 0 0 auto; }
-.tt-mis-title {
+.tt-mis-screen .tt-mis-topbar .tt-currency-pill__value {
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-mis-screen .tt-mis-topbar__left { flex: 0 1 auto; }
+.tt-mis-screen .tt-mis-topbar__right { margin-left: auto; flex: 0 0 auto; }
+.tt-mis-screen .tt-mis-title {
   min-width: 0;
+  margin: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(17px, 2.6vw, 26px);
+  font-size: clamp(20px, 2.6vw, 28px);
+  font-weight: 900;
   letter-spacing: 0.04em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tt-mis-scroll {
+/* --- Каркас: сетка на всю высоту экрана ----------------------------------- */
+
+.tt-mis-screen .tt-mis-scroll {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding-right: 4px;
+  padding-right: 2px;
 }
-.tt-mis-grid {
+.tt-mis-screen .tt-mis-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--tt-gap-md);
+  align-items: stretch;
+  gap: 12px;
+  flex: 1 0 auto;
+  width: 100%;
   min-width: 0;
-  padding-bottom: 2px;
+  min-height: 0;
 }
-
-.tt-mis-section {
+.tt-mis-screen .tt-mis-section {
   display: flex;
   flex-direction: column;
-  gap: var(--tt-gap-sm);
-  min-width: 0;
-}
-.tt-mis-sec-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow:
+    0 10px 24px rgba(2, 6, 23, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.tt-mis-sec-head__info {
+.tt-mis-screen .tt-mis-sec-head {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
   min-width: 0;
 }
-.tt-mis-sec-title {
+.tt-mis-screen .tt-mis-sec-title {
   margin: 0;
   color: #ffffff;
-  font-size: 15px;
+  font-size: 22px;
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-mis-sec-sub {
-  margin: 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.tt-mis-count {
+.tt-mis-screen .tt-mis-count {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: 0 0 auto;
-  padding: 4px 10px;
+  padding: 4px 12px;
   border: 0;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 20px;
+  font-weight: 900;
   line-height: 1.1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.tt-mis-count .tt-icon { display: block; width: 14px; height: 14px; }
-.tt-mis-count.is-ready {
-  background: rgba(120, 80, 10, 0.6);
+.tt-mis-screen .tt-mis-count .tt-icon { display: block; width: 22px; height: 22px; }
+.tt-mis-screen .tt-mis-count.is-ready {
+  background: rgba(120, 80, 10, 0.7);
   color: #ffffff;
-  box-shadow: 0 0 12px rgba(253, 224, 71, 0.25);
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.28);
 }
 
-.tt-mis-missions__body {
+.tt-mis-screen .tt-mis-missions__body {
   display: flex;
   flex-direction: column;
-  gap: var(--tt-gap-sm);
+  gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
 }
 
 /* --- Награды-чипы --------------------------------------------------------- */
 
-.tt-mis-chip {
+.tt-mis-screen .tt-mis-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px 2px 4px;
+  gap: 4px;
+  padding: 2px 10px 2px 4px;
   border: 0;
   border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
   color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.tt-mis-chip svg { display: block; width: 14px; height: 14px; }
-.tt-mis-chip--coins { background: rgba(120, 80, 10, 0.55); color: #ffffff; }
-.tt-mis-chip--parts { background: rgba(51, 65, 85, 0.6); color: #ffffff; }
-.tt-mis-chip--gems { background: rgba(112, 26, 117, 0.55); color: #ffffff; }
-.tt-mis-chip--xp { background: rgba(120, 80, 10, 0.55); color: #ffffff; }
+.tt-mis-screen .tt-mis-chip svg { display: block; width: 22px; height: 22px; }
+.tt-mis-screen .tt-mis-chip--coins { background: rgba(120, 80, 10, 0.65); color: #ffffff; }
+.tt-mis-screen .tt-mis-chip--parts { background: rgba(51, 65, 85, 0.85); color: #ffffff; }
+.tt-mis-screen .tt-mis-chip--gems { background: rgba(157, 23, 77, 0.65); color: #ffffff; }
+.tt-mis-screen .tt-mis-chip--xp { background: rgba(120, 80, 10, 0.65); color: #ffffff; }
 
 /* --- Бонусный сундук 3/3 --------------------------------------------------- */
 
-.tt-mis-bonus {
+.tt-mis-screen .tt-mis-bonus {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 0 0 auto;
   min-width: 0;
-  padding: 8px 10px;
-  border: 0;
+  padding: 8px 12px;
   border-radius: 12px;
   background:
-    linear-gradient(180deg, rgba(253, 224, 71, 0.12), rgba(255, 255, 255, 0.02)),
-    rgba(31, 17, 74, 0.82);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    linear-gradient(180deg, rgba(251, 191, 36, 0.12), rgba(255, 255, 255, 0.02)),
+    rgba(15, 23, 42, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 4px 10px rgba(2, 6, 23, 0.3);
 }
-.tt-mis-bonus.is-ready {
+.tt-mis-screen .tt-mis-bonus.is-ready {
   animation: tt-mis-ready-pulse 1.5s ease-in-out infinite;
 }
-.tt-mis-bonus.is-claimed {
-  background:
-    linear-gradient(180deg, rgba(163, 230, 53, 0.08), rgba(255, 255, 255, 0.02)),
-    rgba(30, 18, 72, 0.82);
+.tt-mis-screen .tt-mis-bonus.is-claimed {
+  background: rgba(30, 41, 59, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.tt-mis-bonus__icon {
+.tt-mis-screen .tt-mis-bonus__icon {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 48px;
-  height: 48px;
+  width: 64px;
+  height: 64px;
   border: 0;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.18), rgba(15, 8, 40, 0.45));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.tt-mis-bonus__icon svg { display: block; width: 34px; height: 34px; }
-.tt-mis-bonus__main {
+.tt-mis-screen .tt-mis-bonus__icon svg { display: block; width: 48px; height: 48px; }
+.tt-mis-screen .tt-mis-bonus__main {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
 }
-.tt-mis-bonus__head {
+.tt-mis-screen .tt-mis-bonus__head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
 }
-.tt-mis-bonus__title {
+.tt-mis-screen .tt-mis-bonus__title {
   margin: 0;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
-.tt-mis-bonus__rewards {
+.tt-mis-screen .tt-mis-bonus__rewards {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
 }
-.tt-mis-bonus__progress {
+.tt-mis-screen .tt-mis-bonus__progress {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex: 0 0 auto;
+  height: 18px;
   min-width: 0;
 }
-.tt-mis-bonus__progress .tt-progress {
+.tt-mis-screen .tt-mis-bonus__progress .tt-progress {
   flex: 1 1 auto;
   min-width: 40px;
-  height: 8px;
+  height: 18px;
+  border-radius: 9px;
 }
-.tt-mis-bonus__label {
-  flex: 0 0 auto;
+.tt-mis-screen .tt-mis-bonus__progress .tt-progress__fill { border-radius: 9px; }
+.tt-mis-screen .tt-mis-bonus__label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
 }
-.tt-mis-bonus__hint {
-  margin: 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-.tt-mis-bonus.is-ready .tt-mis-bonus__hint { color: #ffffff; }
-.tt-mis-bonus__action {
+.tt-mis-screen .tt-mis-bonus__action {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
 }
-.tt-mis-bonus__action .tt-btn { min-width: 132px; }
+.tt-mis-screen .tt-mis-bonus__action .tt-btn {
+  min-height: 58px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-size: 20px;
+  letter-spacing: 0.03em;
+}
 
-/* --- Карточки ежедневных миссий ------------------------------------------- */
+/* --- Ежедневные миссии ---------------------------------------------------- */
 
-.tt-mis-list {
+.tt-mis-screen .tt-mis-list {
   display: flex;
   flex-direction: column;
-  gap: var(--tt-gap-sm);
+  gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
 }
-.tt-mis-empty {
+.tt-mis-screen .tt-mis-empty {
   margin: 0;
   padding: 18px 10px;
   border: 0;
   border-radius: 12px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 20px;
   font-weight: 700;
   text-align: center;
 }
-.tt-mis-mission {
+.tt-mis-screen .tt-mis-mission {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  flex: 1 1 0;
   min-width: 0;
-  padding: 10px 12px;
-}
-.tt-mis-mission.is-completed {
+  padding: 8px 12px;
+  border: 2px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 0 0 3px rgba(163, 230, 53, 0.35),
-    0 6px 14px rgba(8, 3, 28, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 6px 14px rgba(2, 6, 23, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.tt-mis-mission.is-claimed {
-  background:
-    linear-gradient(180deg, rgba(163, 230, 53, 0.06), rgba(255, 255, 255, 0.02)),
-    rgba(38, 24, 86, 0.72);
+.tt-mis-screen .tt-mis-mission.is-completed {
+  border-color: rgba(163, 230, 53, 0.6);
+  box-shadow:
+    0 0 0 2px rgba(163, 230, 53, 0.18),
+    0 8px 18px rgba(2, 6, 23, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.tt-mis-mission__icon {
+.tt-mis-screen .tt-mis-mission.is-claimed {
+  border-color: rgba(255, 255, 255, 0.06);
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.tt-mis-screen .tt-mis-mission__icon {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 48px;
-  height: 48px;
+  width: 68px;
+  height: 68px;
   border: 0;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.18), rgba(15, 8, 40, 0.5));
+  background: rgba(15, 23, 42, 0.78);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 3px 8px rgba(8, 3, 28, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 3px 8px rgba(2, 6, 23, 0.35);
 }
-.tt-mis-mission__icon svg { display: block; width: 28px; height: 28px; }
-.tt-mis-mission--a .tt-mis-mission__icon {
+.tt-mis-screen .tt-mis-mission__icon svg { display: block; width: 64px; height: 64px; }
+.tt-mis-screen .tt-mis-mission--a .tt-mis-mission__icon {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 3px 8px rgba(8, 3, 28, 0.35),
-    0 0 0 3px rgba(163, 230, 53, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 3px rgba(163, 230, 53, 0.4);
 }
-.tt-mis-mission--b .tt-mis-mission__icon {
+.tt-mis-screen .tt-mis-mission--b .tt-mis-mission__icon {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 3px 8px rgba(8, 3, 28, 0.35),
-    0 0 0 3px rgba(251, 191, 36, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 3px rgba(251, 191, 36, 0.4);
 }
-.tt-mis-mission--c .tt-mis-mission__icon {
+.tt-mis-screen .tt-mis-mission--c .tt-mis-mission__icon {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 3px 8px rgba(8, 3, 28, 0.35),
-    0 0 0 3px rgba(232, 121, 249, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 3px rgba(248, 113, 113, 0.45);
 }
-.tt-mis-mission.is-claimed .tt-mis-mission__icon { filter: saturate(0.75) brightness(0.92); }
-.tt-mis-mission__main {
+.tt-mis-screen .tt-mis-mission.is-claimed .tt-mis-mission__icon {
+  filter: saturate(0.6) brightness(0.85);
+}
+.tt-mis-screen .tt-mis-mission__main {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  justify-content: center;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
 }
-.tt-mis-mission__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.tt-mis-diff {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 8px;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.25;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.tt-mis-diff--a { background: rgba(63, 98, 18, 0.42); color: #ffffff; }
-.tt-mis-diff--b { background: rgba(120, 80, 10, 0.45); color: #ffffff; }
-.tt-mis-diff--c { background: rgba(112, 26, 117, 0.45); color: #ffffff; }
-.tt-mis-ready {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, #65a30d, #3f6212);
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1.3;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  box-shadow: 0 1px 0 #1a2e05;
-}
-.tt-mis-ready svg { display: block; width: 11px; height: 11px; }
-.tt-mis-mission__title {
+.tt-mis-screen .tt-mis-mission.is-claimed .tt-mis-mission__main { opacity: 0.65; }
+.tt-mis-screen .tt-mis-mission__title {
   margin: 0;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 22px;
   font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: 0.01em;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   overflow-wrap: anywhere;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-mis-mission.is-claimed .tt-mis-mission__title { color: #ffffff; }
-.tt-mis-mission__desc {
-  margin: 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.tt-mis-mission__progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.tt-mis-screen .tt-mis-mission__bar {
+  position: relative;
+  width: 100%;
   min-width: 0;
 }
-.tt-mis-mission__progress .tt-progress {
-  flex: 1 1 auto;
-  min-width: 40px;
-  height: 9px;
+.tt-mis-screen .tt-mis-mission__bar .tt-progress {
+  height: 24px;
+  border-radius: 12px;
 }
-.tt-mis-mission__count {
-  flex: 0 0 auto;
-  min-width: 54px;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-.tt-mis-mission.is-completed .tt-mis-mission__count { color: #ffffff; }
-.tt-mis-mission.is-claimed .tt-mis-mission__count { color: #ffffff; }
-.tt-mis-mission__side {
+.tt-mis-screen .tt-mis-mission__bar .tt-progress__fill { border-radius: 12px; }
+.tt-mis-screen .tt-mis-mission__count {
+  position: absolute;
+  inset: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    0 0 4px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.tt-mis-screen .tt-mis-mission__side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.tt-mis-screen .tt-mis-mission__reward {
+  display: flex;
+  align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  min-width: 140px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.tt-mis-mission__rewards {
+.tt-mis-screen .tt-mis-mission__reward svg { display: block; width: 34px; height: 34px; }
+.tt-mis-screen .tt-mis-mission__reward-value {
+  color: #ffffff;
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tt-mis-screen .tt-mis-mission__action {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex: 0 0 auto;
 }
-.tt-mis-mission__action {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  min-height: 32px;
+.tt-mis-screen .tt-mis-mission__action .tt-btn {
+  min-width: 168px;
+  min-height: 62px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-size: 22px;
+  letter-spacing: 0.03em;
 }
-.tt-mis-mission__action .tt-btn { min-width: 116px; }
+.tt-mis-screen .tt-mis-mission__action .tt-btn__icon svg { width: 24px; height: 24px; }
 
-.tt-mis-reroll {
+.tt-mis-screen .tt-mis-reroll {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 32px;
+  font-size: 16px;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
   margin: 0;
-  padding: 5px 11px;
-  border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  padding: 0;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
   color: #ffffff;
-  font-family: var(--tt-font);
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.03em;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
+  box-shadow:
+    0 4px 0 #0b1220,
+    0 6px 12px rgba(2, 6, 23, 0.35);
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   transition:
     transform 0.08s ease,
     box-shadow 0.08s ease,
@@ -579,390 +577,410 @@ const MISSIONS_CSS = `
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-.tt-mis-reroll__symbol {
+.tt-mis-screen .tt-mis-reroll__symbol {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 28px;
+  height: 28px;
   line-height: 1;
 }
-.tt-mis-reroll__symbol svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.tt-mis-reroll:hover:not(:disabled) {
-  filter: brightness(1.15);
-}
-.tt-mis-reroll:active:not(:disabled) {
+.tt-mis-screen .tt-mis-reroll__symbol svg { display: block; width: 100%; height: 100%; }
+.tt-mis-screen .tt-mis-reroll:hover:not(:disabled) { filter: brightness(1.18); }
+.tt-mis-screen .tt-mis-reroll:active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  box-shadow:
+    0 2px 0 #0b1220,
+    0 4px 8px rgba(2, 6, 23, 0.35);
 }
-.tt-mis-reroll:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
-.tt-mis-reroll:disabled {
+.tt-mis-screen .tt-mis-reroll:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.tt-mis-screen .tt-mis-reroll:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
-  filter: grayscale(0.5) brightness(0.85);
-  transform: translateY(1px);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  opacity: 0.42;
+  filter: grayscale(0.85) brightness(0.8);
+  border-color: rgba(148, 163, 184, 0.35);
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #0b1220;
 }
-.tt-mis-done {
+.tt-mis-screen .tt-mis-done {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 4px 12px;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px 18px;
   border: 0;
-  border-radius: 10px;
-  background: rgba(63, 98, 18, 0.42);
+  border-radius: 12px;
+  background: rgba(63, 98, 18, 0.55);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.1;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.tt-mis-done svg { display: block; width: 14px; height: 14px; }
+.tt-mis-screen .tt-mis-done svg { display: block; width: 24px; height: 24px; }
 
 /* --- Календарь 7 дней ------------------------------------------------------ */
 
-.tt-mis-cal-grid {
+.tt-mis-screen .tt-mis-cal-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1 1 auto;
   min-width: 0;
-  padding-top: 5px;
+  min-height: 0;
 }
-.tt-mis-cal-day {
+.tt-mis-screen .tt-mis-cal-day {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 6px;
   min-width: 0;
+  min-height: 114px;
   margin: 0;
-  padding: 7px 5px 6px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
+  padding: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)),
-    rgba(35, 18, 80, 0.82);
+  background: rgba(30, 41, 59, 0.92);
   color: #ffffff;
   font-family: var(--tt-font);
+  font-size: 16px;
   text-align: center;
   box-shadow:
-    0 4px 10px rgba(8, 3, 28, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-button.tt-mis-cal-day {
-  cursor: pointer;
+    0 4px 10px rgba(2, 6, 23, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition:
     transform 0.08s ease,
-    box-shadow 0.08s ease,
     filter 0.12s ease,
-    border-color 0.12s ease;
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+.tt-mis-screen .tt-mis-cal-day--wide { grid-column: span 2; }
+.tt-mis-screen button.tt-mis-cal-day {
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-button.tt-mis-cal-day:hover { filter: brightness(1.08); }
-button.tt-mis-cal-day:active { transform: translateY(2px); }
-.tt-mis-cal-day:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
-.tt-mis-cal-day--wide { grid-column: span 2; }
-.tt-mis-cal-day.is-claimed {
-  border-color: rgba(163, 230, 53, 0.32);
-  background:
-    linear-gradient(180deg, rgba(163, 230, 53, 0.08), rgba(255, 255, 255, 0.02)),
-    rgba(30, 18, 72, 0.82);
+.tt-mis-screen button.tt-mis-cal-day:hover { filter: brightness(1.1); }
+.tt-mis-screen button.tt-mis-cal-day:active { transform: translateY(2px); }
+.tt-mis-screen .tt-mis-cal-day:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.tt-mis-screen .tt-mis-cal-day.is-claimed {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(15, 23, 42, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.tt-mis-cal-day.is-available {
-  border-color: #38bdf8;
-  background:
-    linear-gradient(180deg, rgba(253, 224, 71, 0.18), rgba(255, 255, 255, 0.03)),
-    rgba(42, 28, 84, 0.92);
+.tt-mis-screen .tt-mis-cal-day.is-claimed.is-today { border-color: rgba(74, 222, 128, 0.7); }
+.tt-mis-screen .tt-mis-cal-day.is-available {
+  border-color: #22c55e;
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.24), rgba(30, 41, 59, 0.95));
   animation: tt-mis-ready-pulse 1.5s ease-in-out infinite;
 }
-.tt-mis-cal-day.is-future {
-  border-color: rgba(255, 255, 255, 0.08);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01)),
-    rgba(26, 14, 62, 0.78);
+.tt-mis-screen .tt-mis-cal-day.is-future {
+  border-color: rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
-.tt-mis-cal-day__today {
-  position: absolute;
-  top: -7px;
-  right: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, #38bdf8, #0284c7);
+.tt-mis-screen .tt-mis-cal-day__num {
   color: #ffffff;
-  font-size: 8px;
+  font-size: 16px;
   font-weight: 800;
-  line-height: 1.4;
+  line-height: 1.1;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
-  box-shadow: 0 1px 0 #075985;
 }
-.tt-mis-cal-day__head {
+.tt-mis-screen .tt-mis-cal-day.is-future .tt-mis-cal-day__num { color: #cbd5e1; }
+.tt-mis-screen .tt-mis-cal-day__icon {
+  position: relative;
   display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+}
+.tt-mis-screen .tt-mis-cal-day__icon > svg { display: block; width: 56px; height: 56px; }
+.tt-mis-screen .tt-mis-cal-day.is-future .tt-mis-cal-day__icon > svg {
+  opacity: 0.8;
+  filter: saturate(0.15) brightness(0.75);
+}
+.tt-mis-screen .tt-mis-cal-day.is-claimed .tt-mis-cal-day__icon > svg {
+  opacity: 0.85;
+  filter: saturate(0.5) brightness(0.85);
+}
+.tt-mis-screen .tt-mis-cal-day__lock {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 2px solid rgba(148, 163, 184, 0.5);
+  color: #cbd5e1;
+  box-shadow: 0 2px 4px rgba(2, 6, 23, 0.45);
+}
+.tt-mis-screen .tt-mis-cal-day__lock svg { display: block; width: 18px; height: 18px; }
+.tt-mis-screen .tt-mis-cal-day__check {
+  position: absolute;
+  inset: -2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #4ade80;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
+}
+.tt-mis-screen .tt-mis-cal-day__check svg { display: block; width: 44px; height: 44px; color: #4ade80; }
+.tt-mis-screen .tt-mis-cal-day__value {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  width: 100%;
-  min-width: 0;
-}
-.tt-mis-cal-day__num {
   color: #ffffff;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
-.tt-mis-cal-day.is-available .tt-mis-cal-day__num { color: #ffffff; }
-.tt-mis-cal-day.is-future .tt-mis-cal-day__num { color: #ffffff; }
-.tt-mis-cal-day__state-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: #ffffff;
-}
-.tt-mis-cal-day__state-icon svg { display: block; width: 12px; height: 12px; }
-.tt-mis-cal-day.is-claimed .tt-mis-cal-day__state-icon { color: #ffffff; }
-.tt-mis-cal-day.is-available .tt-mis-cal-day__state-icon { color: #ffffff; }
-.tt-mis-cal-day__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 12px;
-  background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.16), rgba(15, 8, 40, 0.4));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-.tt-mis-cal-day__icon svg { display: block; width: 26px; height: 26px; }
-.tt-mis-cal-day--chest .tt-mis-cal-day__icon {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 0 0 3px rgba(251, 146, 60, 0.35);
-}
-.tt-mis-cal-day.is-claimed .tt-mis-cal-day__icon { opacity: 0.8; }
-.tt-mis-cal-day.is-future .tt-mis-cal-day__icon {
-  filter: saturate(0.5) brightness(0.82);
-  opacity: 0.82;
-}
-.tt-mis-cal-day__label {
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-.tt-mis-cal-day.is-future .tt-mis-cal-day__label { color: #ffffff; }
-.tt-mis-cal-day__bonus {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px 1px 3px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(112, 26, 117, 0.5);
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.tt-mis-cal-day__bonus svg { display: block; width: 12px; height: 12px; }
-.tt-mis-cal-day__status {
-  margin-top: auto;
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.tt-mis-cal-day.is-claimed .tt-mis-cal-day__status { color: #ffffff; }
-.tt-mis-cal-day.is-available .tt-mis-cal-day__status { color: #ffffff; }
+.tt-mis-screen .tt-mis-cal-day__value svg { display: block; flex: 0 0 auto; width: 24px; height: 24px; }
+.tt-mis-screen .tt-mis-cal-day.is-future .tt-mis-cal-day__value { color: #cbd5e1; }
+.tt-mis-screen .tt-mis-cal-day.is-claimed .tt-mis-cal-day__value { color: #dcfce7; }
 
-.tt-mis-cal-result {
+.tt-mis-screen .tt-mis-cal-result {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex: 0 0 auto;
   min-width: 0;
-  padding: 6px 8px;
-  border: 0;
+  padding: 6px 10px;
   border-radius: 12px;
-  background: rgba(63, 98, 18, 0.28);
+  background: rgba(63, 98, 18, 0.35);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.25;
 }
-.tt-mis-cal-result[hidden] { display: none; }
-.tt-mis-cal-result__title {
+.tt-mis-screen .tt-mis-cal-result[hidden] { display: none; }
+.tt-mis-screen .tt-mis-cal-result__title {
   color: #ffffff;
-  font-size: 10px;
+  font-size: 18px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
-.tt-mis-cal-result__list {
+.tt-mis-screen .tt-mis-cal-result__list {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-.tt-mis-cal-result__item {
+.tt-mis-screen .tt-mis-cal-result__item {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px 2px 4px;
-  border: 0;
+  padding: 2px 8px 2px 4px;
   border-radius: 8px;
-  background: rgba(15, 8, 40, 0.45);
+  background: rgba(15, 23, 42, 0.6);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.2;
 }
-.tt-mis-cal-result__item svg { display: block; width: 13px; height: 13px; }
+.tt-mis-screen .tt-mis-cal-result__item svg { display: block; width: 20px; height: 20px; }
 
-.tt-mis-cal-footer {
+.tt-mis-screen .tt-mis-cal-footer {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 0 0 auto;
   min-width: 0;
 }
-.tt-mis-cal-status {
+.tt-mis-screen .tt-mis-cal-status {
   margin: 0;
-  color: #ffffff;
-  font-size: 11px;
+  color: #e2e8f0;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.25;
 }
-.tt-mis-cal-status.is-warning { color: #ffffff; }
-.tt-mis-cal-actions {
+.tt-mis-screen .tt-mis-cal-status.is-warning { color: #fde047; }
+.tt-mis-screen .tt-mis-cal-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.tt-mis-cal-actions .tt-btn {
+.tt-mis-screen .tt-mis-cal-actions .tt-btn {
   flex: 1 1 auto;
-  min-width: 150px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  font-size: 22px;
+  letter-spacing: 0.03em;
 }
+.tt-mis-screen .tt-mis-cal-actions .tt-btn__icon svg { width: 24px; height: 24px; }
 
 @keyframes tt-mis-ready-pulse {
   0%, 100% {
     box-shadow:
-      0 0 0 0 rgba(253, 224, 71, 0.45),
-      0 6px 14px rgba(8, 3, 28, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      0 0 0 0 rgba(74, 222, 128, 0.5),
+      0 6px 14px rgba(2, 6, 23, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
   50% {
     box-shadow:
-      0 0 0 7px rgba(253, 224, 71, 0),
-      0 6px 14px rgba(8, 3, 28, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      0 0 0 7px rgba(74, 222, 128, 0),
+      0 6px 14px rgba(2, 6, 23, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
 }
 
-@media (max-width: 960px) {
-  .tt-mis-grid { grid-template-columns: minmax(0, 1fr); }
+/* --- Узкий портрет / планшет: одна колонка со скроллом --------------------- */
+
+@media (max-width: 780px) and (min-height: 501px), (max-width: 680px) {
+  .tt-mis-screen .tt-mis-grid { grid-template-columns: minmax(0, 1fr); }
+  .tt-mis-screen .tt-mis-missions__body { flex: 0 0 auto; }
+  .tt-mis-screen .tt-mis-list { flex: 0 0 auto; }
+  .tt-mis-screen .tt-mis-mission { flex: 0 0 auto; min-height: 96px; }
+  .tt-mis-screen .tt-mis-cal-grid {
+    flex: 0 0 auto;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(116px, auto);
+  }
+  .tt-mis-screen .tt-mis-cal-day { min-height: 116px; }
 }
 
 @media (max-width: 720px) {
-  .tt-mis-topbar__right .tt-currency-pill--parts { display: none; }
-  .tt-mis-title { font-size: clamp(16px, 4vw, 22px); }
+  .tt-mis-screen .tt-mis-topbar__right .tt-currency-pill--parts { display: none; }
+  .tt-mis-screen .tt-mis-title { font-size: 20px; }
 }
 
-@media (max-width: 560px) {
-  .tt-mis-bonus { flex-wrap: wrap; }
-  .tt-mis-bonus__action { width: 100%; }
-  .tt-mis-bonus__action .tt-btn { width: 100%; }
-  .tt-mis-mission { flex-wrap: wrap; }
-  .tt-mis-mission__side {
-    flex-direction: row;
+@media (max-width: 720px) and (min-height: 501px) {
+  .tt-mis-screen .tt-mis-bonus {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-areas:
+      "icon main"
+      "action action";
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    width: 100%;
+    gap: 8px 10px;
+  }
+  .tt-mis-screen .tt-mis-bonus__icon { grid-area: icon; }
+  .tt-mis-screen .tt-mis-bonus__main { grid-area: main; }
+  .tt-mis-screen .tt-mis-bonus__action { grid-area: action; width: 100%; }
+  .tt-mis-screen .tt-mis-bonus__action .tt-btn { width: 100%; }
+  .tt-mis-screen .tt-mis-mission {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "icon main"
+      "side side";
+    align-items: center;
+    gap: 8px 10px;
+  }
+  .tt-mis-screen .tt-mis-mission__icon { grid-area: icon; }
+  .tt-mis-screen .tt-mis-mission__main { grid-area: main; }
+  .tt-mis-screen .tt-mis-mission__side { grid-area: side; width: 100%; justify-content: space-between; }
+}
+
+@media (max-width: 460px) and (min-height: 501px) {
+  .tt-mis-screen .tt-mis-topbar__right { display: none; }
+  .tt-mis-screen .tt-mis-title { font-size: 18px; }
+  .tt-mis-screen .tt-mis-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tt-mis-screen .tt-mis-cal-day--wide { grid-column: span 2; }
+  .tt-mis-screen .tt-mis-sec-title { font-size: 20px; }
+}
+
+/* --- Низкий ландшафт (640x360, 844x390, 800x480) -------------------------- */
+
+@media (max-height: 500px) {
+  .tt-mis-screen .tt-mis-title { font-size: 18px; }
+  .tt-mis-screen .tt-mis-grid { gap: 8px; }
+  .tt-mis-screen .tt-mis-section { gap: 4px; padding: 6px 8px; }
+  .tt-mis-screen .tt-mis-sec-title { font-size: 18px; }
+  .tt-mis-screen .tt-mis-count { gap: 4px; padding: 2px 8px; font-size: 16px; }
+  .tt-mis-screen .tt-mis-count .tt-icon { width: 18px; height: 18px; }
+  .tt-mis-screen .tt-mis-missions__body { gap: 4px; }
+  .tt-mis-screen .tt-mis-bonus { gap: 6px; padding: 2px 8px; }
+  .tt-mis-screen .tt-mis-bonus__icon { width: 44px; height: 44px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-bonus__icon svg { width: 34px; height: 34px; }
+  .tt-mis-screen .tt-mis-bonus__main { gap: 2px; }
+  .tt-mis-screen .tt-mis-bonus__head { gap: 4px; }
+  .tt-mis-screen .tt-mis-bonus__title { font-size: 16px; }
+  .tt-mis-screen .tt-mis-bonus__rewards { gap: 4px; }
+  .tt-mis-screen .tt-mis-chip { gap: 3px; padding: 1px 6px 1px 3px; font-size: 16px; }
+  .tt-mis-screen .tt-mis-chip svg { width: 18px; height: 18px; }
+  .tt-mis-screen .tt-mis-bonus__progress { height: 16px; }
+  .tt-mis-screen .tt-mis-bonus__progress .tt-progress { height: 16px; border-radius: 8px; }
+  .tt-mis-screen .tt-mis-bonus__progress .tt-progress__fill { border-radius: 8px; }
+  .tt-mis-screen .tt-mis-bonus__label { font-size: 16px; }
+  .tt-mis-screen .tt-mis-bonus__action .tt-btn { min-height: 58px; padding: 8px 12px; font-size: 20px; gap: 6px; }
+  .tt-mis-screen .tt-mis-bonus__action .tt-btn__icon svg { width: 20px; height: 20px; }
+  .tt-mis-screen .tt-mis-list { gap: 4px; }
+  .tt-mis-screen .tt-mis-mission { gap: 8px; padding: 3px 8px; }
+  .tt-mis-screen .tt-mis-mission__icon { width: 52px; height: 52px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-mission__icon svg { width: 48px; height: 48px; }
+  .tt-mis-screen .tt-mis-mission__main { gap: 3px; }
+  .tt-mis-screen .tt-mis-mission__title { font-size: 16px; line-height: 1.1; letter-spacing: 0.01em; }
+  .tt-mis-screen .tt-mis-mission__bar .tt-progress { height: 20px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-mission__bar .tt-progress__fill { border-radius: 10px; }
+  .tt-mis-screen .tt-mis-mission__count { font-size: 16px; }
+  .tt-mis-screen .tt-mis-mission__side { gap: 6px; }
+  .tt-mis-screen .tt-mis-mission__reward { gap: 4px; padding: 2px 6px 2px 4px; border-radius: 8px; }
+  .tt-mis-screen .tt-mis-mission__reward svg { width: 24px; height: 24px; }
+  .tt-mis-screen .tt-mis-mission__reward-value { font-size: 22px; }
+  .tt-mis-screen .tt-mis-mission__action .tt-btn {
     min-width: 0;
+    min-height: 58px;
+    padding: 8px 12px;
+    font-size: 20px;
+    gap: 6px;
   }
-  .tt-mis-mission__action { width: auto; }
+  .tt-mis-screen .tt-mis-mission__action .tt-btn__icon { display: none; }
+  .tt-mis-screen .tt-mis-reroll { width: 52px; height: 52px; min-height: 52px; }
+  .tt-mis-screen .tt-mis-reroll__symbol { width: 26px; height: 26px; }
+  .tt-mis-screen .tt-mis-done { min-height: 58px; gap: 4px; padding: 6px 12px; font-size: 18px; }
+  .tt-mis-screen .tt-mis-done svg { width: 20px; height: 20px; }
+  .tt-mis-screen .tt-mis-cal-grid { gap: 4px; }
+  .tt-mis-screen .tt-mis-cal-day { gap: 2px; min-height: 92px; padding: 4px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-cal-day__num { font-size: 16px; letter-spacing: 0.02em; }
+  .tt-mis-screen .tt-mis-cal-day__icon { width: 44px; height: 44px; }
+  .tt-mis-screen .tt-mis-cal-day__icon > svg { width: 44px; height: 44px; }
+  .tt-mis-screen .tt-mis-cal-day__value { gap: 3px; font-size: 26px; }
+  .tt-mis-screen .tt-mis-cal-day__value svg { width: 20px; height: 20px; }
+  .tt-mis-screen .tt-mis-cal-day__lock { right: -3px; bottom: -3px; width: 24px; height: 24px; border-radius: 7px; }
+  .tt-mis-screen .tt-mis-cal-day__lock svg { width: 16px; height: 16px; }
+  .tt-mis-screen .tt-mis-cal-day__check { inset: -2px; }
+  .tt-mis-screen .tt-mis-cal-day__check svg { width: 36px; height: 36px; }
+  .tt-mis-screen .tt-mis-cal-result { gap: 2px; padding: 4px 8px; font-size: 16px; }
+  .tt-mis-screen .tt-mis-cal-result__title { font-size: 16px; }
+  .tt-mis-screen .tt-mis-cal-result__item { padding: 1px 6px 1px 3px; font-size: 16px; }
+  .tt-mis-screen .tt-mis-cal-result__item svg { width: 16px; height: 16px; }
+  .tt-mis-screen .tt-mis-cal-footer { gap: 3px; }
+  .tt-mis-screen .tt-mis-cal-status { font-size: 16px; line-height: 1.15; }
+  .tt-mis-screen .tt-mis-cal-status:not(.is-warning) { display: none; }
+  .tt-mis-screen .tt-mis-cal-actions .tt-btn { min-height: 58px; padding: 8px 14px; font-size: 20px; gap: 6px; }
+  .tt-mis-screen .tt-mis-cal-actions .tt-btn__icon svg { width: 20px; height: 20px; }
 }
 
-@media (max-width: 460px) {
-  .tt-mis-topbar__right { display: none; }
-  .tt-mis-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tt-mis-sec-head { flex-wrap: wrap; }
-}
-
-@media (max-height: 460px) {
-  .tt-mis-title { font-size: 18px; }
-  .tt-mis-grid { gap: 8px; }
-  .tt-mis-section { gap: 5px; padding: 7px 8px; }
-  .tt-mis-sec-title { font-size: 12px; }
-  .tt-mis-sec-sub { font-size: 11.5px; }
-  .tt-mis-count { padding: 2px 7px; font-size: 10px; }
-  .tt-mis-count .tt-icon { width: 12px; height: 12px; }
-  .tt-mis-missions__body { gap: 5px; }
-  .tt-mis-chip { padding: 1px 6px 1px 3px; font-size: 10px; }
-  .tt-mis-chip svg { width: 12px; height: 12px; }
-  .tt-mis-bonus { gap: 7px; padding: 5px 7px; border-radius: 12px; }
-  .tt-mis-bonus__icon { width: 36px; height: 36px; border-radius: 10px; }
-  .tt-mis-bonus__icon svg { width: 26px; height: 26px; }
-  .tt-mis-bonus__main { gap: 3px; }
-  .tt-mis-bonus__title { font-size: 11px; }
-  .tt-mis-bonus__hint { font-size: 11.5px; }
-  .tt-mis-bonus__action .tt-btn { min-width: 112px; }
-  .tt-mis-list { gap: 5px; }
-  .tt-mis-mission { gap: 8px; padding: 6px 8px; }
-  .tt-mis-mission__icon { width: 38px; height: 38px; }
-  .tt-mis-mission__icon svg { width: 22px; height: 22px; }
-  .tt-mis-mission__main { gap: 3px; }
-  .tt-mis-mission__title { font-size: 12px; }
-  .tt-mis-mission__desc { font-size: 11.5px; line-height: 1.25; }
-  .tt-mis-mission__side { min-width: 124px; gap: 4px; }
-  .tt-mis-mission__count { min-width: 46px; font-size: 10px; }
-  .tt-mis-mission__action { min-height: 28px; }
-  .tt-mis-mission__action .tt-btn,
-  .tt-mis-reroll,
-  .tt-mis-done {
-    min-height: 28px;
-    padding: 3px 9px;
-    font-size: 11px;
-  }
-  .tt-mis-mission__action .tt-btn { min-width: 102px; }
-  .tt-mis-done svg,
-  .tt-mis-ready svg { width: 12px; height: 12px; }
-  .tt-mis-cal-grid { gap: 4px; padding-top: 4px; }
-  .tt-mis-cal-day { gap: 2px; padding: 5px 4px 4px; border-radius: 10px; }
-  .tt-mis-cal-day__icon { width: 30px; height: 30px; border-radius: 8px; }
-  .tt-mis-cal-day__icon svg { width: 20px; height: 20px; }
-  .tt-mis-cal-day__num { font-size: 9px; }
-  .tt-mis-cal-day__label { font-size: 10px; }
-  .tt-mis-cal-day__status { font-size: 8px; }
-  .tt-mis-cal-day__today { top: -6px; right: 4px; font-size: 7px; }
-  .tt-mis-cal-result { padding: 4px 6px; font-size: 10px; }
-  .tt-mis-cal-result__item { padding: 1px 6px 1px 3px; font-size: 10px; }
-  .tt-mis-cal-status { font-size: 10px; }
-  .tt-mis-cal-footer { gap: 4px; }
-  .tt-mis-cal-actions .tt-btn { min-height: 32px; padding: 5px 10px; font-size: 12px; }
-}
 
 @media (prefers-reduced-motion: reduce) {
-  .tt-mis-bonus.is-ready,
-  .tt-mis-cal-day.is-available { animation: none; }
-  .tt-mis-cal-day,
-  .tt-mis-reroll { transition: none; }
+  .tt-mis-screen .tt-mis-bonus.is-ready,
+  .tt-mis-screen .tt-mis-cal-day.is-available { animation: none; }
+  .tt-mis-screen .tt-mis-cal-day,
+  .tt-mis-screen .tt-mis-reroll { transition: none; }
 }
 `;
 
@@ -1016,6 +1034,51 @@ function createRewardChips(reward: RewardAmounts): HTMLElement[] {
     );
   }
   return chips;
+}
+
+interface PrimaryRewardVisual {
+  icon: IconName;
+  text: string;
+}
+
+/** Главная награда миссии для крупного показа справа (монеты, затем детали/кристаллы/опыт). */
+function getPrimaryRewardVisual(reward: RewardAmounts): PrimaryRewardVisual | null {
+  for (const meta of REWARD_CHIP_META) {
+    const amount = reward[meta.key] ?? 0;
+    if (Number.isFinite(amount) && amount > 0) {
+      return { icon: meta.icon, text: `+${formatNumber(amount)}${meta.suffix}` };
+    }
+  }
+  return null;
+}
+
+interface CalendarTileVisual {
+  icon: IconName;
+  value: string;
+  valueIcon: IconName | null;
+}
+
+/** Крупная иконка и цифра/значение плитки календаря без мелких подписей. */
+function getCalendarTileVisual(reward: CalendarReward): CalendarTileVisual {
+  if (reward.chest) {
+    if (reward.gems && reward.gems > 0) {
+      return { icon: 'chest', value: `+${formatNumber(reward.gems)}`, valueIcon: 'gem' };
+    }
+    return { icon: 'chest', value: 'x1', valueIcon: null };
+  }
+  if (reward.boosters && reward.boosters.length > 0) {
+    return { icon: 'gift', value: `x${reward.boosters.length}`, valueIcon: null };
+  }
+  if (reward.coins) {
+    return { icon: 'coin', value: formatNumber(reward.coins), valueIcon: null };
+  }
+  if (reward.parts) {
+    return { icon: 'parts', value: formatNumber(reward.parts), valueIcon: null };
+  }
+  if (reward.gems) {
+    return { icon: 'gem', value: formatNumber(reward.gems), valueIcon: null };
+  }
+  return { icon: 'gift', value: '', valueIcon: null };
 }
 
 function formatRewardAmount(
@@ -1369,22 +1432,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     el(
       'div',
       { className: 'tt-mis-sec-head' },
-      el(
-        'div',
-        { className: 'tt-mis-sec-head__info' },
-        el('h2', {
-          className: 'tt-mis-sec-title',
-          attrs: { id: missionsTitleId },
-          text: tr('Ежедневные миссии', 'Daily missions'),
-        }),
-        el('p', {
-          className: 'tt-mis-sec-sub',
-          text: tr(
-            'Выполняйте задания и забирайте награды — новые каждый день.',
-            'Complete tasks and claim rewards — new ones every day.',
-          ),
-        }),
-      ),
+      el('h2', {
+        className: 'tt-mis-sec-title',
+        attrs: { id: missionsTitleId },
+        text: tr('Ежедневные миссии', 'Daily missions'),
+      }),
       misCountEl,
     ),
     missionsBody,
@@ -1414,22 +1466,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     el(
       'div',
       { className: 'tt-mis-sec-head' },
-      el(
-        'div',
-        { className: 'tt-mis-sec-head__info' },
-        el('h2', {
-          className: 'tt-mis-sec-title',
-          attrs: { id: calendarTitleId },
-          text: tr('Календарь наград', 'Reward calendar'),
-        }),
-        el('p', {
-          className: 'tt-mis-sec-sub',
-          text: tr(
-            `Заходите каждый день и забирайте награды ${LOGIN_CALENDAR_DAYS} дней подряд.`,
-            `Log in every day and claim rewards for ${LOGIN_CALENDAR_DAYS} days in a row.`,
-          ),
-        }),
-      ),
+      el('h2', {
+        className: 'tt-mis-sec-title',
+        attrs: { id: calendarTitleId },
+        text: tr('Календарь наград', 'Reward calendar'),
+      }),
       calCountEl,
     ),
     calendarGrid,
@@ -1643,7 +1684,6 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const template = getDailyMissionTemplate(mission.id);
     const category = template?.category;
     const title = template?.title ?? mission.id;
-    const description = template?.description ?? '';
     const target = Math.max(
       MIN_TARGET,
       Math.floor(Number.isFinite(mission.target) ? mission.target : (template?.target ?? MIN_TARGET)),
@@ -1658,6 +1698,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         : 'active';
     const percent = clamp((progressValue / target) * PERCENT_MAX, 0, PERCENT_MAX);
     const categoryMeta = category ? getCategoryMeta(category) : null;
+    const primaryReward = template ? getPrimaryRewardVisual(template.reward) : null;
     const rewardText = template
       ? formatRewardParts(
           template.reward.coins,
@@ -1687,30 +1728,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     });
     iconWrap.append(icon(categoryMeta?.icon ?? 'star', MISSION_ICON_SIZE));
 
-    const head = el('div', { className: 'tt-mis-mission__head' });
-    if (category && categoryMeta) {
-      head.append(
-        el('span', {
-          className: `tt-mis-diff tt-mis-diff--${category.toLowerCase()}`,
-          text: `${category} · ${categoryMeta.label}`,
-        }),
-      );
-    }
-    if (status === 'completed') {
-      head.append(
-        el(
-          'span',
-          { className: 'tt-mis-ready' },
-          icon('gift', 11),
-          el('span', { text: tr('Готово!', 'Ready!') }),
-        ),
-      );
-    }
-
     const titleEl = el('h3', { className: 'tt-mis-mission__title', text: title });
-    const descEl = description
-      ? el('p', { className: 'tt-mis-mission__desc', text: description })
-      : null;
 
     const barClass =
       status === 'completed' || status === 'claimed'
@@ -1740,27 +1758,31 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-mis-mission__count',
       text: `${formatNumber(progressValue)} / ${formatNumber(target)}`,
     });
+    const barWrap = el('div', { className: 'tt-mis-mission__bar' }, bar, countEl);
 
-    const main = el(
-      'div',
-      { className: 'tt-mis-mission__main' },
-      head,
-      titleEl,
-      descEl,
-      el('div', { className: 'tt-mis-mission__progress' }, bar, countEl),
-    );
+    const main = el('div', { className: 'tt-mis-mission__main' }, titleEl, barWrap);
 
-    const rewardsEl = el('div', { className: 'tt-mis-mission__rewards' });
-    if (template) {
-      for (const chip of createRewardChips(template.reward)) {
-        rewardsEl.append(chip);
-      }
+    const side = el('div', { className: 'tt-mis-mission__side' });
+    if (primaryReward) {
+      side.append(
+        el(
+          'div',
+          {
+            className: 'tt-mis-mission__reward',
+            attrs: {
+              title: tr(`Награда: ${rewardText}`, `Reward: ${rewardText}`),
+              'aria-label': tr(`Награда: ${rewardText}`, `Reward: ${rewardText}`),
+            },
+          },
+          icon(primaryReward.icon, REWARD_ICON_SIZE),
+          el('span', { className: 'tt-mis-mission__reward-value', text: primaryReward.text }),
+        ),
+      );
     }
 
     const actionEl = el('div', { className: 'tt-mis-mission__action' });
     if (status === 'active') {
       const rerollUsed = progress.meta.dailyRerollUsed === true;
-      const rerollText = rerollUsed ? tr('Реролл 0/1', 'Reroll 0/1') : tr('Реролл 1/1', 'Reroll 1/1');
       const rerollLabel = rerollUsed
         ? tr(`Реролл уже использован. Миссия «${title}»`, `Reroll already used. Mission "${title}"`)
         : tr(
@@ -1784,14 +1806,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           attrs: { 'aria-hidden': 'true' },
           html: REROLL_ICON_SVG,
         }),
-        el('span', { text: rerollText }),
       );
       actionEl.append(rerollButton);
     } else if (status === 'completed') {
       const claimButton = createButton3D({
         label: tr('Забрать', 'Claim'),
         scheme: 'green',
-        size: 'sm',
+        size: 'md',
         icon: 'gift',
         onClick: () => handleClaimMission(mission.id, claimButton.element),
       });
@@ -1810,13 +1831,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el(
           'span',
           { className: 'tt-mis-done' },
-          icon('check', 14),
+          icon('check', STATE_ICON_SIZE),
           el('span', { text: tr('Получено', 'Claimed') }),
         ),
       );
     }
+    side.append(actionEl);
 
-    const side = el('div', { className: 'tt-mis-mission__side' }, rewardsEl, actionEl);
     card.append(iconWrap, main, side);
     return card;
   }
@@ -1836,7 +1857,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
     misCountEl.classList.toggle('is-ready', summary.claimableCount > 0 || bonusReady);
     clear(misCountEl);
-    misCountEl.append(icon('star', 14), el('span', { text: `${completed} / ${total}` }));
+    misCountEl.append(icon('star', COUNT_ICON_SIZE), el('span', { text: `${completed} / ${total}` }));
     const countTitle =
       summary.claimableCount > 0
         ? tr(
@@ -1888,15 +1909,15 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         el(
           'span',
           { className: 'tt-mis-done' },
-          icon('check', 14),
+          icon('check', STATE_ICON_SIZE),
           el('span', { text: tr('Получено', 'Claimed') }),
         ),
       );
     } else {
       const bonusButton = createButton3D({
-        label: tr('Забрать сундук', 'Claim chest'),
+        label: tr('Забрать', 'Claim'),
         scheme: 'green',
-        size: 'sm',
+        size: 'md',
         icon: bonusReady ? 'gift' : undefined,
         disabled: !bonusReady,
         onClick: () => handleClaimBonus(bonusButton.element),
@@ -1924,6 +1945,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       'div',
       {
         className: `tt-mis-bonus${bonusReady ? ' is-ready' : ''}${bonusClaimed ? ' is-claimed' : ''}`,
+        attrs: { title: bonusHintText },
       },
       el(
         'div',
@@ -1938,13 +1960,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           { className: 'tt-mis-bonus__head' },
           el('h3', {
             className: 'tt-mis-bonus__title',
-            text: tr('Ежедневный сундук', 'Daily chest'),
+            text: tr('Бонусный сундук', 'Bonus chest'),
           }),
-        ),
-        el(
-          'div',
-          { className: 'tt-mis-bonus__rewards' },
-          ...createRewardChips(DAILY_BONUS_CHEST_REWARD),
+          el(
+            'div',
+            { className: 'tt-mis-bonus__rewards' },
+            ...createRewardChips(DAILY_BONUS_CHEST_REWARD),
+          ),
         ),
         el(
           'div',
@@ -1952,13 +1974,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           bonusBar,
           el('span', {
             className: 'tt-mis-bonus__label',
-            text: tr(
-              `Выполнено: ${completed} / ${total}`,
-              `Completed: ${completed} / ${total}`,
-            ),
+            text: `${completed} / ${total}`,
           }),
         ),
-        el('p', { className: 'tt-mis-bonus__hint', text: bonusHintText }),
       ),
       bonusAction,
     );
@@ -1982,7 +2000,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   }
 
   function createCalendarDayCard(dayView: CalendarDayView): HTMLElement {
-    const visual = getCalendarRewardVisual(dayView.reward);
+    const tile = getCalendarTileVisual(dayView.reward);
     const isAvailable = dayView.status === 'available';
     const classes = ['tt-mis-cal-day', `is-${dayView.status}`];
     if (dayView.day === WIDE_CALENDAR_DAY) {
@@ -1995,57 +2013,47 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       classes.push('is-today');
     }
     const ariaLabel = buildCalendarDayAria(dayView);
-    const stateIconName: IconName =
-      dayView.status === 'claimed' ? 'check' : isAvailable ? 'gift' : 'lock';
 
     const children: HTMLElement[] = [];
-    if (dayView.isToday) {
-      children.push(
-        el('span', { className: 'tt-mis-cal-day__today', text: tr('Сегодня', 'Today') }),
-      );
-    }
-    children.push(
-      el(
-        'div',
-        { className: 'tt-mis-cal-day__head' },
-        el('span', {
-          className: 'tt-mis-cal-day__num',
-          text: tr(`День ${dayView.day}`, `Day ${dayView.day}`),
-        }),
-        el(
-          'span',
-          { className: 'tt-mis-cal-day__state-icon', attrs: { 'aria-hidden': 'true' } },
-          icon(stateIconName, CALENDAR_STATE_ICON_SIZE),
-        ),
-      ),
-    );
-    children.push(
-      el(
-        'div',
-        { className: 'tt-mis-cal-day__icon', attrs: { 'aria-hidden': 'true' } },
-        icon(visual.icon, CALENDAR_ICON_SIZE),
-      ),
-    );
-    children.push(el('div', { className: 'tt-mis-cal-day__label', text: visual.label }));
-    if (visual.bonus) {
-      children.push(
-        el(
-          'span',
-          {
-            className: 'tt-mis-cal-day__bonus',
-            attrs: { 'aria-label': visual.bonus.title, title: visual.bonus.title },
-          },
-          icon(visual.bonus.icon, CALENDAR_STATE_ICON_SIZE),
-          el('span', { text: visual.bonus.text }),
-        ),
-      );
-    }
     children.push(
       el('span', {
-        className: 'tt-mis-cal-day__status',
-        text: getCalendarDayStatusLabel(dayView.status),
+        className: 'tt-mis-cal-day__num',
+        text: tr(`День ${dayView.day}`, `Day ${dayView.day}`),
       }),
     );
+
+    const iconWrap = el('div', {
+      className: 'tt-mis-cal-day__icon',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    iconWrap.append(icon(tile.icon, CALENDAR_ICON_SIZE));
+    if (dayView.status === 'future') {
+      iconWrap.append(
+        el(
+          'span',
+          { className: 'tt-mis-cal-day__lock' },
+          icon('lock', CALENDAR_LOCK_ICON_SIZE),
+        ),
+      );
+    } else if (dayView.status === 'claimed') {
+      iconWrap.append(
+        el(
+          'span',
+          { className: 'tt-mis-cal-day__check' },
+          icon('check', CALENDAR_CHECK_ICON_SIZE),
+        ),
+      );
+    }
+    children.push(iconWrap);
+
+    const valueEl = el('div', { className: 'tt-mis-cal-day__value' });
+    if (tile.valueIcon) {
+      valueEl.append(icon(tile.valueIcon, CALENDAR_VALUE_ICON_SIZE));
+    }
+    if (tile.value) {
+      valueEl.append(el('span', { text: tile.value }));
+    }
+    children.push(valueEl);
 
     const baseProps = {
       className: classes.join(' '),
@@ -2078,7 +2086,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     calCountEl.classList.toggle('is-ready', state.canClaim);
     clear(calCountEl);
     calCountEl.append(
-      icon(state.canClaim ? 'gift' : 'check', 14),
+      icon(state.canClaim ? 'gift' : 'check', COUNT_ICON_SIZE),
       el('span', { text: `${view.claimedCount} / ${LOGIN_CALENDAR_DAYS}` }),
     );
     const countTitle = state.canClaim

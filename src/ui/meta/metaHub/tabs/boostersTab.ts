@@ -26,10 +26,10 @@ function getBoosterSlotsFullToast(): string {
   );
 }
 
-const SLOT_ICON_SIZE = 28;
-const CARD_ICON_SIZE = 72;
-const BADGE_ICON_SIZE = 14;
-const PRICE_ICON_SIZE = 24;
+const SLOT_ICON_SIZE = 36;
+const CARD_ICON_SIZE = 88;
+const BADGE_ICON_SIZE = 18;
+const PRICE_ICON_SIZE = 28;
 
 /** Цветные SVG-иконки бустеров из общего набора ICON_NAMES. */
 const BOOSTER_ICONS: Readonly<Record<BoosterId, IconName>> = {
@@ -56,7 +56,7 @@ const BOOSTERS_CSS = `
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -71,7 +71,7 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 12px;
   flex: 0 0 auto;
   flex-wrap: wrap;
   min-width: 0;
@@ -79,7 +79,7 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__title {
   margin: 0;
   color: #ffffff;
-  font-size: clamp(20px, 2.6vw, 30px);
+  font-size: clamp(24px, 2.8vw, 36px);
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: 0.03em;
@@ -90,15 +90,16 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__slots-wrap {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
 .tt-metahub-boost__slots-label {
   color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 16px);
-  font-weight: 900;
+  font-size: 20px;
+  font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
@@ -112,20 +113,23 @@ const BOOSTERS_CSS = `
   gap: 6px;
 }
 .tt-metahub-boost__slot {
+  --boost-accent: #94a3b8;
+  --boost-glow: rgba(148, 163, 184, 0.22);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(38px, 5.2vh, 50px);
-  height: clamp(38px, 5.2vh, 50px);
-  padding: 4px;
+  width: 52px;
+  height: 52px;
+  padding: 6px;
   border: 0;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(78, 44, 156, 0.95), rgba(24, 12, 58, 0.96));
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
   box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.55),
-    0 6px 10px rgba(5, 2, 20, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.22);
+    0 4px 0 #0f172a,
+    0 6px 10px rgba(2, 6, 23, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 2px rgba(148, 163, 184, 0.28);
   color: #ffffff;
   cursor: pointer;
   transition:
@@ -141,11 +145,12 @@ const BOOSTERS_CSS = `
   height: 100%;
 }
 .tt-metahub-boost__slot.is-filled {
-  background: linear-gradient(180deg, #8b5cf6 0%, #5b21b6 100%);
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
   box-shadow:
-    0 4px 0 #3f1a8a,
-    0 6px 10px rgba(5, 2, 20, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 4px 0 #0f172a,
+    0 0 12px var(--boost-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 2px var(--boost-accent);
 }
 .tt-metahub-boost__slot.is-empty {
   cursor: default;
@@ -153,7 +158,7 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__slot.is-empty svg {
   width: 55%;
   height: 55%;
-  opacity: 0.78;
+  opacity: 0.72;
 }
 .tt-metahub-boost__slot:disabled {
   opacity: 1;
@@ -164,8 +169,9 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__slot:not(:disabled):active {
   transform: translateY(3px);
   box-shadow:
-    0 1px 0 #3f1a8a,
-    inset 0 2px 0 rgba(255, 255, 255, 0.3);
+    0 1px 0 #0f172a,
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 0 0 2px var(--boost-accent);
 }
 .tt-metahub-boost__slot:focus-visible {
   outline: 3px solid #ffffff;
@@ -174,9 +180,44 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__shop.tt-btn {
   margin-left: auto;
   flex: 0 0 auto;
+  min-height: 58px;
+  height: 58px;
+  padding: 8px 16px;
+  gap: 8px;
+  border-radius: 12px;
+  font-size: 20px;
+  letter-spacing: 0.02em;
 }
 
-/* --- Сетка карточек -------------------------------------------------------- */
+/* --- Акценты бустеров (сланцевые карточки + цветные иконки) -------------- */
+
+.tt-metahub-boost__card[data-booster="armor_plate"],
+.tt-metahub-boost__slot[data-booster="armor_plate"] {
+  --boost-accent: #60a5fa;
+  --boost-glow: rgba(96, 165, 250, 0.28);
+}
+.tt-metahub-boost__card[data-booster="double_tank"],
+.tt-metahub-boost__slot[data-booster="double_tank"] {
+  --boost-accent: #fbbf24;
+  --boost-glow: rgba(251, 191, 36, 0.26);
+}
+.tt-metahub-boost__card[data-booster="laser_ballistics"],
+.tt-metahub-boost__slot[data-booster="laser_ballistics"] {
+  --boost-accent: #22d3ee;
+  --boost-glow: rgba(34, 211, 238, 0.26);
+}
+.tt-metahub-boost__card[data-booster="super_charge"],
+.tt-metahub-boost__slot[data-booster="super_charge"] {
+  --boost-accent: #f87171;
+  --boost-glow: rgba(248, 113, 113, 0.28);
+}
+.tt-metahub-boost__card[data-booster="repair_kit"],
+.tt-metahub-boost__slot[data-booster="repair_kit"] {
+  --boost-accent: #4ade80;
+  --boost-glow: rgba(74, 222, 128, 0.26);
+}
+
+/* --- Список карточек ------------------------------------------------------- */
 
 .tt-metahub-boost__scroll {
   display: flex;
@@ -188,9 +229,9 @@ const BOOSTERS_CSS = `
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 6px 4px 10px;
+  padding: 4px 4px 6px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 .tt-metahub-boost__scroll::-webkit-scrollbar {
   width: 8px;
@@ -198,7 +239,7 @@ const BOOSTERS_CSS = `
 }
 .tt-metahub-boost__scroll::-webkit-scrollbar-thumb {
   border-radius: 6px;
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(148, 163, 184, 0.42);
 }
 .tt-metahub-boost__scroll::-webkit-scrollbar-track {
   background: transparent;
@@ -206,100 +247,91 @@ const BOOSTERS_CSS = `
 
 .tt-metahub-boost__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: minmax(min-content, 1fr);
   align-items: stretch;
   align-content: stretch;
-  flex: 1 1 auto;
-  gap: 12px;
+  flex: 1 0 auto;
+  gap: 8px;
   min-width: 0;
 }
 
 .tt-metahub-boost__card {
-  --tt-boost-edge: #3f1a8a;
+  --boost-accent: #60a5fa;
+  --boost-glow: rgba(96, 165, 250, 0.26);
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "media body side";
+  align-items: center;
+  gap: 12px;
   min-width: 0;
-  min-height: 0;
-  padding: 10px 10px 12px;
-  border: 0;
-  border-radius: 14px;
-  overflow: hidden;
+  min-height: 104px;
+  padding: 4px 12px 4px 10px;
+  border-radius: 12px;
   color: #ffffff;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(165deg, #8b5cf6 0%, #6d28d9 62%, #5b21b6 100%);
+  background: rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 6px 0 var(--tt-boost-edge),
-    0 12px 20px rgba(8, 3, 28, 0.42),
-    inset 0 3px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.16);
+    inset 5px 0 0 var(--boost-accent),
+    0 6px 16px rgba(2, 6, 23, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition:
     transform 0.12s ease,
     box-shadow 0.12s ease,
     filter 0.12s ease;
 }
-.tt-metahub-boost__card[data-booster="armor_plate"] {
-  --tt-boost-edge: #172554;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(165deg, #60a5fa 0%, #2563eb 62%, #1e3a8a 100%);
-}
-.tt-metahub-boost__card[data-booster="double_tank"] {
-  --tt-boost-edge: #7c2d12;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(165deg, #fbbf24 0%, #f97316 58%, #c2410c 100%);
-}
-.tt-metahub-boost__card[data-booster="laser_ballistics"] {
-  --tt-boost-edge: #075985;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(165deg, #22d3ee 0%, #0284c7 60%, #075985 100%);
-}
-.tt-metahub-boost__card[data-booster="super_charge"] {
-  --tt-boost-edge: #3b0764;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(165deg, #c084fc 0%, #7c3aed 58%, #4c1d95 100%);
-}
-.tt-metahub-boost__card[data-booster="repair_kit"] {
-  --tt-boost-edge: #14532d;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(165deg, #4ade80 0%, #16a34a 60%, #14532d 100%);
-}
 .tt-metahub-boost__card.is-equipped {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow:
-    0 0 0 4px #fde047,
-    0 6px 0 var(--tt-boost-edge),
-    0 14px 22px rgba(8, 3, 28, 0.45),
-    inset 0 3px 0 rgba(255, 255, 255, 0.42);
+    inset 5px 0 0 var(--boost-accent),
+    0 0 0 3px #fde047,
+    0 8px 18px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-.tt-metahub-boost__top {
+.tt-metahub-boost__media {
+  grid-area: media;
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 28px;
+  justify-content: center;
   flex: 0 0 auto;
 }
+.tt-metahub-boost__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  padding: 2px;
+  border: 2px solid var(--boost-accent);
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 32%, #1e293b 0%, #0f172a 78%);
+  box-shadow:
+    0 0 16px var(--boost-glow),
+    inset 0 2px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -8px 14px rgba(2, 6, 23, 0.5);
+}
+.tt-metahub-boost__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .tt-metahub-boost__count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 46px;
-  padding: 3px 10px;
-  border-radius: 8px;
-  background: rgba(15, 8, 40, 0.72);
+  min-width: 44px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.92);
   color: #ffffff;
-  font-size: clamp(15px, 1.7vw, 19px);
+  font-size: 28px;
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.01em;
@@ -307,25 +339,98 @@ const BOOSTERS_CSS = `
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
-    0 2px 0 rgba(8, 3, 28, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 3px 0 rgba(2, 6, 23, 0.55),
+    inset 0 0 0 2px rgba(148, 163, 184, 0.35);
 }
 .tt-metahub-boost__count.is-empty {
+  background: rgba(127, 29, 29, 0.82);
+  box-shadow:
+    0 3px 0 rgba(2, 6, 23, 0.55),
+    inset 0 0 0 2px rgba(248, 113, 113, 0.55);
+}
+
+.tt-metahub-boost__body {
+  grid-area: body;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+.tt-metahub-boost__name {
+  margin: 0;
   color: #ffffff;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+.tt-metahub-boost__effect {
+  display: block;
+  max-width: 100%;
+  color: #ffffff;
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+
+.tt-metahub-boost__side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+.tt-metahub-boost__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  flex: 0 0 auto;
+}
+.tt-metahub-boost__price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+.tt-metahub-boost__price svg {
+  display: block;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+}
+.tt-metahub-boost__price.is-short {
+  color: #fca5a5;
 }
 .tt-metahub-boost__badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 3px 9px;
+  padding: 3px 8px;
   border-radius: 8px;
   background: linear-gradient(180deg, #a3e635 0%, #65a30d 100%);
   color: #ffffff;
-  font-size: clamp(12px, 1.3vw, 14px);
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
@@ -336,118 +441,32 @@ const BOOSTERS_CSS = `
 .tt-metahub-boost__badge svg {
   display: block;
   flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
 }
 .tt-metahub-boost__badge[hidden] {
   display: none;
 }
 
-.tt-metahub-boost__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: clamp(48px, 16vh, 128px);
-  height: clamp(48px, 16vh, 128px);
-  margin: 0 auto;
-  border-radius: 12px;
-  background: radial-gradient(
-    circle at 50% 36%,
-    rgba(255, 255, 255, 0.42),
-    rgba(255, 255, 255, 0.08) 55%,
-    rgba(255, 255, 255, 0) 72%
-  );
-  filter: drop-shadow(0 5px 5px rgba(8, 3, 28, 0.35));
-}
-.tt-metahub-boost__icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.tt-metahub-boost__name {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  min-height: 2.2em;
-  color: #ffffff;
-  font-size: clamp(13px, 1.4vw, 18px);
-  font-weight: 900;
-  line-height: 1.08;
-  letter-spacing: 0.02em;
-  text-align: center;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  overflow-wrap: anywhere;
-}
-
-.tt-metahub-boost__effect {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  max-width: 100%;
-  padding: 4px 10px;
-  overflow: hidden;
-  border-radius: 10px;
-  background: rgba(20, 12, 36, 0.56);
-  color: #ffffff;
-  font-size: clamp(14px, 1.5vw, 19px);
-  font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.02em;
-  text-align: center;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-  box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.35),
-    0 1px 0 rgba(255, 255, 255, 0.16);
-}
-
-.tt-metahub-boost__price {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: #ffffff;
-  font-size: clamp(17px, 2vw, 24px);
-  font-weight: 900;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-}
-.tt-metahub-boost__price svg {
-  display: block;
-  flex: 0 0 auto;
-  width: clamp(20px, 2.4vw, 28px);
-  height: clamp(20px, 2.4vw, 28px);
-}
-.tt-metahub-boost__price.is-short {
-  color: #ffffff;
-}
-
 .tt-metahub-boost__actions {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   gap: 8px;
   width: 100%;
+  min-width: 0;
 }
 .tt-metahub-boost__btn.tt-btn {
-  width: 100%;
-  min-height: 40px;
-  padding: 7px 8px;
+  min-height: 58px;
+  height: 58px;
+  padding: 8px 10px;
   gap: 6px;
   border-radius: 12px;
-  font-size: clamp(12px, 1.15vw, 15px);
+  font-size: 20px;
   letter-spacing: 0.02em;
   box-shadow:
     0 4px 0 var(--tt-btn-edge),
-    0 7px 10px rgba(8, 3, 28, 0.4),
+    0 7px 12px rgba(2, 6, 23, 0.38),
     inset 0 2px 0 rgba(255, 255, 255, 0.4),
     inset 0 -2px 0 rgba(0, 0, 0, 0.16);
 }
@@ -455,209 +474,175 @@ const BOOSTERS_CSS = `
   transform: translateY(3px);
   box-shadow:
     0 1px 0 var(--tt-btn-edge),
-    0 2px 5px rgba(8, 3, 28, 0.4),
+    0 2px 5px rgba(2, 6, 23, 0.38),
     inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
-
-/* --- Узкая область контента (мобильный ландшафт / сайдбар) ---------------- */
-
-@container (max-width: 619px) {
-  .tt-metahub-boost__head {
-    gap: 6px;
-  }
-  .tt-metahub-boost__title {
-    font-size: 16px;
-  }
-  .tt-metahub-boost__slots-wrap {
-    gap: 5px;
-  }
-  .tt-metahub-boost__slots-label {
-    font-size: 12px;
-  }
-  .tt-metahub-boost__slots {
-    gap: 4px;
-  }
-  .tt-metahub-boost__slot {
-    width: 30px;
-    height: 30px;
-    padding: 3px;
-    border-radius: 10px;
-    box-shadow:
-      0 3px 0 rgba(8, 3, 28, 0.55),
-      inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  }
-  .tt-metahub-boost__shop.tt-btn {
-    min-height: 32px;
-    padding: 5px 9px;
-    gap: 4px;
-    border-radius: 10px;
-    font-size: 12px;
-  }
-  .tt-metahub-boost__shop.tt-btn .tt-btn__icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .tt-metahub-boost__scroll {
-    padding: 4px 2px 6px;
-  }
-  .tt-metahub-boost__grid {
-    gap: 8px;
-  }
-  .tt-metahub-boost__card {
-    gap: 4px;
-    padding: 7px 7px 9px;
-    border-radius: 14px;
-  }
-  .tt-metahub-boost__top {
-    min-height: 24px;
-    gap: 4px;
-  }
-  .tt-metahub-boost__count {
-    min-width: 36px;
-    padding: 2px 8px;
-    font-size: 14px;
-  }
-  .tt-metahub-boost__badge {
-    gap: 3px;
-    padding: 2px 7px;
-    font-size: 11px;
-  }
-  .tt-metahub-boost__badge svg {
-    width: 11px;
-    height: 11px;
-  }
-  .tt-metahub-boost__icon {
-    width: 48px;
-    height: 48px;
-  }
-  .tt-metahub-boost__name {
-    font-size: 12px;
-    min-height: 2.1em;
-  }
-  .tt-metahub-boost__effect {
-    padding: 3px 7px;
-    border-radius: 8px;
-    font-size: 12px;
-  }
-  .tt-metahub-boost__price {
-    gap: 4px;
-    font-size: 15px;
-  }
-  .tt-metahub-boost__price svg {
-    width: 17px;
-    height: 17px;
-  }
-  .tt-metahub-boost__actions {
-    gap: 6px;
-  }
-  .tt-metahub-boost__btn.tt-btn {
-    min-height: 32px;
-    padding: 5px 6px;
-    border-radius: 10px;
-    font-size: 12px;
-    letter-spacing: 0;
-    box-shadow:
-      0 3px 0 var(--tt-btn-edge),
-      0 5px 8px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.38);
-  }
+.tt-metahub-boost__btn--equip {
+  flex: 1 1 auto;
+  min-width: 164px;
+}
+.tt-metahub-boost__btn--buy {
+  flex: 0 0 auto;
+  min-width: 92px;
 }
 
-/* --- Низкий ландшафт (640x360) -------------------------------------------- */
+/* --- Низкий ландшафт (640x360, 844x390) ----------------------------------- */
 
 @media (max-height: 460px) {
   .tt-metahub-boost {
     gap: 6px;
   }
   .tt-metahub-boost__head {
-    gap: 6px;
+    gap: 6px 8px;
   }
   .tt-metahub-boost__title {
-    font-size: 18px;
+    font-size: 24px;
   }
   .tt-metahub-boost__slots-label {
-    font-size: 12px;
+    font-size: 20px;
+  }
+  .tt-metahub-boost__slots {
+    gap: 4px;
   }
   .tt-metahub-boost__slot {
-    width: 34px;
-    height: 34px;
-    padding: 3px;
-    border-radius: 10px;
+    width: 48px;
+    height: 48px;
+    padding: 5px;
+    border-radius: 12px;
   }
   .tt-metahub-boost__shop.tt-btn {
-    min-height: 34px;
-    padding: 5px 10px;
-    font-size: 12px;
+    height: 58px;
+    min-height: 58px;
+    padding: 8px 12px;
+    font-size: 20px;
   }
   .tt-metahub-boost__scroll {
-    padding: 3px 2px 5px;
+    padding: 3px 3px 5px;
   }
   .tt-metahub-boost__grid {
     gap: 8px;
   }
   .tt-metahub-boost__card {
-    gap: 4px;
-    padding: 6px 7px 8px;
-    border-radius: 14px;
-    box-shadow:
-      0 4px 0 var(--tt-boost-edge),
-      0 8px 12px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.32);
-  }
-  .tt-metahub-boost__card.is-equipped {
-    box-shadow:
-      0 0 0 3px #fde047,
-      0 4px 0 var(--tt-boost-edge),
-      0 9px 14px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.4);
+    gap: 10px;
+    min-height: 104px;
+    padding: 4px 10px;
+    border-radius: 12px;
   }
   .tt-metahub-boost__top {
-    min-height: 22px;
+    min-height: 28px;
   }
   .tt-metahub-boost__count {
-    min-width: 36px;
-    padding: 2px 7px;
-    font-size: 13px;
+    min-width: 44px;
+    padding: 1px 7px;
+    font-size: 28px;
   }
   .tt-metahub-boost__badge {
-    padding: 2px 6px;
-    font-size: 11px;
+    padding: 3px 7px;
+    font-size: 16px;
+  }
+  .tt-metahub-boost__badge svg {
+    width: 18px;
+    height: 18px;
   }
   .tt-metahub-boost__icon {
-    width: 44px;
-    height: 44px;
+    width: 96px;
+    height: 96px;
   }
   .tt-metahub-boost__name {
-    min-height: 2em;
-    font-size: 12px;
+    font-size: 22px;
   }
   .tt-metahub-boost__effect {
-    padding: 3px 7px;
-    border-radius: 8px;
-    font-size: 12px;
+    font-size: 28px;
   }
   .tt-metahub-boost__price {
-    gap: 4px;
-    font-size: 15px;
+    gap: 6px;
+    font-size: 28px;
   }
   .tt-metahub-boost__price svg {
-    width: 17px;
-    height: 17px;
+    width: 28px;
+    height: 28px;
   }
   .tt-metahub-boost__actions {
-    gap: 6px;
+    gap: 8px;
   }
   .tt-metahub-boost__btn.tt-btn {
-    min-height: 32px;
-    padding: 5px 6px;
-    border-radius: 10px;
-    font-size: 12px;
-    letter-spacing: 0;
-    box-shadow:
-      0 3px 0 var(--tt-btn-edge),
-      0 5px 8px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.38);
+    height: 58px;
+    min-height: 58px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    font-size: 20px;
+    letter-spacing: 0.02em;
+  }
+}
+
+/* --- Узкая область контента (мобильный ландшафт / сайдбар) ---------------- */
+
+@container (max-width: 600px) {
+  .tt-metahub-boost__head {
+    gap: 6px 8px;
+  }
+  .tt-metahub-boost__title {
+    font-size: 24px;
+  }
+  .tt-metahub-boost__slots-wrap {
+    gap: 6px;
+  }
+  .tt-metahub-boost__slots {
+    gap: 4px;
+  }
+  .tt-metahub-boost__slot {
+    width: 46px;
+    height: 46px;
+    padding: 5px;
+    border-radius: 12px;
+  }
+  .tt-metahub-boost__shop.tt-btn {
+    padding: 8px 12px;
+  }
+  .tt-metahub-boost__scroll {
+    padding: 4px 3px 6px;
+  }
+  .tt-metahub-boost__card {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "media body"
+      "media top"
+      "actions actions";
+    gap: 6px 10px;
+    padding: 10px;
+  }
+  .tt-metahub-boost__media {
+    align-self: center;
+  }
+  .tt-metahub-boost__body {
+    align-self: center;
+  }
+  .tt-metahub-boost__effect {
+    font-size: 28px;
+  }
+  .tt-metahub-boost__side {
+    display: contents;
+  }
+  .tt-metahub-boost__top {
+    grid-area: top;
+    align-self: center;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+  .tt-metahub-boost__actions {
+    grid-area: actions;
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  }
+  .tt-metahub-boost__btn.tt-btn {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@container (max-width: 340px) {
+  .tt-metahub-boost__actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -665,24 +650,21 @@ const BOOSTERS_CSS = `
 
 @media (min-width: 1280px) and (min-height: 720px) {
   .tt-metahub-boost {
-    gap: 12px;
-  }
-  .tt-metahub-boost__grid {
-    gap: 14px;
+    gap: 10px;
   }
   .tt-metahub-boost__card {
-    padding: 12px 12px 14px;
-    border-radius: 14px;
+    gap: 14px;
+    padding: 4px 14px 4px 12px;
   }
-  .tt-metahub-boost__btn.tt-btn {
-    min-height: 44px;
-    font-size: 15px;
+  .tt-metahub-boost__effect {
+    font-size: 32px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tt-metahub-boost__slot,
-  .tt-metahub-boost__card {
+  .tt-metahub-boost__card,
+  .tt-metahub-boost__btn.tt-btn {
     transition: none;
   }
   .tt-metahub-boost__slot:not(:disabled):active,
@@ -822,7 +804,7 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
   const shopButton = createButton3D({
     label: tr('Магазин', 'Shop'),
     scheme: 'blue',
-    size: 'sm',
+    size: 'md',
     icon: 'shop',
     className: 'tt-metahub-boost__shop',
     onClick: () => {
@@ -922,13 +904,13 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
       el('span', { text: tr('Надет', 'Equipped') }),
     );
     equippedBadgeEl.hidden = true;
-    const top = el('div', { className: 'tt-metahub-boost__top' }, countEl, equippedBadgeEl);
 
     const iconWrap = el(
       'div',
       { className: 'tt-metahub-boost__icon', attrs: { 'aria-hidden': 'true' } },
       icon(BOOSTER_ICONS[def.id], CARD_ICON_SIZE),
     );
+    const media = el('div', { className: 'tt-metahub-boost__media' }, iconWrap, countEl);
 
     const nameEl = el('h3', { className: 'tt-metahub-boost__name', text: def.title });
     const effectEl = el('div', {
@@ -936,6 +918,8 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
       text: getEffectShort(def),
       attrs: { title: def.description },
     });
+    const body = el('div', { className: 'tt-metahub-boost__body' }, nameEl, effectEl);
+
     const priceText = formatCoins(price);
     const priceEl = el(
       'div',
@@ -946,18 +930,19 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
       icon('coin', PRICE_ICON_SIZE),
       el('span', { text: formatNumber(price) }),
     );
+    const top = el('div', { className: 'tt-metahub-boost__top' }, priceEl, equippedBadgeEl);
 
     const equipButton = createButton3D({
       label: tr('Экипировать', 'Equip'),
       scheme: 'blue',
-      size: 'sm',
+      size: 'md',
       className: 'tt-metahub-boost__btn tt-metahub-boost__btn--equip',
       onClick: () => handleToggleBooster(def),
     });
     const buyButton = createButton3D({
       label: tr('Купить', 'Buy'),
       scheme: 'green',
-      size: 'sm',
+      size: 'md',
       className: 'tt-metahub-boost__btn tt-metahub-boost__btn--buy',
       onClick: () => handleBuyBooster(def),
     });
@@ -967,6 +952,7 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
       equipButton.element,
       buyButton.element,
     );
+    const side = el('div', { className: 'tt-metahub-boost__side' }, top, actions);
 
     const element = el(
       'article',
@@ -975,12 +961,9 @@ export function mountBoostersTab(container: HTMLElement, ctx: ScreenContext): Sc
         dataset: { booster: def.id },
         attrs: { title: def.description },
       },
-      top,
-      iconWrap,
-      nameEl,
-      effectEl,
-      priceEl,
-      actions,
+      media,
+      body,
+      side,
     );
 
     return { def, price, element, countEl, equippedBadgeEl, priceEl, equipButton, buyButton };

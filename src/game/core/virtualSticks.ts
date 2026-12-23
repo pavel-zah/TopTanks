@@ -26,6 +26,8 @@ export interface AimStickOptions {
   maxAngle: number;
   minPower: number;
   maxPower: number;
+  /** Направление взгляда танка: +1 — вправо (P1), −1 — влево (P2, зеркально). */
+  facing?: 1 | -1;
 }
 
 /** Результат отклонения правого стика: угол (градусы) и сила прицела. */
@@ -107,9 +109,10 @@ export function stickMoveDirection(
 }
 
 /**
- * Вектор правого стика → прицел: направление отклонения даёт угол (в пределах
+ * Вектор правого стика → прицел: направление отклонения даёт угол возвышения (в пределах
  * minAngle..maxAngle, в т.ч. отрицательный minAngle для хитскана), длина — силу
- * minPower..maxPower. Внутри мёртвой зоны возвращается null (прицел не меняется).
+ * minPower..maxPower. Для facing −1 (P2) горизонталь зеркалируется. Внутри мёртвой зоны
+ * возвращается null (прицел не меняется).
  */
 export function aimFromStick(
   dx: number,
@@ -124,10 +127,14 @@ export function aimFromStick(
   const minAngle = Math.min(angleA, angleB);
   const maxAngle = Math.max(angleA, angleB);
   // Экранный Y растёт вниз, поэтому для математического угла вверх берём -dy.
+  // Для P2 управление зеркалируется по facing: «к врагу» (влево) поднимает ствол.
   // Нормализуем -0, чтобы толчок ровно влево давал +180°, а не -180°.
+  const facing = options.facing === -1 ? -1 : 1;
+  const rawDx = finiteOr(dx, 0);
   const rawDy = finiteOr(dy, 0);
+  const localDx = rawDx === 0 ? 0 : facing * rawDx;
   const up = rawDy === 0 ? 0 : -rawDy;
-  const rawAngle = (Math.atan2(up, finiteOr(dx, 0)) * 180) / Math.PI;
+  const rawAngle = (Math.atan2(up, localDx) * 180) / Math.PI;
   const angle = clamp(rawAngle, minAngle, maxAngle);
 
   const powerA = finiteOr(options.minPower, 0);
@@ -172,12 +179,13 @@ export function stickOffsetFromAim(
   const ratio =
     span > 0 ? clamp((finiteOr(power, minPower) - minPower) / span, 0, 1) : 0;
 
+  const facing = options.facing === -1 ? -1 : 1;
   const radius = Math.max(0, finiteOr(options.maxRadius, 0));
   if (radius <= 0) return { dx: 0, dy: 0 };
   const dz = clamp(finiteOr(options.deadZone, 0), 0, 0.95);
   const magnitude = dz + ratio * (1 - dz);
   const radians = (angle * Math.PI) / 180;
-  const dx = Math.cos(radians) * magnitude * radius;
+  const dx = facing * Math.cos(radians) * magnitude * radius;
   const dy = -Math.sin(radians) * magnitude * radius;
   return {
     dx: dx === 0 ? 0 : dx,

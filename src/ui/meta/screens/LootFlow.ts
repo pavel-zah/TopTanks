@@ -1,5 +1,5 @@
 // Loot Flow (S7): 3-шаговая анимация победы/поражения и открытия сундуков.
-// Чистый DOM/CSS поверх #meta-modals: фиолетово-золотая карточка победы,
+// Чистый DOM/CSS поверх #meta-modals: сланцевая карточка победы,
 // три карты ?, CSS 3D-переворот с каскадом и вспышками, награды из LootCard.
 
 import {
@@ -49,9 +49,9 @@ const CARD_REVEAL_SETTLE_MS = 640;
 const UNAVAILABLE_AUTO_CLOSE_MS = 1600;
 
 const MAX_LOOT_CARDS = 3;
-const CHEST_ICON_SIZE = 104;
-const SKULL_ICON_SIZE = 60;
-const LOOT_AVATAR_SIZE = 96;
+const CHEST_ICON_SIZE = 140;
+const SKULL_ICON_SIZE = 88;
+const LOOT_AVATAR_SIZE = 112;
 
 function getAvatarRarityLabel(rarity: AvatarRarity): string {
   switch (rarity) {
@@ -66,71 +66,71 @@ function getAvatarRarityLabel(rarity: AvatarRarity): string {
   }
 }
 
-// Цвета карт по порядку: розовая, синяя, розовая (намёк на редкость).
+// Цвета карт по порядку: золотая, синяя, золотая (намёк на редкость).
+// Тон 'pink' сохранён как имя класса, но оформлен в золотой семантической гамме.
 const CARD_TONES: readonly ('pink' | 'blue')[] = ['pink', 'blue', 'pink'];
 
 const LOOT_CSS = `
 .tt-modal-backdrop.tt-loot-backdrop {
   background:
-    radial-gradient(circle at 50% 38%, rgba(192, 132, 252, 0.34), transparent 58%),
-    radial-gradient(circle at 50% 38%, rgba(232, 121, 249, 0.18), transparent 36%),
-    repeating-linear-gradient(
-      135deg,
-      rgba(196, 181, 253, 0.1) 0 10px,
-      rgba(196, 181, 253, 0) 10px 26px
-    ),
-    rgba(10, 4, 28, 0.86);
+    radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.16), transparent 58%),
+    radial-gradient(circle at 50% 40%, rgba(253, 224, 71, 0.1), transparent 42%),
+    rgba(10, 15, 26, 0.88);
 }
 
 .tt-modal.tt-loot-modal {
-  width: min(600px, 100%);
-  padding: 12px 14px 14px;
-  border-color: rgba(196, 181, 253, 0.45);
+  width: min(760px, 100%);
+  min-width: 0;
+  padding: 18px 20px 20px;
+  border: 2px solid rgba(148, 163, 184, 0.34);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
+  box-shadow:
+    0 24px 60px rgba(2, 6, 23, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tt-modal.tt-loot-modal--win {
   background:
-    radial-gradient(90% 70% at 50% 0%, rgba(253, 224, 71, 0.2), transparent 62%),
-    linear-gradient(
-      180deg,
-      rgba(99, 56, 190, 0.82) 0%,
-      rgba(45, 21, 104, 0.97) 46%,
-      rgba(22, 10, 56, 0.99) 100%
-    );
-  border-color: rgba(253, 224, 71, 0.62);
+    radial-gradient(90% 65% at 50% 0%, rgba(250, 204, 21, 0.2), transparent 62%),
+    linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
+  border-color: rgba(250, 204, 21, 0.55);
   box-shadow:
-    0 24px 60px rgba(4, 2, 18, 0.7),
-    0 0 0 1px rgba(253, 224, 71, 0.2),
-    0 0 34px rgba(253, 224, 71, 0.22),
-    inset 0 2px 0 rgba(255, 255, 255, 0.2);
+    0 24px 60px rgba(2, 6, 23, 0.7),
+    0 0 0 1px rgba(250, 204, 21, 0.16),
+    0 0 34px rgba(250, 204, 21, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12);
 }
 
 .tt-modal.tt-loot-modal--lose {
   background:
-    radial-gradient(90% 70% at 50% 0%, rgba(248, 113, 113, 0.18), transparent 62%),
-    linear-gradient(
-      180deg,
-      rgba(88, 45, 150, 0.82) 0%,
-      rgba(37, 17, 86, 0.97) 46%,
-      rgba(18, 8, 46, 0.99) 100%
-    );
+    radial-gradient(90% 65% at 50% 0%, rgba(248, 113, 113, 0.18), transparent 62%),
+    linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
   border-color: rgba(248, 113, 113, 0.5);
+  box-shadow:
+    0 24px 60px rgba(2, 6, 23, 0.7),
+    0 0 0 1px rgba(248, 113, 113, 0.14),
+    0 0 28px rgba(248, 113, 113, 0.14),
+    inset 0 2px 0 rgba(255, 255, 255, 0.1);
 }
 
 .tt-modal.tt-loot-modal--chest {
-  border-color: rgba(196, 181, 253, 0.55);
+  background:
+    radial-gradient(90% 65% at 50% 0%, rgba(56, 189, 248, 0.18), transparent 62%),
+    linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
+  border-color: rgba(56, 189, 248, 0.5);
   box-shadow:
-    0 24px 60px rgba(4, 2, 18, 0.7),
-    0 0 0 1px rgba(20, 8, 50, 0.6),
-    0 0 28px rgba(168, 85, 247, 0.24),
-    inset 0 2px 0 rgba(255, 255, 255, 0.16);
+    0 24px 60px rgba(2, 6, 23, 0.7),
+    0 0 0 1px rgba(56, 189, 248, 0.14),
+    0 0 28px rgba(56, 189, 248, 0.16),
+    inset 0 2px 0 rgba(255, 255, 255, 0.1);
 }
 
 .tt-loot-flow {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
   padding: 2px 0;
   text-align: center;
@@ -141,25 +141,31 @@ const LOOT_CSS = `
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  padding: 7px 34px;
+  padding: 10px 36px;
+  border-radius: 12px;
   color: #ffffff;
-  background: linear-gradient(180deg, #fef08a 0%, #fbbf24 56%, #d97706 100%);
-  font-size: clamp(20px, 4vw, 30px);
-  font-weight: 800;
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 900;
   line-height: 1;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%, 14px 50%);
-  filter: drop-shadow(0 3px 0 #92400e) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
+  text-shadow: 0 2px 0 rgba(69, 26, 3, 0.65);
+  box-shadow:
+    0 5px 0 #78350f,
+    0 10px 20px rgba(2, 6, 23, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.32);
   animation: tt-loot-ribbon-in 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
 
 .tt-loot-ribbon--lose {
   color: #ffffff;
-  background: linear-gradient(180deg, #fca5a5 0%, #ef4444 55%, #991b1b 100%);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  filter: drop-shadow(0 3px 0 #7f1d1d) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  text-shadow: 0 2px 0 rgba(69, 10, 10, 0.65);
+  box-shadow:
+    0 5px 0 #7f1d1d,
+    0 10px 20px rgba(2, 6, 23, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 
 .tt-loot-chest-stage {
@@ -168,18 +174,18 @@ const LOOT_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 150px;
-  height: 130px;
+  width: 200px;
+  height: 180px;
   margin: 2px 0;
 }
 
 .tt-loot-rays {
   position: absolute;
-  inset: -14px;
+  inset: -8px;
   border-radius: 12px;
   background: repeating-conic-gradient(
     from 0deg,
-    rgba(253, 224, 71, 0.5) 0 9deg,
+    rgba(253, 224, 71, 0.34) 0 9deg,
     rgba(253, 224, 71, 0) 9deg 24deg
   );
   -webkit-mask-image: radial-gradient(circle, #000 0 24%, transparent 68%);
@@ -190,13 +196,13 @@ const LOOT_CSS = `
 
 .tt-loot-halo {
   position: absolute;
-  width: 118px;
-  height: 118px;
+  width: 160px;
+  height: 160px;
   border-radius: 12px;
   background: radial-gradient(
     circle,
-    rgba(253, 224, 71, 0.55),
-    rgba(217, 70, 239, 0.24) 48%,
+    rgba(253, 224, 71, 0.5),
+    rgba(56, 189, 248, 0.2) 48%,
     transparent 70%
   );
   animation: tt-loot-halo-pulse 1.5s ease-in-out infinite;
@@ -207,9 +213,9 @@ const LOOT_CSS = `
   position: relative;
   z-index: 1;
   display: inline-flex;
-  width: 104px;
-  height: 104px;
-  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45));
+  width: 140px;
+  height: 140px;
+  filter: drop-shadow(0 10px 16px rgba(2, 6, 23, 0.5));
   animation: tt-loot-chest-pulse 1.4s ease-in-out infinite;
 }
 
@@ -225,58 +231,58 @@ const LOOT_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 92px;
-  height: 92px;
+  width: 124px;
+  height: 124px;
   border: 2px solid rgba(248, 113, 113, 0.5);
   border-radius: 12px;
   background: radial-gradient(
     circle at 50% 35%,
-    rgba(248, 113, 113, 0.38),
-    rgba(46, 16, 101, 0.86) 68%
+    rgba(248, 113, 113, 0.36),
+    rgba(15, 23, 42, 0.95) 70%
   );
   color: #ffffff;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.16),
-    0 8px 18px rgba(8, 3, 28, 0.42);
+    inset 0 2px 0 rgba(255, 255, 255, 0.14),
+    0 8px 18px rgba(2, 6, 23, 0.5);
 }
 
 .tt-loot-emblem svg {
   display: block;
-  width: 54px;
-  height: 54px;
+  width: 88px;
+  height: 88px;
 }
 
 .tt-loot-heading {
   margin: 0;
   color: #ffffff;
-  font-size: clamp(16px, 2.6vw, 22px);
-  font-weight: 800;
+  font-size: clamp(24px, 3.2vw, 30px);
+  font-weight: 900;
   line-height: 1.1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
   overflow-wrap: anywhere;
 }
 
 .tt-loot-hint {
   margin: 0;
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: clamp(18px, 2.2vw, 22px);
+  font-weight: 800;
   line-height: 1.3;
   text-align: center;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .tt-loot-hint--error {
-  color: #ffffff;
+  color: #fecaca;
 }
 
 .tt-loot-summary {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
 }
@@ -286,32 +292,32 @@ const LOOT_CSS = `
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .tt-loot-reward-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px 3px 5px;
-  border: 0;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  gap: 8px;
+  padding: 8px 16px 8px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.2;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  font-size: clamp(28px, 3vw, 32px);
+  font-weight: 900;
+  line-height: 1.1;
+  text-shadow: 0 2px 0 rgba(2, 6, 23, 0.45);
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .tt-loot-reward-chip__icon {
   display: inline-flex;
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
+  width: 32px;
+  height: 32px;
 }
 
 .tt-loot-reward-chip__icon svg {
@@ -324,72 +330,73 @@ const LOOT_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 20px;
+  min-height: 28px;
 }
 
 .tt-loot-level-text {
   color: #ffffff;
-  font-size: 11px;
+  font-size: clamp(18px, 2.2vw, 22px);
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .tt-loot-level-up {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 10px 2px 6px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #fde047, #eab308);
+  gap: 8px;
+  padding: 6px 16px 6px 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fbbf24, #d97706);
   color: #ffffff;
-  font-size: 12px;
+  font-size: clamp(18px, 2.2vw, 22px);
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(69, 26, 3, 0.6);
   box-shadow:
-    0 2px 0 #a16207,
-    0 0 14px rgba(253, 224, 71, 0.5);
+    0 3px 0 #92400e,
+    0 0 14px rgba(251, 191, 36, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.3);
   animation: tt-loot-level-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
 
 .tt-loot-level-up svg {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: 22px;
+  height: 22px;
 }
 
 .tt-loot-cards {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
   min-width: 0;
 }
 
 .tt-loot-card {
-  --tt-card-border: #f0abfc;
-  --tt-card-edge: #86198f;
-  --tt-card-top: #f0abfc;
-  --tt-card-bottom: #a21caf;
-  --tt-card-glow: rgba(232, 121, 249, 0.5);
+  --tt-card-border: #fbbf24;
+  --tt-card-edge: #92400e;
+  --tt-card-top: #f59e0b;
+  --tt-card-bottom: #b45309;
+  --tt-card-glow: rgba(251, 191, 36, 0.45);
   position: relative;
   display: block;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 172px;
-  height: clamp(126px, 24vh, 168px);
+  max-width: 230px;
+  height: clamp(196px, 30vh, 244px);
   padding: 0;
   border: 0;
   border-radius: 12px;
   background: none;
   color: #ffffff;
   font: inherit;
-  perspective: 900px;
+  perspective: 1000px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.16s ease;
@@ -405,11 +412,11 @@ const LOOT_CSS = `
 }
 
 .tt-loot-card--blue {
-  --tt-card-border: #7dd3fc;
+  --tt-card-border: #38bdf8;
   --tt-card-edge: #075985;
-  --tt-card-top: #7dd3fc;
-  --tt-card-bottom: #0369a1;
-  --tt-card-glow: rgba(56, 189, 248, 0.5);
+  --tt-card-top: #0ea5e9;
+  --tt-card-bottom: #075985;
+  --tt-card-glow: rgba(56, 189, 248, 0.45);
 }
 
 .tt-loot-card__inner {
@@ -435,7 +442,7 @@ const LOOT_CSS = `
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 7px 6px;
+  padding: 10px 8px;
   overflow: hidden;
   border-radius: 12px;
   backface-visibility: hidden;
@@ -445,27 +452,27 @@ const LOOT_CSS = `
 .tt-loot-card__face--back {
   border: 2px solid var(--tt-card-border);
   background:
-    radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.34), transparent 46%),
+    radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.3), transparent 48%),
     repeating-linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.16) 0 7px,
-      transparent 7px 16px
+      rgba(255, 255, 255, 0.12) 0 8px,
+      transparent 8px 18px
     ),
     linear-gradient(165deg, var(--tt-card-top) 0%, var(--tt-card-bottom) 100%);
   box-shadow:
     0 5px 0 var(--tt-card-edge),
-    0 9px 16px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    0 10px 20px rgba(2, 6, 23, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.4);
 }
 
 .tt-loot-card__question {
   color: #ffffff;
-  font-size: clamp(34px, 5vw, 52px);
-  font-weight: 800;
+  font-size: clamp(56px, 12vh, 84px);
+  font-weight: 900;
   line-height: 1;
   text-shadow:
-    0 3px 0 rgba(20, 8, 50, 0.38),
-    0 0 16px rgba(255, 255, 255, 0.5);
+    0 4px 0 rgba(15, 23, 42, 0.35),
+    0 0 18px rgba(255, 255, 255, 0.45);
   animation: tt-loot-question-float 1.8s ease-in-out infinite;
 }
 
@@ -473,20 +480,20 @@ const LOOT_CSS = `
   transform: rotateY(180deg);
   border: 2px solid var(--tt-card-border);
   background:
-    radial-gradient(circle at 50% 26%, var(--tt-card-glow), transparent 62%),
-    linear-gradient(180deg, rgba(84, 44, 158, 0.97) 0%, rgba(29, 13, 70, 0.99) 100%);
+    radial-gradient(circle at 50% 24%, var(--tt-card-glow), transparent 62%),
+    linear-gradient(180deg, rgba(30, 41, 59, 0.98) 0%, rgba(15, 23, 42, 0.99) 100%);
   box-shadow:
     0 5px 0 var(--tt-card-edge),
-    0 9px 16px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.24);
+    0 10px 20px rgba(2, 6, 23, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.16);
 }
 
 .tt-loot-card.is-revealed .tt-loot-card__face--front {
   box-shadow:
     0 5px 0 var(--tt-card-edge),
-    0 0 20px var(--tt-card-glow),
-    0 9px 16px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.24);
+    0 0 22px var(--tt-card-glow),
+    0 10px 20px rgba(2, 6, 23, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.16);
 }
 
 .tt-loot-card__flash {
@@ -512,34 +519,34 @@ const LOOT_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 68px;
-  height: 38px;
+  width: 100%;
+  height: clamp(52px, 9vh, 68px);
   max-width: 100%;
 }
 
 .tt-loot-card__reward-icon .tt-icon {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: clamp(48px, 9vh, 64px);
+  height: clamp(48px, 9vh, 64px);
 }
 
 .tt-loot-card__reward-icon .tt-tank-svg {
   display: block;
-  width: 68px;
+  width: clamp(84px, 16vh, 120px);
   height: auto;
   max-width: 100%;
 }
 
 .tt-loot-card__reward-icon--avatar {
-  width: clamp(56px, 11vh, 84px);
-  height: clamp(56px, 11vh, 84px);
+  width: clamp(60px, 10vh, 88px);
+  height: clamp(60px, 10vh, 88px);
 }
 
 .tt-loot-card__reward-icon--avatar svg {
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 4px 6px rgba(8, 3, 28, 0.45));
+  filter: drop-shadow(0 4px 6px rgba(2, 6, 23, 0.5));
 }
 
 .tt-loot-card__reward-tags {
@@ -547,33 +554,34 @@ const LOOT_CSS = `
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 2px 5px;
+  gap: 2px 6px;
   max-width: 100%;
 }
 
 .tt-loot-card__reward-kind {
   max-width: 100%;
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+  overflow-wrap: anywhere;
 }
 
 .tt-loot-card__reward-rarity {
   max-width: 100%;
   overflow: hidden;
   color: #ffffff;
-  font-size: 10.5px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.1;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
   text-overflow: ellipsis;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
 }
 
 .tt-loot-card__reward-label {
@@ -583,21 +591,21 @@ const LOOT_CSS = `
   max-width: 100%;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(11px, 1.7vw, 14px);
+  font-size: clamp(16px, 2vw, 20px);
   font-weight: 800;
   line-height: 1.12;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   overflow-wrap: anywhere;
 }
 
 .tt-loot-card__reward-value {
   color: #ffffff;
-  font-size: clamp(16px, 2.4vw, 22px);
-  font-weight: 800;
+  font-size: clamp(28px, 3.6vw, 34px);
+  font-weight: 900;
   line-height: 1;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   white-space: nowrap;
 }
 
@@ -606,21 +614,25 @@ const LOOT_CSS = `
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .tt-loot-actions .tt-btn {
-  min-width: 150px;
+  min-width: 200px;
+  min-height: 64px;
+  padding: 14px 28px;
+  border-radius: 12px;
+  font-size: 24px;
 }
 
 .tt-loot-actions--stack {
   flex-direction: column;
   flex-wrap: nowrap;
   gap: 12px;
-  width: min(100%, 280px);
-  margin: 2px auto 0;
+  width: min(100%, 340px);
+  margin: 4px auto 0;
 }
 
 .tt-loot-actions--stack .tt-btn {
@@ -629,7 +641,7 @@ const LOOT_CSS = `
 }
 
 .tt-loot-actions .tt-loot-open-btn {
-  min-width: 220px;
+  min-width: 260px;
 }
 
 .tt-loot-btn-pop {
@@ -733,135 +745,219 @@ const LOOT_CSS = `
   }
 }
 
-@media (max-height: 460px) {
+@media (max-width: 480px) {
   .tt-modal.tt-loot-modal {
-    padding: 8px 12px 10px;
+    padding: 12px 12px 14px;
   }
 
   .tt-loot-flow {
-    gap: 5px;
-    padding: 0;
+    gap: 10px;
   }
 
   .tt-loot-ribbon {
-    padding: 5px 28px;
-    font-size: 20px;
+    padding: 8px 22px;
+    font-size: 24px;
   }
 
   .tt-loot-chest-stage {
-    width: 112px;
-    height: 96px;
-    margin: 0;
+    width: 170px;
+    height: 150px;
   }
 
   .tt-loot-chest-icon {
-    width: 80px;
-    height: 80px;
+    width: 116px;
+    height: 116px;
   }
 
   .tt-loot-halo {
-    width: 94px;
-    height: 94px;
+    width: 132px;
+    height: 132px;
   }
 
   .tt-loot-emblem {
-    width: 74px;
-    height: 74px;
+    width: 108px;
+    height: 108px;
   }
 
   .tt-loot-emblem svg {
-    width: 42px;
-    height: 42px;
+    width: 76px;
+    height: 76px;
   }
 
   .tt-loot-cards {
     gap: 8px;
   }
 
-  .tt-loot-card {
-    height: 120px;
-  }
-
   .tt-loot-card__face {
-    gap: 2px;
-    padding: 5px 5px;
+    gap: 3px;
+    padding: 8px 4px;
   }
 
-  .tt-loot-card__reward-icon {
-    width: 54px;
-    height: 30px;
+  .tt-loot-reward-chip {
+    padding: 7px 13px 7px 8px;
   }
 
-  .tt-loot-card__reward-icon .tt-icon {
+  .tt-loot-reward-chip__icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tt-loot-actions .tt-btn,
+  .tt-loot-actions .tt-loot-open-btn {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .tt-loot-actions--stack {
+    width: 100%;
+  }
+}
+
+@media (max-height: 460px) {
+  .tt-modal.tt-loot-modal {
+    padding: 10px 12px 12px;
+  }
+
+  .tt-loot-flow {
+    gap: 8px;
+    padding: 0;
+  }
+
+  .tt-loot-ribbon {
+    padding: 7px 26px;
+    font-size: 24px;
+  }
+
+  .tt-loot-chest-stage {
+    width: 150px;
+    height: 112px;
+    margin: 0;
+  }
+
+  .tt-loot-chest-icon {
+    width: 104px;
+    height: 104px;
+  }
+
+  .tt-loot-halo {
+    width: 124px;
+    height: 124px;
+  }
+
+  .tt-loot-emblem {
+    width: 92px;
+    height: 92px;
+  }
+
+  .tt-loot-emblem svg {
+    width: 64px;
+    height: 64px;
+  }
+
+  .tt-loot-heading {
+    font-size: 24px;
+  }
+
+  .tt-loot-hint {
+    font-size: 18px;
+  }
+
+  .tt-loot-rewards {
+    gap: 6px;
+  }
+
+  .tt-loot-reward-chip {
+    gap: 6px;
+    padding: 5px 12px 5px 8px;
+    font-size: 28px;
+  }
+
+  .tt-loot-reward-chip__icon {
     width: 26px;
     height: 26px;
   }
 
+  .tt-loot-level-text,
+  .tt-loot-level-up {
+    font-size: 18px;
+  }
+
+  .tt-loot-cards {
+    gap: 10px;
+  }
+
+  .tt-loot-card {
+    height: 178px;
+  }
+
+  .tt-loot-card__face {
+    gap: 2px;
+    padding: 8px 6px;
+  }
+
+  .tt-loot-card__question {
+    font-size: 48px;
+  }
+
+  .tt-loot-card__reward-icon {
+    height: 44px;
+  }
+
+  .tt-loot-card__reward-icon .tt-icon {
+    width: 40px;
+    height: 40px;
+  }
+
   .tt-loot-card__reward-icon .tt-tank-svg {
-    width: 54px;
+    width: 72px;
   }
 
   .tt-loot-card__reward-icon--avatar {
-    width: 50px;
-    height: 50px;
+    width: 48px;
+    height: 48px;
   }
 
   .tt-loot-card__reward-kind,
   .tt-loot-card__reward-rarity {
-    font-size: 9.5px;
-  }
-
-  .tt-loot-card__reward-label {
-    font-size: 11px;
-  }
-
-  .tt-loot-card__reward-value {
     font-size: 16px;
   }
 
-  .tt-loot-card__question {
-    font-size: 36px;
+  .tt-loot-card__reward-label {
+    font-size: 16px;
   }
 
-  .tt-loot-heading {
-    font-size: 15px;
-  }
-
-  .tt-loot-hint {
-    font-size: 11px;
-  }
-
-  .tt-loot-reward-chip {
-    padding: 2px 9px 2px 4px;
-    font-size: 12px;
-  }
-
-  .tt-loot-level-up {
-    font-size: 11px;
+  .tt-loot-card__reward-value {
+    font-size: 28px;
   }
 
   .tt-loot-actions {
     gap: 8px;
-  }
-
-  .tt-loot-actions--stack {
-    gap: 6px;
-    width: min(100%, 240px);
+    margin-top: 0;
   }
 
   .tt-loot-actions .tt-btn {
-    min-height: 40px;
+    min-height: 58px;
+    padding: 10px 20px;
+    border-radius: 12px;
+    font-size: 20px;
   }
 
-  .tt-loot-actions .tt-btn--lg {
-    min-height: 42px;
-    padding: 7px 16px;
-    border-radius: 12px;
-    font-size: 16px;
+  .tt-loot-actions--stack {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 10px;
+    width: min(100%, 460px);
+    margin: 0 auto;
+  }
+
+  .tt-loot-actions--stack .tt-btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
   }
 
   .tt-loot-actions .tt-loot-open-btn {
-    min-width: 190px;
+    min-width: 220px;
   }
 }
 
@@ -1017,7 +1113,7 @@ function createRewardChip(iconName: IconName, text: string, ariaLabel: string): 
     className: 'tt-loot-reward-chip__icon',
     attrs: { 'aria-hidden': 'true' },
   });
-  iconWrap.append(icon(iconName, 18));
+  iconWrap.append(icon(iconName, 30));
   return el(
     'span',
     { className: 'tt-loot-reward-chip', attrs: { 'aria-label': ariaLabel, title: ariaLabel } },
@@ -1054,7 +1150,7 @@ function createSummaryBlock(summary: BattleRewardSummary | undefined): HTMLEleme
   if (summary.xpLeveledUp) {
     const badge = el('span', { className: 'tt-loot-level-up' });
     badge.append(
-      icon('star', 15),
+      icon('star', 22),
       el('span', {
         text: tr(
           `НОВЫЙ УРОВЕНЬ ${summary.newPlayerLevel}`,
@@ -1128,9 +1224,9 @@ function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards
     if (view.avatarId) {
       iconWrap.innerHTML = avatarSvg(view.avatarId, LOOT_AVATAR_SIZE);
     } else if (view.tankId) {
-      iconWrap.append(tankSvg(view.tankId, { width: 68 }));
+      iconWrap.append(tankSvg(view.tankId, { width: 96 }));
     } else {
-      iconWrap.append(icon(view.iconName ?? 'gift', 32));
+      iconWrap.append(icon(view.iconName ?? 'gift', 56));
     }
     front.append(iconWrap);
     if (view.kindLabel || view.rarityLabel) {

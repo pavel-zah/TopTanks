@@ -4,10 +4,15 @@
 import { clear, createButton3D, createToastManager, el } from '../../ui/meta/index';
 import type { Button3DHandle, Button3DScheme, ToastOptions } from '../../ui/meta/index';
 import { openSettingsModal } from '../../ui/meta/screens/SettingsModal';
+import { showPromoIntro } from '../../ui/promo/PromoIntro';
+import type { PromoIntroHandle } from '../../ui/promo/PromoIntro';
 import { setLocale, tr } from '../../i18n.ts';
+import { clonePvpConfig, createDefaultPvpConfig, normalizePvpConfig } from '../../game/pvpConfig.ts';
+import type { PvpMatchConfig } from '../../game/pvpConfig.ts';
 import { analytics } from '../../game/services/AnalyticsService.ts';
 import { getBattleMilestoneGoals } from '../../game/services/analyticsGoals.ts';
-import { CAMPAIGN_TOTAL_LEVELS } from '../config/index.ts';
+import { CAMPAIGN_TOTAL_LEVELS, getTankConfig } from '../config/index.ts';
+import { createBaseBattleModifiers } from '../config/modifiers.ts';
 import { getLeagueSummary } from '../logic/selectors.ts';
 import type { LeagueSummary } from '../logic/selectors.ts';
 import { getDailyMissionTemplate } from '../missionsConfig.ts';
@@ -17,6 +22,7 @@ import type {
   BattleLauncher,
   BattleOutcome,
   BattleRewardSummary,
+  BattleStartRequest,
   ChestKind,
   ChestOpenResult,
   Language,
@@ -62,6 +68,7 @@ const SCREEN_LOADERS: Readonly<Record<ScreenId, () => Promise<ScreenModule>>> = 
   progress: () => import('../../ui/meta/screens/ProgressRoad'),
   achievements: () => import('../../ui/meta/screens/Achievements'),
   league: () => import('../../ui/meta/screens/League'),
+  pvp: () => import('../../ui/meta/screens/PvpLobby'),
 };
 
 const CHEST_UNAVAILABLE_MESSAGES: Readonly<Record<ChestKind, () => string>> = {
@@ -207,6 +214,9 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
   let lootHandle: ScreenHandle | null = null;
   let lootToken = 0;
   let settingsHandle: ScreenHandle | null = null;
+  let promoHandle: PromoIntroHandle | null = null;
+  /** Сохранённые настройки локального PvP-матча (живут в памяти меню). */
+  let pvpConfig: PvpMatchConfig = createDefaultPvpConfig();
 
   const toasts = createToastManager(modalsRoot);
 
@@ -467,10 +477,13 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       }
       return;
     }
-    // ready: новый игрок (туториал не пройден) сразу попадает в обучающий бой,
+    // ready: новый игрок сначала смотрит промо-ролик (один раз), затем туториальный бой;
     // остальные — в живой хаб.
     if (activeScreen === null || activeScreen === 'loading' || activeScreen === 'error') {
-      if (!inBattle && store.getState().progress.tutorialCompleted === false) {
+      const progress = store.getState().progress;
+      if (!inBattle && progress.promoSeen === false) {
+        showPromo();
+      } else if (!inBattle && progress.tutorialCompleted === false) {
         startTutorialBattle();
       } else {
         navigate('hub');
@@ -590,6 +603,61 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       return;
     }
     analytics.track('tutorial_start');
+  }
+
+  function getPvpConfig(): PvpMatchConfig {
+    return clonePvpConfig(pvpConfig);
+  }
+
+  function savePvpConfig(config: PvpMatchConfig): void {
+    if (destroyed) {
+      return;
+    }
+    pvpConfig = clonePvpConfig(normalizePvpConfig(config));
+  }
+
+  /**
+   * Старт локального PvP 1v1: запрос собирается без списания бустеров/прогресса
+   * и без prepareBattleRequest (кампания изолирована от PvP).
+   */
+  function startPvpBattle(config: PvpMatchConfig): void {
+    if (destroyed) {
+      return;
+    }
+    // Новый бой из лобби всегда начинает серию с чистого счёта;
+    // перенос счёта между раундами идёт через requestPvpRematch.
+    const normalized = normalizePvpConfig({
+      ...config,
+      seriesScore: { p1: 0, p2: 0 },
+    });
+    pvpConfig = clonePvpConfig(normalized);
+    const tankConfig = getTankConfig(normalized.player1UnitId);
+    const request: BattleStartRequest = {
+      campaignLevel: 1,
+      tankId: normalized.player1UnitId,
+      weaponId: tankConfig?.weaponIds[0] ?? 'bazooka',
+      modifiers: createBaseBattleModifiers(),
+      enemyScaling: { hpMultiplier: 1, damageMultiplier: 1 },
+      activeBoosterIds: [],
+      progressSnapshot: store.getState().progress,
+      pvp: clonePvpConfig(normalized),
+    };
+    tutorialBattle = false;
+    inBattle = true;
+    applyAppScreen('battle');
+    try {
+      battle.startBattle(request);
+    } catch (error) {
+      console.error('[MetaApp] pvp battle.startBattle failed', error);
+      inBattle = false;
+      try {
+        battle.exitBattle();
+      } catch (exitError) {
+        console.error('[MetaApp] pvp battle.exitBattle failed', exitError);
+      }
+      applyAppScreen('menu');
+      navigate('pvp');
+    }
   }
 
   function handleBattleLootAction(action: LootAction): void {
@@ -780,6 +848,42 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     openChestFlow(kind);
   }
 
+  function closePromo(): void {
+    const handle = promoHandle;
+    promoHandle = null;
+    if (handle) {
+      try {
+        handle.destroy();
+      } catch (error) {
+        console.error('[MetaApp] promo destroy failed', error);
+      }
+    }
+  }
+
+  /** Закрывает промо, сохраняет флаг и продолжает первый запуск (туториал или хаб). */
+  function finishPromo(): void {
+    if (destroyed) {
+      return;
+    }
+    closePromo();
+    store.markPromoSeen();
+    if (store.getState().progress.tutorialCompleted === false) {
+      startTutorialBattle();
+    } else {
+      navigate('hub');
+    }
+  }
+
+  function showPromo(): void {
+    if (destroyed || promoHandle) {
+      return;
+    }
+    promoHandle = showPromoIntro({
+      container: root,
+      onDone: finishPromo,
+    });
+  }
+
   function closeSettings(): void {
     const handle = settingsHandle;
     settingsHandle = null;
@@ -846,6 +950,9 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     store,
     navigate: (id) => navigate(id),
     startBattle: () => startBattle(),
+    getPvpConfig: () => getPvpConfig(),
+    savePvpConfig: (config) => savePvpConfig(config),
+    startPvpBattle: (config) => startPvpBattle(config),
     openSettings: () => openSettings(),
     showChestFlow: (kind) => showChestFlow(kind),
     toast: (message) => showToast(message),
@@ -900,6 +1007,20 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       openSettings();
     }
   });
+  const unsubPvpExit = battle.onPvpExit(({ config, destination }) => {
+    if (destroyed) {
+      return;
+    }
+    pvpConfig = clonePvpConfig(normalizePvpConfig(config));
+    tutorialBattle = false;
+    inBattle = false;
+    applyAppScreen('menu');
+    if (destination === 'lobby') {
+      navigate('pvp');
+    } else {
+      navigate('hub');
+    }
+  });
 
   handleStatusChange(lastStatus);
 
@@ -915,8 +1036,10 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     unsubBattleEnd();
     unsubExitRequest();
     unsubOpenSettings();
+    unsubPvpExit();
     closeLootFlow();
     closeSettings();
+    closePromo();
     destroyActiveScreen();
     toasts.destroy();
     screenRoot.remove();

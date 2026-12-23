@@ -20,6 +20,7 @@ import {
 import { WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
 import { getBotProfile } from '../configs/bots.ts';
 import { TerrainMask } from './terrainMask.ts';
+import { BARREL_LENGTH, computeTurretPivotPoint } from './tankAim.ts';
 import { createWeaponAmmo, computeSplashDamage } from './weapons.ts';
 import {
   applyAimError,
@@ -308,6 +309,59 @@ test('getBotMuzzlePoint: совпадает с формулой getMuzzle в с�
   const player30 = getBotMuzzlePoint('player', 150, 420, angle);
   assertClose(player30.x, 150 + Math.cos(-rad) * length, 1e-9);
   assertClose(player30.y, 420 - TANK.turretPivotY + Math.sin(-rad) * length, 1e-9);
+});
+
+test('getBotMuzzlePoint: hullTiltRad учитывает наклон корпуса, зеркальность P1/P2 сохраняется', () => {
+  const tankX = 810;
+  const tankY = 420;
+  const tilt = 0.28;
+  const angle = 35;
+  const pivot = computeTurretPivotPoint({ tankX, tankY, hullTiltRad: tilt });
+  const p1 = getBotMuzzlePoint('player', tankX, tankY, angle, tilt);
+  const p2 = getBotMuzzlePoint('enemy', tankX, tankY, angle, tilt);
+
+  assertClose(BARREL_LENGTH, 52, 1e-9, 'длина ствола совпадает с визуалом');
+  assertClose(Math.hypot(p1.x - pivot.x, p1.y - pivot.y), BARREL_LENGTH, 1e-9);
+  assertClose(Math.hypot(p2.x - pivot.x, p2.y - pivot.y), BARREL_LENGTH, 1e-9);
+  assertClose(p2.x - pivot.x, -(p1.x - pivot.x), 1e-9, 'X-зеркальность от наклонённого пивота');
+  assertClose(p2.y - pivot.y, p1.y - pivot.y, 1e-9, 'Y симметричен');
+
+  const flat = getBotMuzzlePoint('player', tankX, tankY, angle, 0);
+  assert.ok(Math.hypot(p1.x - flat.x, p1.y - flat.y) > 1, 'наклон меняет точку дула');
+  assert.deepEqual(getBotMuzzlePoint('player', tankX, tankY, angle), flat, 'по умолчанию tilt=0');
+  assert.deepEqual(
+    getBotMuzzlePoint('player', tankX, tankY, angle, Number.NaN),
+    flat,
+    'мусорный tilt трактуется как 0',
+  );
+});
+
+test('planBotShot: hullTiltRad на склоне не ломает планирование попадания', () => {
+  const terrain = { isSolid: (x, y) => y >= 540 };
+  const base = {
+    weapon: bazooka,
+    profile: { ...sniper, accuracyError: 0 },
+    side: 'enemy',
+    botX: 810,
+    botY: 540,
+    targetX: 150,
+    targetY: 540 - TANK.hitOffsetY,
+    barrels: [],
+    crates: [],
+    terrain,
+    wind: 0,
+    gravity: PROJECTILE.gravity,
+    random: () => 0.5,
+  };
+  const flatPlan = planBotShot(base);
+  const tiltedPlan = planBotShot({ ...base, hullTiltRad: 0.28 });
+
+  assert.equal(flatPlan.targetKind, 'tank');
+  assert.equal(tiltedPlan.targetKind, 'tank');
+  assert.ok(tiltedPlan.expectedDamage > 0, 'наклонный план попадает по танку');
+  assert.ok(tiltedPlan.angle >= AIM.minAngle && tiltedPlan.angle <= AIM.maxAngle);
+  assert.ok(tiltedPlan.power >= AI.minPower && tiltedPlan.power <= AI.maxPower);
+  assert.deepEqual(tiltedPlan, planBotShot({ ...base, hullTiltRad: 0.28 }), 'детерминирован');
 });
 
 test('planBotShot: базука находит попадание по танку на реальном рельефе, не мутирует маску', () => {

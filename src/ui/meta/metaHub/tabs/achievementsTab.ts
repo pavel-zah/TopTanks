@@ -41,13 +41,13 @@ const STYLE_ID = 'tt-metahub-tab-achievements-styles';
 const MAX_PERCENT = 100;
 
 // Размеры SVG-иконок (CSS при необходимости масштабирует их под адаптив).
-const SUMMARY_ICON_SIZE = 30;
-const CARD_ICON_SIZE = 40;
-const REWARD_ICON_SIZE = 20;
-const BADGE_ICON_SIZE = 15;
-const TIER_ICON_SIZE = 11;
-const SUMMARY_BADGE_ICON_SIZE = 16;
-const DONE_ICON_SIZE = 16;
+const SUMMARY_ICON_SIZE = 52;
+const CARD_ICON_SIZE = 68;
+const REWARD_ICON_SIZE = 24;
+const BADGE_ICON_SIZE = 16;
+const TIER_ICON_SIZE = 15;
+const SUMMARY_BADGE_ICON_SIZE = 22;
+const DONE_ICON_SIZE = 22;
 
 /** Канонический порядок категорий (совпадает с порядком ACHIEVEMENT_TIER_DEFS). */
 const CATEGORY_ORDER: readonly AchievementTierCategory[] = [
@@ -111,7 +111,7 @@ const ACHIEVEMENTS_CSS = `
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -124,52 +124,55 @@ const ACHIEVEMENTS_CSS = `
 /* --- Сводка общего прогресса ---------------------------------------------- */
 
 .tt-metahub-ach-summary {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon main badge";
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex: 0 0 auto;
   min-width: 0;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 14px;
+  padding: 10px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 48%),
-    linear-gradient(180deg, rgba(91, 33, 182, 0.94), rgba(46, 16, 101, 0.96));
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
   box-shadow:
-    0 4px 0 rgba(30, 13, 70, 0.95),
-    0 8px 16px rgba(8, 3, 28, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.2);
+    0 8px 22px rgba(2, 6, 23, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-metahub-ach-summary__icon {
+  grid-area: icon;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: 52px;
+  height: 52px;
+  filter: drop-shadow(0 2px 4px rgba(2, 6, 23, 0.45));
 }
 .tt-metahub-ach-summary__icon svg { display: block; width: 100%; height: 100%; }
 .tt-metahub-ach-summary__main {
+  grid-area: main;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  flex: 1 1 auto;
+  gap: 6px;
   min-width: 0;
 }
 .tt-metahub-ach-summary__row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .tt-metahub-ach-summary__label {
   overflow: hidden;
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 900;
+  font-size: 20px;
+  font-weight: 800;
   line-height: 1.1;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -178,7 +181,7 @@ const ACHIEVEMENTS_CSS = `
 .tt-metahub-ach-summary__value {
   flex: 0 0 auto;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 30px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -187,60 +190,62 @@ const ACHIEVEMENTS_CSS = `
 }
 .tt-metahub-ach-summary__bar {
   position: relative;
-  height: 10px;
+  height: 16px;
   overflow: hidden;
-  border-radius: 6px;
-  background: rgba(10, 4, 30, 0.66);
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.72);
   box-shadow:
-    inset 0 3px 5px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.16);
+    inset 0 3px 5px rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-metahub-ach-summary__fill {
   height: 100%;
   width: 0%;
   border-radius: inherit;
   background: linear-gradient(180deg, #a3e635, #65a30d);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4);
   transition: width 0.25s ease;
 }
 .tt-metahub-ach-summary__badge {
   position: relative;
+  grid-area: badge;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 5px 11px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(24, 12, 58, 0.9), rgba(12, 6, 32, 0.94));
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 20px;
   font-weight: 900;
   line-height: 1.1;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.55),
-    inset 0 2px 0 rgba(255, 255, 255, 0.18);
+    0 3px 0 rgba(2, 6, 23, 0.55),
+    inset 0 2px 0 rgba(255, 255, 255, 0.1);
 }
-.tt-metahub-ach-summary__badge svg { display: block; width: 16px; height: 16px; }
+.tt-metahub-ach-summary__badge svg { display: block; width: 22px; height: 22px; }
 .tt-metahub-ach-summary__badge .tt-dot {
   top: -6px;
-  right: -5px;
-  width: 13px;
-  height: 13px;
+  right: -6px;
+  width: 15px;
+  height: 15px;
 }
 .tt-metahub-ach-summary__badge.is-ready {
-  background: linear-gradient(180deg, #bef264, #65a30d);
+  border-color: rgba(190, 242, 100, 0.55);
+  background: linear-gradient(180deg, #a3e635, #65a30d);
   color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 #3f6212,
-    0 0 14px rgba(163, 230, 53, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.42);
+    0 0 14px rgba(163, 230, 53, 0.3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.4);
 }
 
 /* --- Список карточек ------------------------------------------------------ */
@@ -256,14 +261,14 @@ const ACHIEVEMENTS_CSS = `
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 2px 4px 6px 2px;
+  padding: 2px 6px 8px 2px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 .tt-metahub-ach-list::-webkit-scrollbar { width: 8px; }
 .tt-metahub-ach-list::-webkit-scrollbar-thumb {
   border-radius: 6px;
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(148, 163, 184, 0.42);
 }
 .tt-metahub-ach-list::-webkit-scrollbar-track { background: transparent; }
 
@@ -274,39 +279,37 @@ const ACHIEVEMENTS_CSS = `
   align-items: center;
   gap: 12px;
   flex: 0 0 auto;
-  height: 92px;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 14px;
+  min-height: 112px;
+  padding: 12px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
   color: #ffffff;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 44%),
-    linear-gradient(160deg, #8b5cf6 0%, #6d28d9 62%, #5b21b6 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 42%),
+    rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 5px 0 #3f1a8a,
-    0 9px 16px rgba(8, 3, 28, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+    0 8px 18px rgba(2, 6, 23, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-metahub-ach-card.is-ready {
+  border-color: rgba(163, 230, 53, 0.62);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 44%),
-    linear-gradient(160deg, #8b5cf6 0%, #6d28d9 56%, #4c1d95 100%);
+    linear-gradient(180deg, rgba(163, 230, 53, 0.1), rgba(163, 230, 53, 0) 46%),
+    rgba(30, 41, 59, 0.94);
   box-shadow:
-    0 5px 0 #3f6212,
-    0 0 0 3px rgba(163, 230, 53, 0.6),
-    0 10px 20px rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.34);
+    0 0 0 2px rgba(163, 230, 53, 0.28),
+    0 8px 20px rgba(2, 6, 23, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .tt-metahub-ach-card.is-maxed {
+  border-color: rgba(253, 224, 71, 0.58);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 44%),
-    linear-gradient(160deg, #7c3aed 0%, #5b21b6 60%, #4c1d95 100%);
+    linear-gradient(180deg, rgba(253, 224, 71, 0.09), rgba(253, 224, 71, 0) 46%),
+    rgba(30, 41, 59, 0.94);
   box-shadow:
-    0 5px 0 #b45309,
-    0 0 0 3px rgba(253, 224, 71, 0.62),
-    0 9px 16px rgba(8, 3, 28, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.3);
+    0 0 0 2px rgba(253, 224, 71, 0.22),
+    0 8px 20px rgba(2, 6, 23, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .tt-metahub-ach-card__icon {
@@ -314,50 +317,53 @@ const ACHIEVEMENTS_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 58px;
-  height: 58px;
+  width: 88px;
+  height: 88px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 12px;
   background:
-    radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 62%),
-    linear-gradient(180deg, rgba(30, 15, 66, 0.78), rgba(15, 8, 40, 0.9));
+    radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 64%),
+    linear-gradient(180deg, #334155 0%, #0f172a 100%);
   box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.22);
+    0 4px 0 rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14);
 }
-.tt-metahub-ach-card__icon svg { display: block; width: 40px; height: 40px; }
+.tt-metahub-ach-card__icon svg { display: block; width: 62px; height: 62px; }
 .tt-metahub-ach-card.is-ready .tt-metahub-ach-card__icon {
+  border-color: rgba(190, 242, 100, 0.55);
   background:
-    radial-gradient(circle at 50% 28%, rgba(254, 240, 138, 0.42), rgba(254, 240, 138, 0) 66%),
+    radial-gradient(circle at 50% 28%, rgba(254, 240, 138, 0.32), rgba(254, 240, 138, 0) 66%),
     linear-gradient(180deg, #3f6212, #1a2e05);
   box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.45),
-    0 0 14px rgba(163, 230, 53, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.25);
+    0 4px 0 rgba(2, 6, 23, 0.45),
+    0 0 14px rgba(163, 230, 53, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2);
 }
 .tt-metahub-ach-card.is-maxed .tt-metahub-ach-card__icon {
+  border-color: rgba(253, 224, 71, 0.55);
   background:
-    radial-gradient(circle at 50% 28%, rgba(253, 224, 71, 0.4), rgba(253, 224, 71, 0) 66%),
+    radial-gradient(circle at 50% 28%, rgba(253, 224, 71, 0.34), rgba(253, 224, 71, 0) 66%),
     linear-gradient(180deg, #78350f, #3b1a05);
   box-shadow:
-    0 4px 0 rgba(8, 3, 28, 0.45),
-    0 0 14px rgba(253, 224, 71, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.25);
+    0 4px 0 rgba(2, 6, 23, 0.45),
+    0 0 14px rgba(253, 224, 71, 0.32),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2);
 }
 
 .tt-metahub-ach-card__main {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 .tt-metahub-ach-card__title {
   margin: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(13px, calc(1.9cqw + 6px), 19px);
-  font-weight: 900;
-  line-height: 1.12;
-  letter-spacing: 0.03em;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -367,28 +373,28 @@ const ACHIEVEMENTS_CSS = `
 .tt-metahub-ach-card__progress {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .tt-metahub-ach-card__bar {
   position: relative;
   flex: 1 1 auto;
-  height: 12px;
-  min-width: 30px;
+  height: 16px;
+  min-width: 24px;
   overflow: hidden;
   border: 0;
-  border-radius: 6px;
-  background: rgba(10, 4, 30, 0.66);
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.72);
   box-shadow:
-    inset 0 3px 5px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.16);
+    inset 0 3px 5px rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-metahub-ach-card__fill {
   height: 100%;
   width: 0%;
   border-radius: inherit;
   background: linear-gradient(180deg, #a3e635, #65a30d);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4);
   transition: width 0.25s ease;
 }
 .tt-metahub-ach-card.is-ready .tt-metahub-ach-card__fill,
@@ -398,7 +404,7 @@ const ACHIEVEMENTS_CSS = `
 .tt-metahub-ach-card__count {
   flex: 0 0 auto;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -409,7 +415,7 @@ const ACHIEVEMENTS_CSS = `
 .tt-metahub-ach-card__tiers {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
 }
@@ -417,31 +423,33 @@ const ACHIEVEMENTS_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
+  flex: 0 0 auto;
   min-width: 0;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(20, 12, 36, 0.56);
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.2;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-metahub-ach-tier__mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
+  min-width: 16px;
+  height: 16px;
 }
-.tt-metahub-ach-tier__mark svg { display: block; width: 12px; height: 12px; }
+.tt-metahub-ach-tier__mark svg { display: block; width: 15px; height: 15px; }
 .tt-metahub-ach-tier__name {
+  display: none;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -450,24 +458,27 @@ const ACHIEVEMENTS_CSS = `
   background: linear-gradient(180deg, #a3e635, #65a30d);
   color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
     0 1px 0 #3f6212;
 }
 .tt-metahub-ach-tier.is-ready {
   background: linear-gradient(180deg, #fde047, #f59e0b);
   color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
     0 1px 0 #b45309;
 }
 .tt-metahub-ach-tier.is-current {
-  background: rgba(76, 42, 156, 0.78);
+  background: rgba(37, 99, 235, 0.42);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 0 0 1px rgba(96, 165, 250, 0.35);
 }
 .tt-metahub-ach-tier.is-locked {
-  background: rgba(20, 12, 36, 0.66);
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tt-metahub-ach-card__reward {
@@ -475,23 +486,24 @@ const ACHIEVEMENTS_CSS = `
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   flex: 0 0 auto;
-  min-width: 74px;
-  padding: 5px 10px 6px;
+  min-width: 112px;
+  padding: 6px 10px 7px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(24, 12, 58, 0.6), rgba(12, 6, 32, 0.72));
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
   box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.16);
+    0 3px 0 rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.1);
 }
 .tt-metahub-ach-card__reward-label {
   color: #ffffff;
-  font-size: 11px;
-  font-weight: 900;
+  font-size: 16px;
+  font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
@@ -499,184 +511,258 @@ const ACHIEVEMENTS_CSS = `
 .tt-metahub-ach-card__reward-value {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   color: #ffffff;
-  font-size: 18px;
+  font-size: 28px;
   font-weight: 900;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
-.tt-metahub-ach-card__reward-value svg { display: block; width: 20px; height: 20px; }
+.tt-metahub-ach-card__reward-value svg { display: block; width: 24px; height: 24px; }
 
 .tt-metahub-ach-card__action {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   flex: 0 0 auto;
-  min-width: 118px;
+  min-width: 150px;
 }
 .tt-metahub-ach-card__action .tt-btn {
-  min-width: 118px;
-  min-height: 44px;
-  padding: 8px 14px;
+  min-width: 150px;
+  min-height: 58px;
+  padding: 8px 12px;
+  gap: 8px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: 20px;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+.tt-metahub-ach-card__action .tt-btn__icon svg {
+  display: block;
+  width: 24px;
+  height: 24px;
 }
 .tt-metahub-ach-done {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 118px;
-  min-height: 44px;
+  gap: 8px;
+  min-width: 150px;
+  min-height: 58px;
   padding: 8px 12px;
+  border: 0;
   border-radius: 12px;
   background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
   color: #ffffff;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 900;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 4px 0 #b45309,
-    0 7px 12px rgba(8, 3, 28, 0.4),
-    inset 0 3px 0 rgba(255, 255, 255, 0.45),
+    0 7px 12px rgba(2, 6, 23, 0.4),
+    inset 0 3px 0 rgba(255, 255, 255, 0.42),
     inset 0 -2px 0 rgba(0, 0, 0, 0.12);
 }
-.tt-metahub-ach-done svg { display: block; width: 16px; height: 16px; }
+.tt-metahub-ach-done svg { display: block; width: 22px; height: 22px; }
 
-/* --- Компактный режим для узкой правой области (640x360 и уже) ------------ */
+/* --- Просторный режим для широкой правой области -------------------------- */
 
-@container (max-width: 619px) {
-  .tt-metahub-ach-summary {
-    gap: 8px;
-    padding: 6px 10px;
-  }
-  .tt-metahub-ach-summary__icon { width: 28px; height: 28px; }
-  .tt-metahub-ach-summary__main { gap: 4px; }
-  .tt-metahub-ach-summary__label { font-size: 12px; }
-  .tt-metahub-ach-summary__value { font-size: 14px; }
-  .tt-metahub-ach-summary__bar { height: 8px; }
-  .tt-metahub-ach-summary__badge {
-    min-height: 28px;
-    padding: 4px 9px;
-    gap: 4px;
-    font-size: 12px;
-  }
-  .tt-metahub-ach-summary__badge svg { width: 14px; height: 14px; }
-
-  .tt-metahub-ach-list { gap: 8px; }
+@container (min-width: 840px) {
+  .tt-metahub-ach-tier__name { display: inline; }
   .tt-metahub-ach-card {
-    gap: 6px;
-    padding: 8px 10px;
+    gap: 14px;
+    min-height: 124px;
+    padding: 12px 16px;
   }
   .tt-metahub-ach-card__icon {
-    width: 46px;
-    height: 46px;
-    border-radius: 12px;
+    width: 96px;
+    height: 96px;
   }
-  .tt-metahub-ach-card__icon svg { width: 32px; height: 32px; }
-  .tt-metahub-ach-card__main { gap: 4px; }
-  .tt-metahub-ach-card__title { font-size: clamp(12px, 2.6cqw, 16px); }
-  .tt-metahub-ach-card__progress { gap: 6px; }
-  .tt-metahub-ach-card__bar { height: 10px; }
-  .tt-metahub-ach-card__count { font-size: 13px; }
-  .tt-metahub-ach-tier { padding: 2px 5px; font-size: 11px; }
-  .tt-metahub-ach-tier__name { display: none; }
-  .tt-metahub-ach-card__reward {
-    min-width: 56px;
-    padding: 4px 6px 5px;
-    border-radius: 10px;
+  .tt-metahub-ach-card__icon svg {
+    width: 68px;
+    height: 68px;
   }
-  .tt-metahub-ach-card__reward-label {
-    font-size: 10px;
-    letter-spacing: 0.03em;
-  }
-  .tt-metahub-ach-card__reward-value { font-size: 16px; gap: 3px; }
-  .tt-metahub-ach-card__reward-value svg { width: 18px; height: 18px; }
-  .tt-metahub-ach-card__action { min-width: 92px; }
-  .tt-metahub-ach-card__action .tt-btn {
-    min-width: 92px;
-    min-height: 42px;
-    padding: 7px 9px;
-    gap: 4px;
-    font-size: 13px;
-  }
-  .tt-metahub-ach-card__action .tt-btn__icon svg { width: 15px; height: 15px; }
+  .tt-metahub-ach-card__title { font-size: 24px; }
+  .tt-metahub-ach-card__reward { min-width: 124px; }
+  .tt-metahub-ach-card__reward-value { font-size: 30px; }
+  .tt-metahub-ach-card__action { min-width: 160px; }
+  .tt-metahub-ach-card__action .tt-btn,
   .tt-metahub-ach-done {
-    min-width: 92px;
-    min-height: 42px;
-    padding: 7px 8px;
-    gap: 4px;
-    font-size: 13px;
+    min-width: 160px;
+    min-height: 62px;
+    font-size: 22px;
   }
-  .tt-metahub-ach-done svg { width: 15px; height: 15px; }
 }
 
-/* --- Низкий ландшафт (640x360): компактнее по вертикали ------------------- */
+/* --- Компактный режим для узкой правой области (мобильный ландшафт) ------- */
+
+@container (max-width: 619px) {
+  .tt-metahub-ach { gap: 8px; }
+
+  .tt-metahub-ach-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "icon main"
+      "badge badge";
+    gap: 8px 10px;
+    padding: 8px 10px;
+  }
+  .tt-metahub-ach-summary__icon {
+    width: 40px;
+    height: 40px;
+  }
+  .tt-metahub-ach-summary__main { gap: 5px; }
+  .tt-metahub-ach-summary__bar { height: 14px; }
+  .tt-metahub-ach-summary__badge {
+    justify-self: start;
+    min-height: 40px;
+    padding: 5px 12px;
+    gap: 6px;
+  }
+  .tt-metahub-ach-summary__badge svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tt-metahub-ach-list {
+    gap: 8px;
+    padding: 2px 4px 6px 2px;
+  }
+  .tt-metahub-ach-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "icon main reward"
+      "action action action";
+    gap: 8px 10px;
+    min-height: 0;
+    padding: 10px;
+  }
+  .tt-metahub-ach-card__icon {
+    grid-area: icon;
+    width: 60px;
+    height: 60px;
+  }
+  .tt-metahub-ach-card__icon svg {
+    width: 44px;
+    height: 44px;
+  }
+  .tt-metahub-ach-card__main {
+    grid-area: main;
+    gap: 5px;
+  }
+  .tt-metahub-ach-card__title {
+    overflow: visible;
+    font-size: 20px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .tt-metahub-ach-card__progress { gap: 6px; }
+  .tt-metahub-ach-card__bar {
+    height: 14px;
+    min-width: 20px;
+  }
+  .tt-metahub-ach-card__tiers { gap: 4px; }
+  .tt-metahub-ach-tier {
+    padding: 3px 6px;
+    font-size: 16px;
+  }
+  .tt-metahub-ach-card__reward {
+    grid-area: reward;
+    min-width: 96px;
+    padding: 5px 8px 6px;
+  }
+  .tt-metahub-ach-card__reward-label { letter-spacing: 0.02em; }
+  .tt-metahub-ach-card__reward-value {
+    gap: 4px;
+    font-size: 28px;
+  }
+  .tt-metahub-ach-card__reward-value svg {
+    width: 22px;
+    height: 22px;
+  }
+  .tt-metahub-ach-card__action {
+    grid-area: action;
+    min-width: 0;
+  }
+  .tt-metahub-ach-card__action .tt-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 58px;
+    padding: 8px 12px;
+    gap: 8px;
+    font-size: 20px;
+  }
+  .tt-metahub-ach-done {
+    width: 100%;
+    min-width: 0;
+    min-height: 58px;
+    padding: 8px 12px;
+    gap: 8px;
+    font-size: 20px;
+  }
+}
+
+/* --- Низкий ландшафт (640x360): компактнее по вертикали, шрифт >= 16px ---- */
 
 @media (max-height: 460px) {
   .tt-metahub-ach { gap: 6px; }
   .tt-metahub-ach-summary {
-    padding: 5px 9px;
-    border-radius: 14px;
+    padding: 6px 10px;
+    gap: 6px 10px;
   }
-  .tt-metahub-ach-summary__icon { width: 24px; height: 24px; }
-  .tt-metahub-ach-summary__bar { height: 8px; }
-  .tt-metahub-ach-list { gap: 8px; padding-bottom: 4px; }
+  .tt-metahub-ach-summary__icon {
+    width: 36px;
+    height: 36px;
+  }
+  .tt-metahub-ach-summary__main { gap: 4px; }
+  .tt-metahub-ach-summary__bar { height: 12px; }
+  .tt-metahub-ach-summary__badge {
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+  .tt-metahub-ach-list {
+    gap: 8px;
+    padding-bottom: 4px;
+  }
   .tt-metahub-ach-card {
-    height: 80px;
-    padding: 7px 10px;
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 6px 8px;
   }
   .tt-metahub-ach-card__icon {
-    width: 44px;
-    height: 44px;
+    width: 54px;
+    height: 54px;
   }
-  .tt-metahub-ach-card__icon svg { width: 30px; height: 30px; }
-  .tt-metahub-ach-card__main { gap: 3px; }
-  .tt-metahub-ach-card__title { font-size: 13px; }
-  .tt-metahub-ach-card__bar { height: 9px; }
-  .tt-metahub-ach-card__tiers { gap: 3px; }
-  .tt-metahub-ach-tier { padding: 1px 5px; font-size: 11px; }
-  .tt-metahub-ach-card__reward { padding: 3px 6px 4px; }
-  .tt-metahub-ach-card__reward-label { font-size: 10px; }
-  .tt-metahub-ach-card__reward-value { font-size: 15px; }
-  .tt-metahub-ach-card__reward-value svg { width: 16px; height: 16px; }
-  .tt-metahub-ach-card__action .tt-btn {
-    min-height: 38px;
-    padding: 6px 10px;
-    font-size: 13px;
+  .tt-metahub-ach-card__icon svg {
+    width: 40px;
+    height: 40px;
   }
+  .tt-metahub-ach-card__main { gap: 4px; }
+  .tt-metahub-ach-card__bar { height: 12px; }
+  .tt-metahub-ach-card__reward {
+    min-width: 92px;
+    padding: 4px 6px 5px;
+  }
+  .tt-metahub-ach-card__action .tt-btn,
   .tt-metahub-ach-done {
-    min-height: 38px;
+    min-height: 58px;
     padding: 6px 10px;
-    font-size: 13px;
   }
 }
 
-/* --- Десктоп: просторнее карточки ----------------------------------------- */
+/* --- Десктоп: просторнее отступы ------------------------------------------ */
 
 @media (min-width: 1280px) and (min-height: 720px) {
-  .tt-metahub-ach { gap: 10px; }
+  .tt-metahub-ach { gap: 12px; }
   .tt-metahub-ach-list { gap: 12px; }
-  .tt-metahub-ach-card { gap: 14px; padding: 10px 16px; }
-  .tt-metahub-ach-card__reward { min-width: 82px; }
-  .tt-metahub-ach-card__action { min-width: 132px; }
-  .tt-metahub-ach-card__action .tt-btn {
-    min-width: 132px;
-    min-height: 46px;
-    font-size: 16px;
-  }
-  .tt-metahub-ach-done {
-    min-width: 132px;
-    min-height: 46px;
-    font-size: 16px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

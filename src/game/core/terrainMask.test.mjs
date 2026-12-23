@@ -290,3 +290,67 @@ test('cellAt, getCell и isSolid предсказуемы на границах 
     mask.surfaceYAt(WORLD_WIDTH - 1),
   );
 });
+
+test('setCell и setCells: запись ячеек, границы и проверка размера', () => {
+  const mask = new TerrainMask();
+
+  mask.setCell(10, 20, TERRAIN_CELL.ROCK);
+  assert.equal(mask.getCell(10, 20), TERRAIN_CELL.ROCK);
+  mask.setCell(10, 20, TERRAIN_CELL.GROUND);
+  assert.equal(mask.getCell(10, 20), TERRAIN_CELL.GROUND);
+
+  // Индексы вне сетки игнорируются.
+  mask.setCell(-1, 0, TERRAIN_CELL.ROCK);
+  mask.setCell(0, -1, TERRAIN_CELL.ROCK);
+  mask.setCell(mask.columns, 0, TERRAIN_CELL.ROCK);
+  mask.setCell(0, mask.rows, TERRAIN_CELL.ROCK);
+  assert.equal(mask.getCell(-1, 0), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.getCell(0, -1), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.getCell(mask.columns, 0), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.getCell(0, mask.rows), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.cellAt(-1, 0), TERRAIN_CELL.EMPTY);
+
+  const cells = new Uint8Array(mask.columns * mask.rows);
+  cells[5 * mask.columns + 7] = TERRAIN_CELL.ROCK;
+  mask.setCells(cells);
+  assert.equal(mask.getCell(7, 5), TERRAIN_CELL.ROCK);
+  assert.equal(mask.cellAt(150, 100), TERRAIN_CELL.EMPTY);
+  assert.equal(mask.cellAt(0, 500), TERRAIN_CELL.EMPTY);
+
+  // setCells копирует массив, а не хранит ссылку.
+  cells[5 * mask.columns + 7] = TERRAIN_CELL.EMPTY;
+  assert.equal(mask.getCell(7, 5), TERRAIN_CELL.ROCK);
+
+  assert.throws(() => mask.setCells(new Uint8Array(1)), RangeError);
+});
+
+test('acidTopY динамическая: setAcidTopY/raiseAcidTop двигают кромку кислоты', () => {
+  const mask = new TerrainMask();
+  assert.equal(mask.acidTopY, TERRAIN.acidTopY);
+  assert.equal(mask.isAcidAt(100, TERRAIN.acidTopY - 1), false);
+  assert.equal(mask.isAcidAt(100, TERRAIN.acidTopY), true);
+
+  mask.setAcidTopY(TERRAIN.acidTopY - 18);
+  assert.equal(mask.acidTopY, TERRAIN.acidTopY - 18);
+  assert.equal(mask.isAcidAt(100, TERRAIN.acidTopY - 18), true);
+  assert.equal(mask.isAcidAt(100, TERRAIN.acidTopY - 19), false);
+  // Точка выше кромки перестаёт быть твёрдой (кислота не твёрдая).
+  mask.setAcidTopY(400);
+  assert.equal(mask.isSolid(300, 410), false);
+  assert.equal(mask.isAcidAt(300, 410), true);
+
+  mask.setAcidTopY(TERRAIN.acidTopY);
+  mask.raiseAcidTop(30);
+  assert.equal(mask.acidTopY, TERRAIN.acidTopY - 30);
+
+  // Некорректные/отрицательные значения игнорируются; setAcidTopY зажимается в границы карты.
+  const before = mask.acidTopY;
+  mask.raiseAcidTop(-5);
+  mask.raiseAcidTop(Number.NaN);
+  mask.setAcidTopY(Number.NaN);
+  assert.equal(mask.acidTopY, before);
+  mask.setAcidTopY(-50);
+  assert.equal(mask.acidTopY, 0);
+  mask.setAcidTopY(mask.height + 50);
+  assert.equal(mask.acidTopY, mask.height);
+});

@@ -249,6 +249,109 @@ test('stickOffsetFromAim: ручка отражает текущий прице�
   assert.deepEqual(zeroRadius, { dx: 0, dy: 0 });
 });
 
+test('aimFromStick/stickOffsetFromAim: P2 (facing −1) зеркален P1, ручка смотрит вдоль ствола', () => {
+  const radius = AIM_OPTS.maxRadius;
+
+  // P2: вверх-влево (к врагу) — 45°, как вверх-вправо у P1.
+  const p2UpLeft = aimFromStick(-radius * 3, -radius * 3, { ...AIM_OPTS, facing: -1 });
+  assert.ok(p2UpLeft);
+  assertClose(p2UpLeft.angle, 45, 1e-6, 'P2 вверх-влево 45°');
+  const p1UpRight = aimFromStick(radius * 3, -radius * 3, AIM_OPTS);
+  assert.ok(p1UpRight);
+  assertClose(p1UpRight.angle, p2UpLeft.angle, 1e-9, 'зеркальность P1/P2');
+
+  // P2: влево (к врагу) → минимум, вправо (от врага) → максимум, вверх → максимум.
+  const p2Left = aimFromStick(-radius * 2, 0, { ...AIM_OPTS, facing: -1 });
+  assert.ok(p2Left);
+  assertClose(p2Left.angle, AIM.minAngle, 1e-9, 'P2 влево → min');
+  const p1Right = aimFromStick(radius * 2, 0, AIM_OPTS);
+  assert.ok(p1Right);
+  assertClose(p1Right.angle, AIM.minAngle, 1e-9, 'P1 вправо → min');
+  const p2Right = aimFromStick(radius * 2, 0, { ...AIM_OPTS, facing: -1 });
+  assert.ok(p2Right);
+  assertClose(p2Right.angle, AIM.maxAngle, 1e-9, 'P2 вправо → max');
+  const p1Left = aimFromStick(-radius * 2, 0, AIM_OPTS);
+  assert.ok(p1Left);
+  assertClose(p1Left.angle, AIM.maxAngle, 1e-9, 'P1 влево → max');
+  const p2Up = aimFromStick(0, -radius * 2, { ...AIM_OPTS, facing: -1 });
+  assert.ok(p2Up);
+  assertClose(p2Up.angle, AIM.maxAngle, 1e-9, 'P2 вверх → max');
+  const p2Down = aimFromStick(0, radius * 2, { ...AIM_OPTS, facing: -1 });
+  assert.ok(p2Down);
+  assertClose(p2Down.angle, AIM.minAngle, 1e-9, 'P2 вниз → min');
+
+  // Зеркальность для произвольных направлений: dx у P2 противоположен dx у P1.
+  for (const [dx, dy] of [
+    [radius, -radius * 0.5],
+    [radius * 0.6, -radius],
+    [-radius * 0.8, -radius * 0.4],
+    [-radius * 0.3, radius],
+  ]) {
+    const p1 = aimFromStick(dx, dy, AIM_OPTS);
+    const p2 = aimFromStick(-dx, dy, { ...AIM_OPTS, facing: -1 });
+    assert.ok(p1 && p2);
+    assertClose(p2.angle, p1.angle, 1e-9, `зеркало ${dx}/${dy}`);
+    assert.equal(p2.power, p1.power);
+    assertClose(p2.x, -p1.x, 1e-9);
+    assertClose(p2.y, p1.y, 1e-9);
+  }
+
+  // Хитскан P2: чуть вниз-влево (к врагу ниже горизонта) даёт отрицательный угол, кламп -15.
+  const p2Hitscan = aimFromStick(-radius, radius * 0.2, {
+    ...AIM_OPTS,
+    minAngle: AIM.minAngleHitscan,
+    facing: -1,
+  });
+  assert.ok(p2Hitscan);
+  const expected = (-Math.atan2(0.2, 1) * 180) / Math.PI;
+  assertClose(p2Hitscan.angle, expected, 1e-6);
+  const p2HitscanDown = aimFromStick(-radius, radius * 2, {
+    ...AIM_OPTS,
+    minAngle: AIM.minAngleHitscan,
+    facing: -1,
+  });
+  assert.ok(p2HitscanDown);
+  assertClose(p2HitscanDown.angle, AIM.minAngleHitscan, 1e-9);
+
+  // Ручка правого стика P2 смотрит вдоль ствола (X зеркально P1, Y совпадает).
+  const p1Knob = stickOffsetFromAim(45, AIM.maxPower, AIM_OPTS);
+  const p2Knob = stickOffsetFromAim(45, AIM.maxPower, { ...AIM_OPTS, facing: -1 });
+  assertClose(p2Knob.dx, -p1Knob.dx, 1e-9, 'ручка P2 зеркальна по X');
+  assertClose(p2Knob.dy, p1Knob.dy, 1e-9, 'ручка P2 совпадает по Y');
+  assert.ok(p2Knob.dx < 0 && p2Knob.dy < 0, 'P2 ручка смотрит влево-вверх');
+  assertClose(
+    Math.hypot(p2Knob.dx, p2Knob.dy),
+    radius,
+    1e-9,
+    'полная сила — полный радиус',
+  );
+
+  // Круговой round-trip ручки для P2 (включая хитскан с отрицательным углом).
+  const p2HitscanOpts = {
+    ...AIM_OPTS,
+    minAngle: AIM.minAngleHitscan,
+    facing: -1,
+  };
+  for (const [angle, power] of [
+    [AIM.minAngleHitscan, 70],
+    [5, 40],
+    [AIM.defaultAngle, AIM.defaultPower],
+    [AIM.maxAngle, 100],
+    [25, 60],
+  ]) {
+    const knob = stickOffsetFromAim(angle, power, p2HitscanOpts);
+    const state = aimFromStick(knob.dx, knob.dy, p2HitscanOpts);
+    assert.ok(state, `P2 round-trip ${angle}/${power}: ручка активна`);
+    assertClose(state.angle, angle, 1e-6, `P2 round-trip угол ${angle}`);
+    assert.equal(state.power, power, `P2 round-trip сила ${power}`);
+  }
+
+  // Без facing поведение совпадает с facing: 1 (обратная совместимость).
+  const noFacing = aimFromStick(radius * 2, -radius, AIM_OPTS);
+  const explicit = aimFromStick(radius * 2, -radius, { ...AIM_OPTS, facing: 1 });
+  assert.deepEqual(noFacing, explicit);
+});
+
 test('isPointInStickZone: круглая зона захвата с границей и защитой от мусора', () => {
   assert.equal(isPointInStickZone(100, 100, 100, 100, 50), true);
   assert.equal(isPointInStickZone(150, 100, 100, 100, 50), true);

@@ -102,6 +102,8 @@ export class AcidRenderer {
   private readonly image: Phaser.GameObjects.Image;
   private readonly width: number;
   private readonly height: number;
+  /** Исходная верхняя Y текстуры кислоты (без подъёма). */
+  private readonly baseImageY: number;
   /** Локальная Y-координата acidTopY внутри текстуры. */
   private readonly acidTopLocal: number;
   /** Высота полосы кислоты (без запаса под гребень волны). */
@@ -109,6 +111,8 @@ export class AcidRenderer {
   private readonly gradient: CanvasGradient;
   private readonly bubbles: AcidBubble[];
   private readonly colors: AcidColors;
+  private readonly belowBody: Phaser.GameObjects.Graphics;
+  private raisePx = 0;
   private elapsedMs = 0;
   private destroyed = false;
 
@@ -128,6 +132,7 @@ export class AcidRenderer {
     const height = Math.max(1, GAME.height - topY);
     this.width = width;
     this.height = height;
+    this.baseImageY = topY;
     this.acidTopLocal = Math.max(0, acidTopY - topY);
     this.bandHeight = Math.max(0, GAME.height - acidTopY);
 
@@ -145,13 +150,46 @@ export class AcidRenderer {
     this.gradient = this.createBodyGradient();
     this.bubbles = this.createBubbles();
 
+    // Подложка под поднятой полосой: тёмная масса кислоты до низа карты (рисуется под image).
+    this.belowBody = scene.add.graphics().setDepth(DEPTH.ACID);
     this.image = scene.add
       .image(0, topY, this.textureKey)
       .setOrigin(0, 0)
       .setDepth(DEPTH.ACID);
 
+    this.redrawBelowBody();
     this.draw();
     this.texture.refresh();
+  }
+
+  /**
+   * Сдвигает слой кислоты вверх на raisePx (PvP «Быстрая кислота»):
+   * волна и пузырьки остаются анимированными, а пространство под полосой
+   * заполняется глубоким цветом кислоты до низа карты.
+   */
+  setRaisePx(px: number): void {
+    if (this.destroyed) return;
+    const safe = Number.isFinite(px) ? Math.max(0, px) : 0;
+    const clamped = Math.min(safe, this.baseImageY);
+    this.raisePx = clamped;
+    this.image.y = this.baseImageY - this.raisePx;
+    this.redrawBelowBody();
+  }
+
+  /** Текущий подъём кислоты в px (0 — исходный уровень). */
+  getRaisePx(): number {
+    return this.raisePx;
+  }
+
+  /** Заливка deep-цветом от низа текстуры кислоты до низа карты (0 при raisePx = 0). */
+  private redrawBelowBody(): void {
+    const g = this.belowBody;
+    g.clear();
+    if (this.raisePx <= 0) return;
+    const imageBottom = this.baseImageY - this.raisePx + this.height;
+    if (imageBottom >= GAME.height) return;
+    g.fillStyle(toNumberColor(this.colors.deep), 1);
+    g.fillRect(0, imageBottom - 1, this.width, GAME.height - imageBottom + 1);
   }
 
   /** Продвигает анимацию волны/пузырьков на dtMs и перерисовывает полосу. */
@@ -166,6 +204,7 @@ export class AcidRenderer {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.belowBody.destroy();
     this.image.destroy();
     if (this.scene.textures.exists(this.textureKey)) {
       this.scene.textures.remove(this.textureKey);
@@ -380,6 +419,11 @@ function createSeededRandom(seed: number): () => number {
 
 function randRange(rand: () => number, min: number, max: number): number {
   return min + rand() * (max - min);
+}
+
+/** '#rrggbb' -> число 0xrrggbb для Phaser Graphics. */
+function toNumberColor(hex: string): number {
+  return Number.parseInt(hex.replace('#', ''), 16);
 }
 
 /** '#rrggbb' -> CSS rgba() с заданной прозрачностью. */

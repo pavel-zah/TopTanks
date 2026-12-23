@@ -26,6 +26,7 @@ import {
   stepProjectile,
   windAcceleration,
 } from './ballistics.ts';
+import { barrelWorldRotationRad, computeMuzzlePoint, sideFacing } from './tankAim.ts';
 import type { TurnSide } from './turnState.ts';
 import { canUseWeapon, computeSplashDamage, getDirectDamage, getSpreadAngles } from './weapons.ts';
 
@@ -397,8 +398,10 @@ export interface BotShotParams {
   crates?: readonly BotCrateObstacle[];
   terrain: BotTerrainQuery;
   wind?: number;
-  /** Эффективная гравитация снарядов бота (с учётом low_gravity), по умолчанию PROJECTILE.gravity. */
+  /** Эффективная гравитация снарядов бота, по умолчанию PROJECTILE.gravity. */
   gravity?: number;
+  /** Наклон корпуса танка бота (root.rotation, рад) для точки дула на склоне. */
+  hullTiltRad?: number;
   /** Пристрелка: серия промахов с текущей позиции (0..AI_ERROR.maxMissStreak). */
   missStreak?: number;
   /** Источник случайности для ошибки прицела (по умолчанию Math.random). */
@@ -430,24 +433,24 @@ export interface BotShotPlan {
 }
 
 /**
- * Точка дула танка — совпадает с getMuzzle в GameScene:
- * пивот rootY - TANK.turretPivotY, длина TANK.barrelLength + TANK.barrelTipOffset,
- * поворот player: -angle, enemy: PI + angle.
+ * Точка дула танка — совпадает с getMuzzle в GameScene (общий computeMuzzlePoint):
+ * пивот rootY - TANK.turretPivotY (с учётом наклона корпуса hullTiltRad),
+ * длина TANK.barrelLength + TANK.barrelTipOffset по направлению barrelDirection.
  */
 export function getBotMuzzlePoint(
   side: TurnSide,
   tankX: number,
   tankY: number,
   angleDeg: number,
+  hullTiltRad: number = 0,
 ): { x: number; y: number } {
-  const pivotY = tankY - TANK.turretPivotY;
-  const radians = (angleDeg * Math.PI) / 180;
-  const rotation = side === 'player' ? -radians : Math.PI + radians;
-  const length = TANK.barrelLength + TANK.barrelTipOffset;
-  return {
-    x: tankX + Math.cos(rotation) * length,
-    y: pivotY + Math.sin(rotation) * length,
-  };
+  return computeMuzzlePoint({
+    tankX,
+    tankY,
+    facing: sideFacing(side),
+    elevationDeg: angleDeg,
+    hullTiltRad,
+  });
 }
 
 /** Изменяемый результат симуляции снаряда (переиспользуется между кандидатами). */
@@ -486,6 +489,7 @@ interface ShotContext {
   terrain: BotTerrainQuery;
   windAccel: number;
   gravity: number;
+  hullTiltRad: number;
   angles: readonly number[];
   powers: readonly number[];
   scratch: BotSimScratch;
@@ -511,7 +515,7 @@ function simulateProjectileShot(ctx: ShotContext, angle: number, power: number):
   const { weapon, scratch, terrain } = ctx;
   const motion = scratch.motion;
   const outcome = scratch.projectile;
-  const muzzle = getBotMuzzlePoint(ctx.side, ctx.botX, ctx.botY, angle);
+  const muzzle = getBotMuzzlePoint(ctx.side, ctx.botX, ctx.botY, angle, ctx.hullTiltRad);
   const velocity = computeLaunchVelocity(ctx.side, angle, power);
   motion.x = muzzle.x;
   motion.y = muzzle.y;
@@ -681,8 +685,9 @@ function simulateHitscanShot(
 ): void {
   const { weapon, scratch, terrain } = ctx;
   const outcome = scratch.hitscan;
-  const muzzle = getBotMuzzlePoint(ctx.side, ctx.botX, ctx.botY, angle);
-  const baseAngleDeg = ctx.side === 'player' ? -angle : 180 + angle;
+  const muzzle = getBotMuzzlePoint(ctx.side, ctx.botX, ctx.botY, angle, ctx.hullTiltRad);
+  const baseAngleDeg =
+    (barrelWorldRotationRad(sideFacing(ctx.side), angle) * 180) / Math.PI;
   const rayAngles = getSpreadAngles(
     baseAngleDeg,
     weapon.projectilesCount,
@@ -920,6 +925,9 @@ export function planBotShot(params: BotShotParams): BotShotPlan {
   const wind = Number.isFinite(params.wind) ? (params.wind as number) : 0;
   const gravityRaw = params.gravity ?? PROJECTILE.gravity;
   const gravity = Number.isFinite(gravityRaw) ? gravityRaw : PROJECTILE.gravity;
+  const hullTiltRad = Number.isFinite(params.hullTiltRad)
+    ? (params.hullTiltRad as number)
+    : 0;
   const isHitscan = weapon.category === 'hitscan';
 
   const angles = isHitscan
@@ -955,6 +963,7 @@ export function planBotShot(params: BotShotParams): BotShotPlan {
     terrain: params.terrain,
     windAccel: windAcceleration(wind, weapon.affectedByWind),
     gravity,
+    hullTiltRad,
     angles,
     powers,
     scratch,

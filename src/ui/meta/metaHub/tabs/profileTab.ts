@@ -1,12 +1,11 @@
 // Вкладка «Профиль» единого хаба мета-экранов (R4).
 // Сохраняет логику экрана «Рейтинг / Лига» (S9): аватар через openAvatarPicker,
 // имя и статистика игрока, текущий дивизион с прогрессом и наградой перехода,
-// правила трофеев и таблица лиги из 20 участников с живым обновлением.
+// правила трофеев в модалке и таблица лиги из 20 участников с живым обновлением.
 
-import { avatarSvg, clear, el, formatNumber, icon } from '../../index';
-import type { IconName } from '../../index';
+import { avatarSvg, clear, createModal, el, formatNumber, icon } from '../../index';
+import type { IconName, ModalHandle } from '../../index';
 import type { ScreenContext, ScreenHandle } from '../../../../meta/app/contracts';
-import { getTankConfig } from '../../../../meta/config/tanks.ts';
 import {
   LEAGUE_DIVISIONS,
   LEAGUE_DIVISION_COUNT,
@@ -31,16 +30,23 @@ import type { GameProgress } from '../../../../meta/types.ts';
 import { openAvatarPicker } from '../../hub/AvatarPicker';
 import { tr } from '../../../../i18n.ts';
 
-const AVATAR_ART_SIZE = 88;
-const TABLE_AVATAR_SIZE = 36;
+const AVATAR_ART_SIZE = 76;
+const TABLE_AVATAR_SIZE = 44;
+const LEAGUE_SHIELD_SIZE = 64;
+const AVATAR_BADGE_ICON_SIZE = 16;
+const STAT_ICON_SIZE = 22;
+const SCORE_ICON_SIZE = 22;
+const CROWN_ICON_SIZE = 20;
+const RANK_ICON_SIZE = 24;
+const TABLE_ZONE_ICON_SIZE = 18;
+const PROMO_ICON_SIZE = 20;
+const ZONE_ICON_SIZE = 18;
 const NOTICE_DURATION_MS = 3200;
-const STAT_ICON_SIZE = 20;
-const SCORE_ICON_SIZE = 16;
 
 const NUMERIC_COLUMN_FROM = 2;
 
 function getTableColumns(): readonly string[] {
-  return ['#', tr('Игрок', 'Player'), tr('Мощь', 'Power'), tr('Трофеи', 'Trophies')];
+  return [tr('Место', 'Rank'), tr('Игрок', 'Player'), tr('Трофеи', 'Trophies')];
 }
 
 type TrophyRuleTone = 'win' | 'loss' | 'protect';
@@ -88,6 +94,20 @@ function getTrophyRules(): readonly TrophyRule[] {
     });
   }
   return rules;
+}
+
+function buildRulesContent(): HTMLElement {
+  return el(
+    'div',
+    { className: 'tt-profile-rules', attrs: { role: 'list' } },
+    ...getTrophyRules().map((rule) =>
+      el('div', {
+        className: `tt-profile-rule tt-profile-rule--${rule.tone}`,
+        attrs: { role: 'listitem' },
+        text: rule.text,
+      }),
+    ),
+  );
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -198,8 +218,9 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   let scrollRaf: number | null = null;
   let noticeTimer: number | null = null;
   let pickerHandle: ScreenHandle | null = null;
+  let rulesModal: ModalHandle | null = null;
 
-  // --- Карточка профиля: аватар, имя, лига/место и статистика ----------------
+  // --- Шапка: игрок слева, лига и прогресс справа ----------------------------
 
   const avatarArt = el('span', {
     className: 'tt-profile-avatar',
@@ -208,7 +229,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   const avatarBadge = el(
     'span',
     { className: 'tt-profile-avatar-badge', attrs: { 'aria-hidden': 'true' } },
-    icon('profile', 16),
+    icon('profile', AVATAR_BADGE_ICON_SIZE),
   );
   const avatarButton = el(
     'button',
@@ -226,26 +247,104 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   );
 
   const nameEl = el('h2', { className: 'tt-profile-name' });
-  const leagueChipText = el('span');
-  const leagueChip = el(
-    'span',
-    { className: 'tt-profile-chip tt-profile-chip--league' },
-    icon('league', 20),
-    leagueChipText,
-  );
-  const rankChipText = el('span');
-  const rankChip = el(
-    'span',
-    { className: 'tt-profile-chip tt-profile-chip--rank' },
-    icon('trophy', 20),
-    rankChipText,
-  );
-  const profileInfo = el(
+  const headerRankText = el('span');
+  const headerRank = el(
     'div',
-    { className: 'tt-profile-info' },
-    nameEl,
-    el('div', { className: 'tt-profile-chips' }, leagueChip, rankChip),
+    {
+      className: 'tt-profile-rank-chip',
+      attrs: { role: 'group', 'aria-label': tr('Место в таблице лиги', 'League table rank') },
+    },
+    icon('crown', RANK_ICON_SIZE),
+    headerRankText,
   );
+  const profileInfo = el('div', { className: 'tt-profile-info' }, nameEl, headerRank);
+  const profileCard = el(
+    'div',
+    {
+      className: 'tt-profile-card',
+      attrs: { role: 'group', 'aria-label': tr('Профиль игрока', 'Player profile') },
+    },
+    avatarButton,
+    profileInfo,
+  );
+
+  const leagueEmblem = el(
+    'span',
+    { className: 'tt-profile-league-emblem', attrs: { 'aria-hidden': 'true' } },
+    icon('league', LEAGUE_SHIELD_SIZE),
+  );
+  const leagueDot = el('span', {
+    className: 'tt-profile-league-dot',
+    attrs: { 'aria-hidden': 'true' },
+  });
+  const leagueNameEl = el('span', { className: 'tt-profile-league-name' });
+  const rulesButton = el('button', {
+    className: 'tt-profile-rules-btn',
+    attrs: {
+      type: 'button',
+      'aria-label': tr('Правила начисления трофеев', 'Trophy rules'),
+      title: tr('Правила начисления трофеев', 'Trophy rules'),
+      'aria-haspopup': 'dialog',
+    },
+    text: '?',
+    onClick: handleOpenRules,
+  });
+  const leagueNameRow = el(
+    'div',
+    { className: 'tt-profile-league-namerow' },
+    leagueDot,
+    leagueNameEl,
+    rulesButton,
+  );
+  const leagueFill = el('div', { className: 'tt-progress__fill' });
+  const leagueBar = el(
+    'div',
+    {
+      className: 'tt-progress tt-profile-league-bar',
+      attrs: {
+        role: 'progressbar',
+        'aria-label': tr('Прогресс до следующего дивизиона', 'Progress to next division'),
+        'aria-valuemin': '0',
+        'aria-valuemax': '100',
+        'aria-valuenow': '0',
+      },
+    },
+    leagueFill,
+  );
+  const leagueNextEl = el('div', { className: 'tt-profile-league-next' });
+  const leagueProgress = el(
+    'div',
+    { className: 'tt-profile-league-progress' },
+    leagueBar,
+    leagueNextEl,
+  );
+  const leagueInfo = el(
+    'div',
+    { className: 'tt-profile-league-info' },
+    leagueNameRow,
+    leagueProgress,
+  );
+  const leagueCard = el(
+    'div',
+    {
+      className: 'tt-profile-league-card',
+      attrs: { role: 'group', 'aria-label': tr('Лига игрока', 'Player league') },
+    },
+    leagueEmblem,
+    leagueInfo,
+  );
+
+  const head = el(
+    'section',
+    {
+      className: 'tt-profile-head',
+      attrs: { 'aria-label': tr('Профиль и лига', 'Profile and league') },
+    },
+    profileCard,
+    leagueCard,
+  );
+
+  // --- Статистика профиля и промо-строка наград ------------------------------
 
   const trophiesStat = createStat(
     'trophy',
@@ -270,72 +369,12 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     divisionStat.element,
   );
 
-  const profileCard = el(
-    'section',
-    {
-      className: 'tt-profile-card',
-      attrs: { 'aria-label': tr('Профиль игрока', 'Player profile') },
-    },
-    avatarButton,
-    profileInfo,
-    statsEl,
-  );
-
-  // --- Карточка дивизиона: прогресс, награда перехода, правила ----------------
-
-  const leagueCard = el('section', {
-    className: 'tt-profile-league-card',
-    attrs: { 'aria-label': tr('Текущий дивизион и награды', 'Current division and rewards') },
-  });
-  const leagueEmblem = el(
-    'span',
-    { className: 'tt-profile-league-emblem', attrs: { 'aria-hidden': 'true' } },
-    icon('league', 48),
-  );
-  const leagueDot = el('span', {
-    className: 'tt-profile-league-dot',
-    attrs: { 'aria-hidden': 'true' },
-  });
-  const leagueNameEl = el('span', { className: 'tt-profile-league-name' });
-  const leagueFill = el('div', { className: 'tt-progress__fill' });
-  const leagueBar = el(
-    'div',
-    {
-      className: 'tt-progress tt-profile-league-bar',
-      attrs: {
-        role: 'progressbar',
-        'aria-label': tr('Прогресс до следующего дивизиона', 'Progress to next division'),
-        'aria-valuemin': '0',
-        'aria-valuemax': '100',
-        'aria-valuenow': '0',
-      },
-    },
-    leagueFill,
-  );
-  const leagueNextEl = el('div', { className: 'tt-profile-league-next' });
-  const leagueHead = el(
-    'div',
-    { className: 'tt-profile-league-head' },
-    leagueEmblem,
-    el(
-      'div',
-      { className: 'tt-profile-league-info' },
-      el('span', {
-        className: 'tt-profile-league-label',
-        text: tr('Текущий дивизион', 'Current division'),
-      }),
-      el('div', { className: 'tt-profile-league-namerow' }, leagueDot, leagueNameEl),
-      leagueBar,
-      leagueNextEl,
-    ),
-  );
-
   const promoLeadText = el('span');
   const promoRewardText = el('span');
   const promoRewardEl = el(
     'span',
     { className: 'tt-profile-promo__reward' },
-    icon('gift', 18),
+    icon('gift', PROMO_ICON_SIZE),
     promoRewardText,
   );
   const zoneBadgeEl = el(
@@ -344,7 +383,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       className: 'tt-profile-promo__zone',
       attrs: { 'aria-label': tr('Вы в зоне повышения', 'You are in the promotion zone') },
     },
-    icon('arrow-up', 16),
+    icon('arrow-up', ZONE_ICON_SIZE),
     el('span', { text: tr('Вы в зоне повышения', 'You are in the promotion zone') }),
   );
   zoneBadgeEl.hidden = true;
@@ -354,33 +393,16 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     el(
       'span',
       { className: 'tt-profile-promo__lead' },
-      icon('flag', 18),
+      icon('flag', PROMO_ICON_SIZE),
       promoLeadText,
     ),
     promoRewardEl,
     zoneBadgeEl,
   );
 
-  const rulesEl = el(
-    'div',
-    {
-      className: 'tt-profile-rules',
-      attrs: { role: 'group', 'aria-label': tr('Правила начисления трофеев', 'Trophy rules') },
-    },
-    ...getTrophyRules().map((rule) =>
-      el('span', {
-        className: `tt-profile-rule tt-profile-rule--${rule.tone}`,
-        text: rule.text,
-        attrs: { title: rule.text },
-      }),
-    ),
-  );
+  const metaRow = el('div', { className: 'tt-profile-meta' }, statsEl, promoRow);
 
-  leagueCard.append(leagueHead, promoRow, rulesEl);
-
-  const head = el('div', { className: 'tt-profile-head' }, profileCard, leagueCard);
-
-  // --- Таблица лиги (20 участников) -------------------------------------------
+  // --- Таблица лиги (20 участников, 3 колонки) -------------------------------
 
   const tableHead = el(
     'div',
@@ -389,17 +411,10 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       className: 'tt-profile-table-title',
       text: tr('Таблица лиги', 'League table'),
     }),
-    el('span', {
-      className: 'tt-profile-table-meta',
-      text: tr(
-        `${LEAGUE_TABLE_SIZE} участников`,
-        `${LEAGUE_TABLE_SIZE} participants`,
-      ),
-    }),
     el(
       'span',
       { className: 'tt-profile-table-zone' },
-      icon('arrow-up', 14),
+      icon('arrow-up', TABLE_ZONE_ICON_SIZE),
       el('span', {
         text: tr(
           `Топ-${PROMOTION_ZONE_SIZE}: зона повышения`,
@@ -414,7 +429,6 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     null,
     el('col', { className: 'tt-profile-col--rank' }),
     el('col', { className: 'tt-profile-col--player' }),
-    el('col', { className: 'tt-profile-col--power' }),
     el('col', { className: 'tt-profile-col--score' }),
   );
   const headRow = el(
@@ -451,6 +465,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     'div',
     { className: 'tt-profile-tab', attrs: { 'data-tab': 'profile' } },
     head,
+    metaRow,
     tablePanel,
     noticeEl,
   );
@@ -489,6 +504,29 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     }
   }
 
+  function handleOpenRules(): void {
+    if (destroyed || rulesModal !== null) {
+      return;
+    }
+    let modal: ModalHandle | null = null;
+    try {
+      modal = createModal({
+        title: tr('Правила начисления трофеев', 'Trophy rules'),
+        content: buildRulesContent(),
+        className: 'tt-profile-modal',
+        onClose: () => {
+          if (rulesModal === modal) {
+            rulesModal = null;
+          }
+        },
+      });
+      rulesModal = modal;
+    } catch (error) {
+      console.error('[ProfileTab] createModal failed', error);
+      rulesModal = null;
+    }
+  }
+
   function createRow(row: LeagueTableRow): HTMLTableRowElement {
     const classes = ['tt-profile-row'];
     if (row.inPromotionZone || row.rank <= PROMOTION_ZONE_SIZE) {
@@ -515,7 +553,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       className: isMedal
         ? `tt-profile-rank is-medal tt-profile-rank--${row.rank}`
         : 'tt-profile-rank',
-      text: String(row.rank),
+      text: `#${row.rank}`,
       attrs: { title: tr(`Место ${row.rank}`, `Rank ${row.rank}`) },
     });
     const rankTd = el('td', { className: 'tt-profile-cell tt-profile-cell--rank' }, rankEl);
@@ -527,7 +565,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     });
     const nameRow = el('span', { className: 'tt-profile-player__namerow' });
     if (row.rank === 1) {
-      nameRow.append(icon('crown', 15));
+      nameRow.append(icon('crown', CROWN_ICON_SIZE));
     }
     nameRow.append(
       el('span', { className: 'tt-profile-player__name', text: resolveLeagueRowName(row) }),
@@ -535,32 +573,11 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     if (row.isPlayer) {
       nameRow.append(el('span', { className: 'tt-profile-you', text: tr('ВЫ', 'YOU') }));
     }
-
-    const tankName = getTankConfig(row.tankId)?.name ?? tr('Танк', 'Tank');
-    const tankRow = el(
-      'span',
-      {
-        className: 'tt-profile-player__tank',
-        attrs: { title: tr(`Танк: ${tankName}`, `Tank: ${tankName}`) },
-      },
-      icon('tank', 14),
-      el('span', { className: 'tt-profile-player__tanktext', text: tankName }),
-    );
     const playerTd = el(
       'td',
       { className: 'tt-profile-cell tt-profile-cell--player' },
-      el(
-        'div',
-        { className: 'tt-profile-player' },
-        avatarWrap,
-        el('span', { className: 'tt-profile-player__text' }, nameRow, tankRow),
-      ),
+      el('div', { className: 'tt-profile-player' }, avatarWrap, nameRow),
     );
-
-    const powerTd = el('td', {
-      className: 'tt-profile-cell tt-profile-cell--num tt-profile-row__power',
-      text: formatNumber(row.power),
-    });
 
     const scoreTd = el(
       'td',
@@ -573,7 +590,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       ),
     );
 
-    rowEl.append(rankTd, playerTd, powerTd, scoreTd);
+    rowEl.append(rankTd, playerTd, scoreTd);
     return rowEl;
   }
 
@@ -617,6 +634,16 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     if (avatarButton.getAttribute('aria-label') !== avatarAria) {
       avatarButton.setAttribute('aria-label', avatarAria);
     }
+    const rankText = `#${summary.rank}`;
+    if (headerRankText.textContent !== rankText) {
+      headerRankText.textContent = rankText;
+    }
+    const rankLabel = tr(
+      `Место в таблице лиги: ${summary.rank} из ${LEAGUE_TABLE_SIZE}`,
+      `League table rank: ${summary.rank} of ${LEAGUE_TABLE_SIZE}`,
+    );
+    headerRank.title = rankLabel;
+    headerRank.setAttribute('aria-label', rankLabel);
     root.dataset.league = String(summary.leagueIndex);
   }
 
@@ -643,7 +670,8 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       const span = Math.max(1, nextLeague.minTrophies - league.minTrophies);
       percent = clamp(((trophies - league.minTrophies) / span) * 100, 0, 100);
       const left = Math.max(0, nextLeague.minTrophies - trophies);
-      leagueNextEl.textContent = tr(
+      leagueNextEl.textContent = `${formatNumber(trophies)} / ${formatNumber(nextLeague.minTrophies)} 🏆`;
+      leagueNextEl.title = tr(
         `До «${nextLeague.name}»: ${formatTrophies(left)}`,
         `To "${nextLeague.name}": ${formatTrophies(left)}`,
       );
@@ -663,6 +691,10 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       );
     } else {
       leagueNextEl.textContent = tr(
+        `Максимум · ${formatNumber(trophies)} 🏆`,
+        `Max · ${formatNumber(trophies)} 🏆`,
+      );
+      leagueNextEl.title = tr(
         'Максимальный дивизион достигнут',
         'Maximum division reached',
       );
@@ -678,25 +710,9 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
         ),
       );
     }
-    leagueNextEl.title = leagueNextEl.textContent ?? '';
     leagueFill.style.width = `${percent.toFixed(1)}%`;
     leagueFill.style.background = `linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 55%), ${league.color}`;
     leagueBar.setAttribute('aria-valuenow', String(Math.round(percent)));
-
-    leagueChipText.textContent = league.name;
-    leagueChip.title = tr(`Лига: ${league.name}`, `League: ${league.name}`);
-    leagueChip.setAttribute(
-      'aria-label',
-      tr(`Лига: ${league.name}`, `League: ${league.name}`),
-    );
-
-    rankChipText.textContent = `#${rank}`;
-    const rankChipTextValue = tr(
-      `Место в таблице лиги: ${rank} из ${LEAGUE_TABLE_SIZE}`,
-      `League table rank: ${rank} of ${LEAGUE_TABLE_SIZE}`,
-    );
-    rankChip.title = rankChipTextValue;
-    rankChip.setAttribute('aria-label', rankChipTextValue);
 
     trophiesStat.textEl.textContent = formatNumber(trophies);
     const trophiesLabel = tr(`Трофеи: ${formatNumber(trophies)}`, `Trophies: ${formatNumber(trophies)}`);
@@ -721,8 +737,8 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
 
     if (rewardText) {
       promoLeadText.textContent = tr(
-        `Топ-${PROMOTION_ZONE_SIZE} переходят в следующую лигу`,
-        `Top ${PROMOTION_ZONE_SIZE} advance to the next league`,
+        `Топ-${PROMOTION_ZONE_SIZE}: повышение`,
+        `Top ${PROMOTION_ZONE_SIZE}: promotion`,
       );
       promoRewardEl.hidden = false;
       promoRewardText.textContent = tr(`Награда: ${rewardText}`, `Reward: ${rewardText}`);
@@ -745,10 +761,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     );
   }
 
-  function renderTable(
-    rows: readonly LeagueTableRow[],
-    playerRow: LeagueTableRow | undefined,
-  ): void {
+  function renderTable(rows: readonly LeagueTableRow[]): void {
     const prevScrollTop = scrollEl.scrollTop;
     clear(tbody);
     playerRowEl = null;
@@ -759,6 +772,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       }
       tbody.append(rowEl);
     }
+    const playerRow = rows.find((row) => row.isPlayer);
     const rank = playerRow?.rank ?? null;
     if (lastRank === null || rank !== lastRank) {
       lastRank = rank;
@@ -771,13 +785,12 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
   function applyProgress(progress: GameProgress, initial: boolean): void {
     const summary = getLeagueSummary(progress);
     const rows = buildLeagueTable(progress);
-    const playerRow = rows.find((row) => row.isPlayer);
     const prevRank = lastRank;
     const prevLeagueIndex = lastLeagueIndex;
 
     updateProfileHeader(progress, summary);
     updateHero(summary, rows);
-    renderTable(rows, playerRow);
+    renderTable(rows);
     lastLeagueIndex = summary.leagueIndex;
 
     if (!initial && prevRank !== null) {
@@ -830,6 +843,15 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
       if (noticeTimer !== null) {
         window.clearTimeout(noticeTimer);
         noticeTimer = null;
+      }
+      const modal = rulesModal;
+      rulesModal = null;
+      if (modal) {
+        try {
+          modal.destroy();
+        } catch (error) {
+          console.error('[ProfileTab] rules modal destroy failed', error);
+        }
       }
       const picker = pickerHandle;
       pickerHandle = null;

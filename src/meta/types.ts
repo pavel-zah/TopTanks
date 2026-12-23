@@ -1,6 +1,8 @@
 // Общие типы мета-игры TopTanks (главное меню, прогресс, сохранения, бой).
 // Только описания данных и константы id — без Phaser/DOM/VK Bridge.
 
+import type { PvpMatchConfig } from '../game/pvpConfig.ts';
+
 export type Language = 'ru' | 'en';
 export type Currency = 'coins' | 'parts' | 'gems';
 export type ChestKind = 'battle' | 'map' | 'free' | 'heroic' | 'epic';
@@ -230,6 +232,8 @@ export interface PlayerSaveData {
   freeChestBattles: number;
   /** Пройден ли первый туториальный бой (Спринт 4): false — новый игрок, сразу в бой. */
   tutorialCompleted: boolean;
+  /** Промо-ролик при первом запуске уже показан (не показываем повторно). */
+  promoSeen: boolean;
   selectedTankId: string;
   selectedWeaponId: string;
   tanks: Record<string, TankProgress>;
@@ -386,11 +390,19 @@ export interface BattleStartRequest {
    * гарантированный ваншот и ход ИИ отключён. Необязательно для обратной совместимости.
    */
   tutorial?: boolean;
+  /** Конфиг локального PvP-матча 1v1 (режим Hotseat). */
+  pvp?: PvpMatchConfig;
 }
 
 export interface BattleEndPayload {
   outcome: BattleOutcome;
   stats: BattleResultStats;
+}
+
+/** Событие выхода из PvP-боя: сохранить конфиг и вернуться в лобби или меню. */
+export interface PvpExitEvent {
+  config: PvpMatchConfig;
+  destination: 'lobby' | 'menu';
 }
 
 /** Мост между HTML-меню и Phaser-боем; реализация — в S11 (battleBridge.ts). */
@@ -405,4 +417,6 @@ export interface BattleLauncher {
   onBattleProgress(listener: (event: BattleProgressEvent) => void): () => void;
   onExitRequest(listener: () => void): () => void;
   onOpenSettingsRequest(listener: () => void): () => void;
+  /** Выход из PvP-боя в PvP-лобби ('lobby') или главное меню ('menu'). */
+  onPvpExit(listener: (event: PvpExitEvent) => void): () => void;
 }

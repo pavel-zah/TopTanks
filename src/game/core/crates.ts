@@ -3,13 +3,24 @@
 // Импорты с `.ts`, чтобы Node 24 запускал модуль без сборки.
 
 import { CRATE } from '../constants.ts';
+import { hasAnyPvpCrateDrop, PVP_TUNING } from '../pvpConfig.ts';
+import type { PvpCrateFilter } from '../pvpConfig.ts';
 import type { TurnSide } from './turnState.ts';
 
 /** Тип парашютного ящика: аптечка, оружие или утилита. */
 export type CrateKind = 'medkit' | 'weapon' | 'utility';
 
+/** Результат PvP-спавна: видимый тип (в т.ч. маскировка) и признак коробки-ловушки. */
+export interface PvpCrateSpawn {
+  kind: CrateKind;
+  mimic: boolean;
+}
+
+/** Вид коробки-ловушки, если в фильтре не разрешён ни один обычный тип. */
+const PVP_MIMIC_FALLBACK_KIND: CrateKind = 'medkit';
+
 /** Временные тактические модификаторы из ящиков с утилитами. */
-export type UtilityId = 'damage_x2' | 'laser_sight' | 'low_gravity';
+export type UtilityId = 'damage_x2' | 'laser_sight';
 
 /** Награда оружейного ящика: id оружия и сколько зарядов он добавляет. */
 export interface WeaponReward {
@@ -79,6 +90,77 @@ export function pickCrateKind(random: () => number = Math.random): CrateKind {
     if (weights[kind] > 0) return kind;
   }
   return CRATE_KINDS[0];
+}
+
+/** Разрешённые фильтром обычные типы в порядке CRATE_KINDS (без мутации фильтра). */
+function getAllowedCrateKinds(filter: Readonly<PvpCrateFilter>): CrateKind[] {
+  const allowed: CrateKind[] = [];
+  for (const kind of CRATE_KINDS) {
+    if (filter[kind]) allowed.push(kind);
+  }
+  return allowed;
+}
+
+/** Взвешенный выбор среди разрешённых типов; единственный разрешённый — без random. */
+function pickAllowedCrateKind(allowed: readonly CrateKind[], random: () => number): CrateKind {
+  if (allowed.length === 1) return allowed[0];
+  const weights = CRATE.kindWeights;
+  let total = 0;
+  for (const kind of allowed) {
+    const weight = weights[kind];
+    if (weight > 0) total += weight;
+  }
+  if (!(total > 0)) return allowed[0] ?? CRATE_KINDS[0];
+
+  const roll = clampRandom(random()) * total;
+  let accumulated = 0;
+  for (const kind of allowed) {
+    const weight = weights[kind];
+    if (!(weight > 0)) continue;
+    accumulated += weight;
+    if (roll < accumulated) return kind;
+  }
+  // Страховка от погрешности вычислений на самой правой границе.
+  for (let i = allowed.length - 1; i >= 0; i -= 1) {
+    const kind = allowed[i];
+    if (weights[kind] > 0) return kind;
+  }
+  return allowed[0];
+}
+
+/**
+ * PvP-спавн ящика по фильтру дропа (pvp_1_1.md §3):
+ * - все флаги выключены → null (хардкор без дропа);
+ * - разрешены только mimicTrap → ловушка с fallback-видом PVP_MIMIC_FALLBACK_KIND;
+ * - mimicTrap включён → первый random() проверяет шанс PVP_TUNING.mimicTrapChance;
+ *   при срабатывании kind маскируется под случайный разрешённый обычный тип;
+ * - иначе (или mimicTrap выключен) — взвешенный выбор обычного типа по CRATE.kindWeights.
+ * random() вызывается в порядке: [шанс ловушки] → [выбор/маскировка типа].
+ * Фильтр не мутируется; некорректные значения random обрабатываются как в clampRandom.
+ */
+export function pickPvpCrateSpawn(
+  filter: Readonly<PvpCrateFilter>,
+  random: () => number = Math.random,
+): PvpCrateSpawn | null {
+  if (!hasAnyPvpCrateDrop(filter)) return null;
+
+  const allowed = getAllowedCrateKinds(filter);
+  if (allowed.length === 0) {
+    return { kind: PVP_MIMIC_FALLBACK_KIND, mimic: true };
+  }
+
+  if (filter.mimicTrap && clampRandom(random()) < PVP_TUNING.mimicTrapChance) {
+    return { kind: pickAllowedCrateKind(allowed, random), mimic: true };
+  }
+  return { kind: pickAllowedCrateKind(allowed, random), mimic: false };
+}
+
+/**
+ * Сколько ящиков сбрасывает модификатор «Ливень коробок» за ход:
+ * PVP_TUNING.crateRainPerTurn при любом разрешённом дропе, иначе 0.
+ */
+export function getPvpCrateRainCount(filter: Readonly<PvpCrateFilter>): number {
+  return hasAnyPvpCrateDrop(filter) ? PVP_TUNING.crateRainPerTurn : 0;
 }
 
 /** Случайная стартовая X ящика в пределах CRATE.spawnMinX..CRATE.spawnMaxX. */
@@ -308,18 +390,6 @@ export function getUtilityDamageMultiplier(
     return CRATE.utilities.damageX2Multiplier;
   }
   return 1;
-}
-
-/** Гравитация снаряда игрока: масштабируется при активной low_gravity. */
-export function getEffectiveGravity(
-  baseGravity: number,
-  utilities: readonly ActiveUtility[],
-  turnNumber: number,
-): number {
-  if (isUtilityActive(utilities, 'low_gravity', turnNumber)) {
-    return baseGravity * CRATE.utilities.lowGravityScale;
-  }
-  return baseGravity;
 }
 
 /** Индекс элемента по random() в [0, 1) с защитой от 1/NaN/отрицательных значений. */

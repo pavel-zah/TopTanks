@@ -37,7 +37,7 @@
   padding: 0;
   border: none;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: var(--tt-scrim);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   color: #ffffff;
@@ -50,7 +50,7 @@
 }
 
 .tt-metahub__back:hover {
-  background: rgba(12, 16, 26, 0.68);
+  background: rgba(30, 41, 59, 0.9);
 }
 
 .tt-metahub__back:active {
@@ -77,7 +77,7 @@
   padding: 4px 12px 4px 7px;
   border: none;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: var(--tt-scrim);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   color: #ffffff;
@@ -116,7 +116,7 @@
   align-items: center;
   justify-content: center;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -128,7 +128,7 @@
   width: 112px;
   height: 10px;
   border-radius: 6px;
-  background: rgba(10, 4, 30, 0.66);
+  background: rgba(2, 6, 23, 0.65);
 }
 
 .tt-metahub__xp-bar .tt-progress__fill {
@@ -138,7 +138,7 @@
 .tt-metahub__topbar .tt-currency-pill {
   border: none;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: var(--tt-scrim);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   box-shadow: none;
@@ -170,15 +170,13 @@
   width: 240px;
   min-height: 0;
   padding: 10px 8px 10px 10px;
-  border-radius: 14px;
+  border-radius: 12px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 26%),
-    linear-gradient(170deg, #a78bfa 0%, #8b5cf6 46%, #6d28d9 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 26%),
+    linear-gradient(180deg, #1e293b 0%, #172033 100%);
   box-shadow:
-    0 6px 0 #4c1d95,
-    0 14px 24px rgba(8, 3, 28, 0.45),
-    inset 0 3px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+    0 12px 28px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   overflow: visible;
 }
 
@@ -204,10 +202,10 @@
   padding: 6px 8px;
   border: 0;
   border-radius: 12px;
-  background: rgba(46, 16, 101, 0.34);
+  background: rgba(15, 23, 42, 0.55);
   color: #ffffff;
   font-family: var(--tt-font);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.05;
   letter-spacing: 0.03em;
@@ -216,8 +214,8 @@
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   cursor: pointer;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.16),
-    0 2px 0 rgba(46, 16, 101, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 0 rgba(2, 6, 23, 0.45);
   transition:
     transform 0.12s ease,
     background 0.12s ease,
@@ -228,7 +226,7 @@
 }
 
 .tt-metahub__tab:hover {
-  background: rgba(46, 16, 101, 0.2);
+  background: rgba(51, 65, 85, 0.45);
   filter: brightness(1.06);
 }
 
@@ -245,14 +243,14 @@
 .tt-metahub__tab.is-active {
   transform: translateX(18px);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 44%),
-    linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 44%),
+    linear-gradient(180deg, var(--tt-blue-top) 0%, var(--tt-blue-bottom) 100%);
   color: #ffffff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 0 0 2px rgba(255, 255, 255, 0.85),
-    0 5px 0 #4c1d95,
-    0 10px 18px rgba(8, 3, 28, 0.45),
+    0 5px 0 var(--tt-blue-edge),
+    0 10px 18px rgba(2, 6, 23, 0.45),
     inset 0 2px 0 rgba(255, 255, 255, 0.5);
 }
 
@@ -264,13 +262,13 @@
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(46, 16, 101, 0.32);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .tt-metahub__tab.is-active .tt-metahub__tab-icon {
-  background: rgba(12, 16, 26, 0.42);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  background: rgba(2, 6, 23, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 .tt-metahub__tab-icon svg {
@@ -313,7 +311,7 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 
 .tt-metahub__content:focus-visible {
@@ -328,7 +326,7 @@
 }
 
 .tt-metahub__content::-webkit-scrollbar-thumb {
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(148, 163, 184, 0.42);
   border-radius: 6px;
 }
 
@@ -355,32 +353,29 @@
   color: #ffffff;
 }
 
+/* Шапка: единая сланцевая полоса «игрок слева — лига справа». */
 .tt-profile-head {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 12px 16px;
   flex: 0 0 auto;
   min-width: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  box-shadow:
+    0 8px 22px rgba(2, 6, 23, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* Карточка профиля: аватар, имя, лига/место, три крупных стата. */
 .tt-profile-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 10px 12px;
+  gap: 12px;
   min-width: 0;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(160deg, #a78bfa 0%, #7c3aed 55%, #5b21b6 100%);
-  box-shadow:
-    0 5px 0 #3f1a8a,
-    0 10px 18px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.14);
 }
 
 .tt-profile-avatar-btn {
@@ -389,17 +384,18 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 88px;
-  height: 88px;
+  width: 76px;
+  height: 76px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.34), rgba(46, 16, 101, 0.55) 78%);
+  background: radial-gradient(circle at 50% 30%, #334155 0%, #0f172a 82%);
   box-shadow:
-    0 4px 0 rgba(46, 16, 101, 0.75),
-    0 8px 14px rgba(8, 3, 28, 0.4),
-    inset 0 3px 0 rgba(255, 255, 255, 0.4);
+    0 0 0 2px rgba(148, 163, 184, 0.32),
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  overflow: visible;
   cursor: pointer;
   transition:
     transform 0.1s ease,
@@ -414,7 +410,7 @@
 }
 
 .tt-profile-avatar-btn:active {
-  transform: translateY(2px);
+  transform: translateY(1px);
 }
 
 .tt-profile-avatar-btn:focus-visible {
@@ -440,21 +436,19 @@
 
 .tt-profile-avatar-badge {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
+  right: -4px;
+  bottom: -4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%);
+  background: #334155;
   color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 3px 0 #4c1d95,
-    0 5px 9px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.5);
+    0 0 0 2px #1e293b,
+    0 3px 8px rgba(2, 6, 23, 0.5);
   pointer-events: none;
 }
 
@@ -467,15 +461,17 @@
 .tt-profile-info {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
 }
 
 .tt-profile-name {
   margin: 0;
+  max-width: 100%;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(20px, 2.4vw, 28px);
+  font-size: 28px;
   font-weight: 900;
   line-height: 1.08;
   letter-spacing: 0.02em;
@@ -485,47 +481,200 @@
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
-.tt-profile-chips {
+.tt-profile-rank-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 12px 4px 8px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 6px rgba(2, 6, 23, 0.28);
+}
+
+.tt-profile-rank-chip svg {
+  display: block;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+}
+
+/* Лига: щит, название с кнопкой правил, толстый прогресс до следующей лиги. */
+.tt-profile-league-card {
+  --league-color: #fbbf24;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 12px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.tt-profile-chip {
+.tt-profile-league-emblem {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 3px 10px 3px 5px;
-  border-radius: 8px;
-  background: rgba(24, 12, 58, 0.55);
-  color: #ffffff;
-  font-size: 13px;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 30%, #334155 0%, #0f172a 82%);
+  box-shadow:
+    0 0 0 2px rgba(148, 163, 184, 0.28),
+    0 4px 12px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
+
+.tt-profile-league-emblem svg {
+  display: block;
+  width: 64px;
+  height: 64px;
+  filter: drop-shadow(0 3px 5px rgba(2, 6, 23, 0.45));
+}
+
+.tt-profile-league-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tt-profile-league-namerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tt-profile-league-dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  transform: rotate(45deg);
+  background: var(--league-color);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+.tt-profile-league-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--league-color, #ffffff);
+  color: color-mix(in srgb, var(--league-color, #ffffff) 72%, #ffffff);
+  font-size: 26px;
   font-weight: 900;
   line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14);
 }
 
-.tt-profile-chip svg {
-  display: block;
+.tt-profile-rules-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 3px 8px rgba(2, 6, 23, 0.35);
+  transition:
+    background 0.12s ease,
+    transform 0.1s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
-.tt-profile-chip--rank {
+.tt-profile-rules-btn:hover {
+  background: rgba(51, 65, 85, 0.92);
+}
+
+.tt-profile-rules-btn:active {
+  transform: translateY(1px);
+}
+
+.tt-profile-rules-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.tt-profile-league-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.tt-profile-league-bar {
+  flex: 1 1 90px;
+  min-width: 90px;
+  height: 18px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.72);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.tt-profile-league-bar .tt-progress__fill {
+  border-radius: 6px;
+}
+
+.tt-profile-league-next {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   color: #ffffff;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* Статистика профиля и промо-строка: компактный блок над таблицей. */
+.tt-profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .tt-profile-stats {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
   min-width: 0;
 }
 
@@ -534,15 +683,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  flex: 1 1 0;
+  gap: 4px;
   min-width: 0;
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: rgba(24, 12, 58, 0.5);
+  padding: 8px 8px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.14),
-    0 3px 0 rgba(46, 16, 101, 0.55);
+    0 4px 12px rgba(2, 6, 23, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   text-align: center;
 }
 
@@ -550,9 +698,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   color: #ffffff;
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 900;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
@@ -563,202 +711,77 @@
 .tt-profile-stat__value svg {
   display: block;
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 
 .tt-profile-stat__label {
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-
-/* Карточка дивизиона: прогресс до следующей лиги, награда, правила. */
-.tt-profile-league-card {
-  --league-color: #fbbf24;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 40%),
-    linear-gradient(160deg, #7c3aed 0%, #5b21b6 60%, #3b1a7a 100%);
-  box-shadow:
-    0 5px 0 #2e1065,
-    0 10px 18px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.16);
-}
-
-.tt-profile-league-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.tt-profile-league-emblem {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 54px;
-  height: 54px;
-  border-radius: 12px;
-  background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.24), rgba(24, 12, 58, 0.55) 78%);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.2),
-    0 3px 0 rgba(24, 12, 58, 0.55);
-}
-
-.tt-profile-league-emblem svg {
-  display: block;
-  width: 44px;
-  height: 44px;
-  filter: drop-shadow(0 3px 5px rgba(8, 3, 28, 0.45));
-}
-
-.tt-profile-league-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.tt-profile-league-label {
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-
-.tt-profile-league-namerow {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.tt-profile-league-dot {
-  flex: 0 0 auto;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  transform: rotate(45deg);
-  background: var(--league-color);
-  box-shadow:
-    0 0 0 3px rgba(255, 255, 255, 0.2),
-    0 2px 4px rgba(8, 3, 28, 0.45);
-}
-
-.tt-profile-league-name {
-  overflow: hidden;
-  color: #ffffff;
-  font-size: 20px;
-  font-weight: 900;
-  line-height: 1.05;
-  letter-spacing: 0.02em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-
-.tt-profile-league-bar {
-  height: 14px;
-  border-radius: 6px;
-}
-
-.tt-profile-league-next {
-  overflow: hidden;
-  color: #ffffff;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
-  line-height: 1.2;
-  text-overflow: ellipsis;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-profile-promo {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 8px;
+  gap: 6px 12px;
   min-width: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow:
+    0 4px 12px rgba(2, 6, 23, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.tt-profile-promo__lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 900;
-  line-height: 1.2;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-
-.tt-profile-promo__lead svg {
-  display: block;
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-}
-
+.tt-profile-promo__lead,
 .tt-profile-promo__reward {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   min-width: 0;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 17px;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.25;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.tt-profile-promo__lead svg,
+.tt-profile-promo__reward svg {
+  display: block;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
 }
 
 .tt-profile-promo__reward[hidden] {
   display: none;
 }
 
-.tt-profile-promo__reward svg {
-  display: block;
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-}
-
 .tt-profile-promo__zone {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   margin-left: auto;
-  padding: 4px 10px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 10px;
+  background: rgba(22, 101, 52, 0.58);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: 0.03em;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .tt-profile-promo__zone[hidden] {
@@ -768,64 +791,83 @@
 .tt-profile-promo__zone svg {
   display: block;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
+}
+
+/* Правила начисления трофеев внутри модалки (className tt-profile-modal). */
+.tt-modal.tt-profile-modal {
+  border-color: rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  box-shadow:
+    0 18px 40px rgba(2, 6, 23, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.tt-profile-modal .tt-modal__title {
+  font-size: clamp(20px, 2.6vw, 26px);
+  line-height: 1.15;
 }
 
 .tt-profile-rules {
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 6px;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
 }
 
 .tt-profile-rule {
-  display: inline-flex;
+  --rule-color: #94a3b8;
+  box-sizing: border-box;
+  display: flex;
   align-items: center;
   max-width: 100%;
-  padding: 4px 9px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(15, 8, 40, 0.55);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.3;
   overflow-wrap: anywhere;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.12);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  box-shadow:
+    inset 6px 0 0 var(--rule-color),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tt-profile-rule--win {
-  background: rgba(101, 163, 13, 0.78);
-  color: #ffffff;
+  --rule-color: #22c55e;
+  background: rgba(22, 101, 52, 0.45);
 }
 
 .tt-profile-rule--loss {
-  background: rgba(185, 28, 28, 0.75);
-  color: #ffffff;
+  --rule-color: #ef4444;
+  background: rgba(127, 29, 29, 0.45);
 }
 
 .tt-profile-rule--protect {
-  background: rgba(76, 29, 149, 0.82);
-  color: #ffffff;
+  --rule-color: #60a5fa;
+  background: rgba(30, 58, 138, 0.45);
 }
 
-/* Таблица лиги: крупные карточки-строки без тонких рамок. */
+/* Таблица лиги: 3 крупные колонки, строки 62px, шрифт 22px. */
 .tt-profile-table-panel {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 136px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(20, 12, 36, 0.72);
+  min-height: 160px;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.94) 0%, rgba(15, 23, 42, 0.94) 100%);
   box-shadow:
-    0 10px 22px rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.08);
+    0 8px 22px rgba(2, 6, 23, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
 
@@ -833,7 +875,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 6px 12px;
   flex: 0 0 auto;
   min-width: 0;
 }
@@ -841,42 +883,34 @@
 .tt-profile-table-title {
   margin: 0;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 22px;
   font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.04em;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-
-.tt-profile-table-meta {
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.2;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-profile-table-zone {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   margin-left: auto;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 900;
+  color: #bbf7d0;
+  font-size: 16px;
+  font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
 }
 
 .tt-profile-table-zone svg {
   display: block;
   flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
 }
 
 .tt-profile-table-scroll {
@@ -886,7 +920,7 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 
 .tt-profile-table-scroll::-webkit-scrollbar {
@@ -895,7 +929,7 @@
 }
 
 .tt-profile-table-scroll::-webkit-scrollbar-thumb {
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(148, 163, 184, 0.42);
   border-radius: 6px;
 }
 
@@ -905,88 +939,103 @@
 
 .tt-profile-table {
   width: 100%;
-  min-width: 420px;
+  min-width: 440px;
   border-collapse: separate;
-  border-spacing: 0 5px;
+  border-spacing: 0 6px;
   table-layout: fixed;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 22px;
   font-weight: 800;
   line-height: 1.15;
 }
 
 .tt-profile-col--rank {
-  width: 44px;
-}
-
-.tt-profile-col--power {
-  width: 76px;
+  width: 96px;
 }
 
 .tt-profile-col--score {
-  width: 96px;
+  width: 140px;
 }
 
 .tt-profile-table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 4px 8px 6px;
-  background: #241049;
+  padding: 6px 10px 8px;
+  background: #0f172a;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 900;
   line-height: 1.15;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-align: left;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 .tt-profile-table thead th:first-child {
-  border-radius: 10px 0 0 10px;
+  padding-left: 14px;
+  border-radius: 12px 0 0 12px;
 }
 
 .tt-profile-table thead th:last-child {
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 12px 12px 0;
 }
 
 .tt-profile-table thead th.tt-profile-th--num {
   text-align: right;
 }
 
+.tt-profile-row {
+  height: 62px;
+}
+
 .tt-profile-row > td {
-  padding: 5px 8px;
+  height: 62px;
+  padding: 8px 10px;
   border: 0;
-  background: linear-gradient(180deg, rgba(139, 92, 246, 0.36), rgba(76, 29, 149, 0.36));
+  background: rgba(51, 65, 85, 0.55);
   vertical-align: middle;
 }
 
 .tt-profile-row > td:first-child {
-  padding-left: 6px;
-  border-radius: 10px 0 0 10px;
+  padding-left: 14px;
+  border-radius: 12px 0 0 12px;
 }
 
 .tt-profile-row > td:last-child {
-  padding-right: 10px;
-  border-radius: 0 10px 10px 0;
+  padding-right: 14px;
+  border-radius: 0 12px 12px 0;
 }
 
 .tt-profile-row.is-promotion > td {
-  background: linear-gradient(180deg, rgba(163, 230, 53, 0.26), rgba(101, 163, 13, 0.16));
+  background: rgba(22, 101, 52, 0.28);
 }
 
 .tt-profile-row.is-promotion > td:first-child {
-  box-shadow: inset 4px 0 0 #a3e635;
+  border-left: 6px solid #22c55e;
+  padding-left: 10px;
 }
 
 .tt-profile-row.is-player > td {
-  background: linear-gradient(180deg, rgba(253, 224, 71, 0.26), rgba(139, 92, 246, 0.3));
-  color: #ffffff;
+  background: rgba(37, 99, 235, 0.24);
+  box-shadow:
+    inset 0 2px 0 #fde047,
+    inset 0 -2px 0 #fde047;
 }
 
 .tt-profile-row.is-player > td:first-child {
-  box-shadow: inset 4px 0 0 #fde047;
+  box-shadow:
+    inset 2px 0 0 #fde047,
+    inset 0 2px 0 #fde047,
+    inset 0 -2px 0 #fde047;
+}
+
+.tt-profile-row.is-player > td:last-child {
+  box-shadow:
+    inset -2px 0 0 #fde047,
+    inset 0 2px 0 #fde047,
+    inset 0 -2px 0 #fde047;
 }
 
 .tt-profile-cell--rank {
@@ -997,45 +1046,43 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  min-width: 48px;
+  height: 40px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
-  background: rgba(15, 8, 40, 0.68);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 22px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .tt-profile-rank.is-medal {
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.5),
-    0 3px 0 rgba(8, 3, 28, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 2px 6px rgba(2, 6, 23, 0.35);
 }
 
 .tt-profile-rank--1 {
-  background: linear-gradient(180deg, #fef08a 0%, #eab308 100%);
-  color: #ffffff;
+  background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
 }
 
 .tt-profile-rank--2 {
-  background: linear-gradient(180deg, #f8fafc 0%, #94a3b8 100%);
-  color: #ffffff;
+  background: linear-gradient(180deg, #64748b 0%, #334155 100%);
 }
 
 .tt-profile-rank--3 {
-  background: linear-gradient(180deg, #fdba74 0%, #c2410c 100%);
-  color: #ffffff;
+  background: linear-gradient(180deg, #b45309 0%, #78350f 100%);
 }
 
 .tt-profile-player {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -1044,8 +1091,11 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.6);
+  overflow: hidden;
 }
 
 .tt-profile-table-avatar svg {
@@ -1054,86 +1104,47 @@
   height: 100%;
 }
 
-.tt-profile-player__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .tt-profile-player__namerow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .tt-profile-player__namerow .tt-icon {
   display: block;
   flex: 0 0 auto;
-  width: 15px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
 }
 
 .tt-profile-player__name {
   overflow: hidden;
-  color: inherit;
-  font-size: 14px;
+  color: #ffffff;
+  font-size: 22px;
   font-weight: 900;
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-
-.tt-profile-row.is-player .tt-profile-player__name {
-  color: #ffffff;
 }
 
 .tt-profile-you {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(12, 16, 26, 0.78);
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.72);
   color: #ffffff;
-  font-size: 10px;
+  font-size: 16px;
   font-weight: 900;
-  line-height: 1.2;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 2px 0 rgba(8, 3, 28, 0.55);
-}
-
-.tt-profile-player__tank {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
   line-height: 1.15;
-}
-
-.tt-profile-player__tank .tt-icon {
-  display: block;
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-}
-
-.tt-profile-player__tanktext {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   white-space: nowrap;
-}
-
-.tt-profile-row.is-player .tt-profile-player__tank {
-  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
 }
 
 .tt-profile-cell--num {
@@ -1142,31 +1153,24 @@
   white-space: nowrap;
 }
 
-.tt-profile-row__power {
-  color: #ffffff;
-}
-
 .tt-profile-row__score {
   color: #ffffff;
+  font-size: 22px;
   font-weight: 900;
-}
-
-.tt-profile-row.is-player .tt-profile-row__score {
-  color: #ffffff;
 }
 
 .tt-profile-score {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 6px;
 }
 
 .tt-profile-score svg {
   display: block;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
 }
 
 .tt-profile-notice {
@@ -1175,17 +1179,17 @@
   bottom: 12px;
   z-index: 4;
   max-width: calc(100% - 24px);
-  padding: 8px 16px;
+  padding: 10px 18px;
   border: 0;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.94);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.95);
   color: #ffffff;
-  font-size: 14px;
-  font-weight: 900;
+  font-size: 18px;
+  font-weight: 800;
   line-height: 1.3;
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.5);
   pointer-events: none;
   opacity: 0;
   transform: translate(-50%, 6px);
@@ -1217,7 +1221,7 @@
     gap: 6px;
     padding: 5px 6px;
     border-radius: 12px;
-    font-size: 12px;
+    font-size: 16px;
   }
 
   .tt-metahub__tab-icon {
@@ -1259,27 +1263,28 @@
   }
 
   .tt-metahub__xp-level {
-    font-size: 12px;
+    font-size: 16px;
   }
 
   .tt-metahub__xp-bar {
     width: 76px;
   }
 
+  .tt-profile-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
   .tt-profile-table {
-    min-width: 380px;
+    min-width: 400px;
   }
 
   .tt-profile-col--rank {
-    width: 38px;
-  }
-
-  .tt-profile-col--power {
-    width: 64px;
+    width: 84px;
   }
 
   .tt-profile-col--score {
-    width: 84px;
+    width: 128px;
   }
 }
 
@@ -1325,7 +1330,7 @@
   }
 
   .tt-metahub__xp-level {
-    font-size: 12px;
+    font-size: 16px;
   }
 
   .tt-metahub__xp-bar {
@@ -1344,10 +1349,8 @@
     gap: 4px;
     border-radius: 12px;
     box-shadow:
-      0 4px 0 #4c1d95,
-      0 9px 16px rgba(8, 3, 28, 0.42),
-      inset 0 2px 0 rgba(255, 255, 255, 0.3),
-      inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+      0 10px 22px rgba(2, 6, 23, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   .tt-metahub__tabs {
@@ -1358,7 +1361,7 @@
     gap: 6px;
     padding: 3px 6px;
     border-radius: 12px;
-    font-size: 11.5px;
+    font-size: 16px;
     letter-spacing: 0.02em;
   }
 
@@ -1377,8 +1380,8 @@
     transform: translateX(14px);
     box-shadow:
       0 0 0 2px rgba(255, 255, 255, 0.85),
-      0 4px 0 #4c1d95,
-      0 7px 12px rgba(8, 3, 28, 0.42),
+      0 4px 0 var(--tt-blue-edge),
+      0 7px 12px rgba(2, 6, 23, 0.45),
       inset 0 2px 0 rgba(255, 255, 255, 0.5);
   }
 
@@ -1386,43 +1389,37 @@
     padding: 0 0 0 10px;
   }
 
-  /* Профиль: компактные карточки, но крупные числа и подписи. */
+  /* Профиль: компактные сланцевые панели, шрифт не ниже 16px. */
   .tt-profile-tab {
     gap: 6px;
   }
 
   .tt-profile-head {
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 8px;
+    padding: 8px 10px;
   }
 
   .tt-profile-card {
-    gap: 6px 10px;
-    padding: 7px 9px;
-    border-radius: 14px;
-    box-shadow:
-      0 4px 0 #3f1a8a,
-      0 7px 12px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.3);
+    gap: 8px;
   }
 
-  .tt-profile-avatar-btn {
-    width: 62px;
-    height: 62px;
-  }
-
+  .tt-profile-avatar-btn,
   .tt-profile-avatar {
     width: 54px;
     height: 54px;
   }
 
   .tt-profile-avatar-badge {
+    right: -3px;
+    bottom: -3px;
     width: 22px;
     height: 22px;
   }
 
   .tt-profile-avatar-badge svg {
-    width: 13px;
-    height: 13px;
+    width: 14px;
+    height: 14px;
   }
 
   .tt-profile-info {
@@ -1430,223 +1427,264 @@
   }
 
   .tt-profile-name {
-    font-size: 17px;
+    font-size: 20px;
   }
 
-  .tt-profile-chip {
-    min-height: 24px;
-    padding: 2px 8px 2px 4px;
-    gap: 4px;
-    font-size: 11.5px;
+  .tt-profile-rank-chip {
+    min-height: 30px;
+    padding: 3px 8px 3px 6px;
+    gap: 5px;
+    font-size: 18px;
   }
 
-  .tt-profile-chip svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .tt-profile-stat {
-    padding: 3px 6px;
-    border-radius: 10px;
-  }
-
-  .tt-profile-stat__value {
-    font-size: 16px;
-  }
-
-  .tt-profile-stat__value svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .tt-profile-stat__label {
-    font-size: 10.5px;
+  .tt-profile-rank-chip svg {
+    width: 18px;
+    height: 18px;
   }
 
   .tt-profile-league-card {
-    gap: 4px;
-    padding: 7px 9px;
-    border-radius: 14px;
-    box-shadow:
-      0 4px 0 #2e1065,
-      0 7px 12px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.22);
-  }
-
-  .tt-profile-league-head {
     gap: 8px;
   }
 
-  .tt-profile-league-emblem {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-  }
-
+  .tt-profile-league-emblem,
   .tt-profile-league-emblem svg {
-    width: 32px;
-    height: 32px;
+    width: 48px;
+    height: 48px;
   }
 
   .tt-profile-league-info {
-    gap: 2px;
+    gap: 4px;
   }
 
-  .tt-profile-league-label {
-    font-size: 10.5px;
-  }
-
-  .tt-profile-league-name {
-    font-size: 16px;
+  .tt-profile-league-namerow {
+    gap: 4px;
   }
 
   .tt-profile-league-dot {
-    width: 10px;
-    height: 10px;
-  }
-
-  .tt-profile-league-bar {
+    width: 9px;
     height: 9px;
   }
 
+  .tt-profile-league-name {
+    font-size: 18px;
+  }
+
+  .tt-profile-rules-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 22px;
+  }
+
+  .tt-profile-league-progress {
+    gap: 4px 8px;
+  }
+
+  .tt-profile-league-bar {
+    height: 12px;
+  }
+
   .tt-profile-league-next {
-    font-size: 11.5px;
+    font-size: 16px;
+  }
+
+  .tt-profile-meta {
+    gap: 6px;
+  }
+
+  .tt-profile-stats {
+    gap: 6px;
+  }
+
+  .tt-profile-stat {
+    gap: 2px;
+    padding: 4px 6px;
+  }
+
+  .tt-profile-stat__value {
+    gap: 4px;
+    font-size: 20px;
+  }
+
+  .tt-profile-stat__value svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-profile-stat__label {
+    font-size: 16px;
   }
 
   .tt-profile-promo {
-    gap: 4px 6px;
+    gap: 4px 8px;
+    padding: 6px 10px;
   }
 
   .tt-profile-promo__lead,
   .tt-profile-promo__reward {
-    font-size: 11.5px;
+    gap: 5px;
+    font-size: 16px;
   }
 
   .tt-profile-promo__lead svg,
   .tt-profile-promo__reward svg {
-    width: 15px;
-    height: 15px;
+    width: 18px;
+    height: 18px;
   }
 
   .tt-profile-promo__zone {
-    padding: 3px 8px;
-    font-size: 10.5px;
-  }
-
-  .tt-profile-rules {
     gap: 4px;
+    padding: 4px 8px;
+    font-size: 16px;
   }
 
-  .tt-profile-rule {
-    padding: 3px 7px;
-    font-size: 10.5px;
+  .tt-profile-promo__zone svg {
+    width: 16px;
+    height: 16px;
   }
 
   .tt-profile-table-panel {
-    min-height: 120px;
-    padding: 6px 8px;
-    border-radius: 14px;
+    min-height: 100px;
+    padding: 6px 8px 8px;
+    gap: 4px;
   }
 
   .tt-profile-table-head {
-    gap: 3px 8px;
+    gap: 4px 8px;
   }
 
   .tt-profile-table-title {
-    font-size: 13px;
-  }
-
-  .tt-profile-table-meta {
-    font-size: 11.5px;
+    font-size: 18px;
   }
 
   .tt-profile-table-zone {
-    font-size: 10.5px;
+    gap: 4px;
+    font-size: 16px;
+  }
+
+  .tt-profile-table-zone svg {
+    width: 16px;
+    height: 16px;
   }
 
   .tt-profile-table {
-    min-width: 360px;
-    border-spacing: 0 3px;
-    font-size: 12px;
+    min-width: 380px;
+    border-spacing: 0 4px;
+    font-size: 18px;
   }
 
   .tt-profile-table thead th {
-    padding: 2px 6px 4px;
-    font-size: 10.5px;
+    padding: 4px 8px 5px;
+    font-size: 16px;
+  }
+
+  .tt-profile-table thead th:first-child {
+    padding-left: 10px;
+  }
+
+  .tt-profile-row {
+    height: 52px;
   }
 
   .tt-profile-row > td {
-    padding: 3px 6px;
+    height: 52px;
+    padding: 5px 8px;
   }
 
   .tt-profile-row > td:first-child {
-    padding-left: 4px;
+    padding-left: 10px;
   }
 
   .tt-profile-row > td:last-child {
-    padding-right: 7px;
+    padding-right: 10px;
+  }
+
+  .tt-profile-row.is-promotion > td:first-child {
+    border-left-width: 5px;
+    padding-left: 7px;
   }
 
   .tt-profile-col--rank {
-    width: 34px;
-  }
-
-  .tt-profile-col--power {
-    width: 56px;
+    width: 78px;
   }
 
   .tt-profile-col--score {
-    width: 76px;
+    width: 118px;
   }
 
   .tt-profile-rank {
-    width: 23px;
-    height: 23px;
-    font-size: 10.5px;
+    min-width: 40px;
+    height: 34px;
+    padding: 0 6px;
+    font-size: 18px;
   }
 
   .tt-profile-table-avatar {
-    width: 26px;
-    height: 26px;
+    width: 38px;
+    height: 38px;
   }
 
   .tt-profile-player {
-    gap: 6px;
+    gap: 8px;
+  }
+
+  .tt-profile-player__namerow {
+    gap: 4px;
+  }
+
+  .tt-profile-player__namerow .tt-icon {
+    width: 17px;
+    height: 17px;
   }
 
   .tt-profile-player__name {
-    font-size: 12px;
-  }
-
-  .tt-profile-player__tank {
-    font-size: 10.5px;
-  }
-
-  .tt-profile-player__tank .tt-icon {
-    width: 12px;
-    height: 12px;
+    font-size: 18px;
   }
 
   .tt-profile-you {
-    padding: 1px 5px;
-    font-size: 8.5px;
+    padding: 2px 6px;
+    font-size: 16px;
+  }
+
+  .tt-profile-row__score {
+    font-size: 18px;
+  }
+
+  .tt-profile-score {
+    gap: 4px;
   }
 
   .tt-profile-score svg {
-    width: 13px;
-    height: 13px;
+    width: 18px;
+    height: 18px;
   }
 
   .tt-profile-notice {
     bottom: 6px;
-    padding: 6px 12px;
-    font-size: 12px;
+    padding: 8px 12px;
+    font-size: 16px;
+  }
+
+  .tt-profile-modal .tt-modal__title {
+    font-size: 20px;
+  }
+
+  .tt-profile-rule {
+    padding: 8px 10px;
+    font-size: 16px;
   }
 }
 
 @media (max-width: 520px) {
   .tt-profile-head {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tt-profile-stats {
+    grid-template-columns: repeat(3, minmax(100px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 2px;
   }
 
   .tt-profile-table-zone {
@@ -1660,7 +1698,7 @@
     gap: 10px;
     padding: 8px 10px;
     border-radius: 12px;
-    font-size: 15px;
+    font-size: 16px;
   }
 
   .tt-metahub__tab-icon {
@@ -1680,13 +1718,16 @@
 @media (prefers-reduced-motion: reduce) {
   .tt-metahub__tab,
   .tt-profile-avatar-btn,
+  .tt-profile-rules-btn,
   .tt-profile-notice {
     transition: none;
   }
 
   .tt-metahub__tab:hover,
   .tt-profile-avatar-btn:hover,
-  .tt-profile-avatar-btn:active {
+  .tt-profile-avatar-btn:active,
+  .tt-profile-rules-btn:hover,
+  .tt-profile-rules-btn:active {
     transform: none;
   }
 

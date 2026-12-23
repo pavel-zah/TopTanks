@@ -98,11 +98,11 @@ const UPGRADE_SPARKS: readonly SparkSpec[] = [
 const HANGAR_CSS = `
 .tt-hangar {
   position: relative;
-  gap: clamp(5px, 1vh, 10px);
+  gap: clamp(6px, 1vh, 10px);
+  color: #ffffff;
 }
 
-/* Многослойный интерьер ангара на весь экран: тёплый прожектор сверху,
-   потолочные балки, силуэты колонн по краям, стены и пол с полосой. */
+/* Чистый сланцевый фон ангара: глубокий тёмно-синий градиент без полос. */
 .tt-hangar::before {
   content: "";
   position: fixed;
@@ -110,23 +110,8 @@ const HANGAR_CSS = `
   z-index: -1;
   pointer-events: none;
   background:
-    /* тёплый прожектор сверху */
-    radial-gradient(46% 40% at 50% 0%, rgba(255, 232, 176, 0.62) 0%, rgba(255, 184, 128, 0.24) 46%, transparent 76%),
-    linear-gradient(180deg, rgba(255, 214, 150, 0.2) 0%, rgba(255, 190, 130, 0.06) 34%, transparent 62%) 50% 0 / 34% 74% no-repeat,
-    /* потолочные фермы и балки */
-    repeating-linear-gradient(90deg, rgba(10, 4, 22, 0.55) 0 22px, transparent 22px 210px) top left / 100% clamp(12px, 2vh, 20px) no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 188px, rgba(10, 4, 22, 0.42) 188px 212px) top left / 100% clamp(26px, 4.2vh, 42px) no-repeat,
-    linear-gradient(180deg, rgba(10, 4, 22, 0.42), transparent) top left / 100% clamp(42px, 7vh, 72px) no-repeat,
-    /* колонны: дальние и ближние, слева и справа */
-    linear-gradient(90deg, rgba(10, 4, 22, 0.62) 0%, rgba(46, 20, 68, 0.42) 62%, rgba(255, 208, 150, 0.2) 88%, transparent 100%) left 17% top 0 / clamp(22px, 2.8vw, 42px) 100% no-repeat,
-    linear-gradient(270deg, rgba(10, 4, 22, 0.62) 0%, rgba(46, 20, 68, 0.42) 62%, rgba(255, 208, 150, 0.2) 88%, transparent 100%) right 17% top 0 / clamp(22px, 2.8vw, 42px) 100% no-repeat,
-    linear-gradient(90deg, rgba(10, 4, 22, 0.85) 0%, rgba(34, 12, 52, 0.62) 58%, rgba(255, 205, 150, 0.24) 86%, transparent 100%) left 3.5% top 0 / clamp(38px, 5.2vw, 76px) 100% no-repeat,
-    linear-gradient(270deg, rgba(10, 4, 22, 0.85) 0%, rgba(34, 12, 52, 0.62) 58%, rgba(255, 205, 150, 0.24) 86%, transparent 100%) right 3.5% top 0 / clamp(38px, 5.2vw, 76px) 100% no-repeat,
-    /* тёплые огни на колоннах */
-    radial-gradient(circle at 50% 28%, rgba(255, 214, 150, 0.55), transparent 70%) left 3.5% top clamp(120px, 24vh, 220px) / clamp(38px, 5.2vw, 76px) 80px no-repeat,
-    radial-gradient(circle at 50% 28%, rgba(255, 214, 150, 0.55), transparent 70%) right 3.5% top clamp(120px, 24vh, 220px) / clamp(38px, 5.2vw, 76px) 80px no-repeat,
-    /* базовые стены ангара */
-    linear-gradient(180deg, #4b1650 0%, #351043 46%, #230b31 100%);
+    radial-gradient(58% 46% at 50% 34%, rgba(56, 189, 248, 0.1), transparent 72%),
+    linear-gradient(180deg, #0f172a 0%, #162033 46%, #1e293b 100%);
 }
 .tt-hangar::after {
   content: "";
@@ -134,71 +119,96 @@ const HANGAR_CSS = `
   left: 0;
   right: 0;
   bottom: 0;
-  height: 34%;
+  height: 30%;
   z-index: -1;
   pointer-events: none;
-  background:
-    /* предупреждающая жёлто-чёрная полоса на стыке пола */
-    repeating-linear-gradient(115deg, rgba(253, 224, 71, 0.82) 0 14px, rgba(26, 12, 34, 0.92) 14px 28px) top left / 100% clamp(7px, 1.1vh, 11px) no-repeat,
-    /* блик прожектора на полу */
-    radial-gradient(46% 62% at 50% 14%, rgba(255, 208, 150, 0.34), transparent 74%),
-    /* стыки плит пола */
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 104px),
-    linear-gradient(180deg, rgba(38, 14, 52, 0.15) 0%, rgba(28, 10, 40, 0.72) 40%, rgba(12, 4, 20, 0.96) 100%);
+  background: radial-gradient(50% 70% at 50% 100%, rgba(2, 6, 23, 0.55), transparent 74%);
 }
 
+/* --- Верхняя панель ------------------------------------------------------- */
 .tt-hangar__topbar {
   flex: 0 0 auto;
-  gap: 8px;
+  gap: 10px;
+  min-height: 52px;
 }
-.tt-hangar__title {
-  font-size: clamp(20px, 2.4vw, 30px);
+.tt-hangar .tt-hangar__title {
+  margin: 0;
+  font-size: clamp(24px, 2.6vw, 34px);
+  font-weight: 900;
+  line-height: 1.05;
   white-space: nowrap;
 }
-.tt-hangar__topbar .tt-btn--sm {
-  min-height: 38px;
-  padding: 6px 12px;
+.tt-hangar .tt-hangar__topbar .tt-btn--sm {
+  min-height: 50px;
+  padding: 8px 16px;
+  gap: 8px;
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   color: #ffffff;
-  font-size: 14px;
+  font-size: 20px;
+  font-weight: 900;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-hangar .tt-hangar__topbar .tt-btn--sm .tt-btn__icon svg {
+  width: 24px;
+  height: 24px;
 }
 .tt-hangar__topbar .tt-btn--sm .tt-btn__icon {
   color: #ffffff;
 }
-.tt-hangar__topbar .tt-btn--sm:active:not(:disabled):not(.is-disabled) {
-  transform: translateY(1px);
+.tt-hangar .tt-hangar__topbar .tt-btn--sm:active:not(:disabled):not(.is-disabled) {
+  transform: translateY(2px);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
-.tt-hangar__topbar .tt-btn--sm:focus-visible {
+.tt-hangar .tt-hangar__topbar .tt-btn--sm:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: 2px;
+}
+.tt-hangar__topbar .tt-currency-pill {
+  min-height: 48px;
+  padding: 5px 16px 5px 9px;
+  gap: 8px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 900;
+}
+.tt-hangar__topbar .tt-currency-pill__icon,
+.tt-hangar__topbar .tt-currency-pill__icon svg {
+  width: 30px;
+  height: 30px;
+}
+.tt-hangar__topbar .tt-currency-pill__value {
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 900;
 }
 
 .tt-hangar__body {
   display: flex;
-  gap: clamp(6px, 0.9vw, 12px);
+  gap: clamp(8px, 1vw, 14px);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
 }
 
-/* Левый столбец: Pop-Out кнопки — крупная многоцветная SVG-иллюстрация выходит
-   за верхнюю границу компактной глянцевой голубой плашки. */
+/* --- Левая колонка навигации: крупные Pop-Out иллюстрации ---------------- */
 .tt-hangar__side {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(10px, 1.8vh, 18px);
+  justify-content: center;
+  gap: clamp(12px, 2.2vh, 24px);
   flex: 0 0 auto;
-  width: 104px;
+  width: 164px;
   min-width: 0;
   min-height: 0;
-  padding-top: 16px;
+  padding-top: 0;
 }
 .tt-hangar__nav {
   position: relative;
@@ -228,11 +238,11 @@ const HANGAR_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  width: clamp(80px, 6.8vw, 94px);
-  height: clamp(80px, 6.8vw, 94px);
-  margin-top: -18px; /* иллюстрация выходит за верхнюю границу кнопки */
+  width: clamp(84px, 7vw, 108px);
+  height: clamp(84px, 7vw, 108px);
+  margin-top: -18px;
   pointer-events: none;
-  filter: drop-shadow(0 6px 8px rgba(8, 3, 28, 0.5));
+  filter: drop-shadow(0 6px 8px rgba(2, 6, 23, 0.5));
   transition:
     transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
     filter 0.16s ease;
@@ -250,17 +260,17 @@ const HANGAR_CSS = `
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 38px;
-  margin-top: -12px;
-  padding: 13px 6px 6px;
+  min-height: 46px;
+  margin-top: -14px;
+  padding: 16px 4px 8px;
   border-radius: 12px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
   box-shadow:
     0 4px 0 #075985,
-    0 7px 12px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.48),
+    0 7px 12px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.4),
     inset 0 -2px 0 rgba(0, 0, 0, 0.18);
   transition:
     transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -270,7 +280,7 @@ const HANGAR_CSS = `
 @media (hover: hover) {
   .tt-hangar__nav:hover .tt-hangar__nav-icon {
     transform: translateY(-4px) scale(1.05);
-    filter: drop-shadow(0 10px 12px rgba(8, 3, 28, 0.55));
+    filter: drop-shadow(0 10px 12px rgba(2, 6, 23, 0.55));
   }
   .tt-hangar__nav:hover .tt-hangar__nav-plate {
     filter: brightness(1.08) saturate(1.06);
@@ -280,8 +290,8 @@ const HANGAR_CSS = `
   transform: translateY(4px);
   box-shadow:
     0 0 0 #075985,
-    0 3px 6px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.36);
+    0 3px 6px rgba(2, 6, 23, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.34);
   transition-duration: 0.06s;
 }
 .tt-hangar__nav:active .tt-hangar__nav-icon {
@@ -299,10 +309,10 @@ const HANGAR_CSS = `
   display: block;
   max-width: 100%;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 20px;
   font-weight: 900;
-  letter-spacing: 0.03em;
-  line-height: 1.1;
+  letter-spacing: 0;
+  line-height: 1.05;
   text-transform: uppercase;
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -311,39 +321,39 @@ const HANGAR_CSS = `
 }
 .tt-hangar__nav-plate .tt-dot {
   top: -8px;
-  right: -8px;
-  width: 22px;
-  height: 22px;
+  right: -6px;
+  width: 26px;
+  height: 26px;
 }
 
-/* Центр: звёзды, танк на подиуме с прожектором, полоса оружия */
+/* --- Центр: звёзды, танк на подиуме, полоса оружия ----------------------- */
 .tt-hangar__center {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: clamp(3px, 0.8vh, 7px);
+  gap: clamp(4px, 0.8vh, 8px);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: clamp(2px, 1vh, 8px) 6px;
+  padding: clamp(4px, 1vh, 10px) 6px;
   overflow: hidden;
 }
 .tt-hangar__stars {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(3px, 0.5vw, 7px);
+  gap: clamp(4px, 0.6vw, 8px);
   flex: 0 0 auto;
-  height: clamp(26px, 3.8vw, 38px);
+  height: clamp(34px, 4.4vw, 46px);
 }
 .tt-hangar__star {
   display: inline-flex;
-  width: clamp(26px, 3.4vw, 38px);
-  height: clamp(26px, 3.4vw, 38px);
+  width: clamp(34px, 4.4vw, 46px);
+  height: clamp(34px, 4.4vw, 46px);
   opacity: 0.92;
-  filter: grayscale(1) brightness(0.3) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
+  filter: grayscale(1) brightness(0.35) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
   transition: filter 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 .tt-hangar__star.is-active {
@@ -377,8 +387,8 @@ const HANGAR_CSS = `
   aspect-ratio: 16 / 10;
   background: radial-gradient(
     closest-side,
-    rgba(255, 214, 150, 0.55),
-    rgba(255, 150, 120, 0.22) 55%,
+    rgba(255, 214, 150, 0.42),
+    rgba(255, 170, 120, 0.16) 55%,
     transparent 78%
   );
   filter: blur(4px);
@@ -391,8 +401,13 @@ const HANGAR_CSS = `
   left: 50%;
   bottom: 4%;
   width: min(66%, 320px);
-  height: clamp(10px, 2vh, 20px);
-  background: radial-gradient(closest-side, rgba(10, 4, 22, 0.72), rgba(10, 4, 22, 0.25) 60%, transparent 100%);
+  height: clamp(12px, 2vh, 22px);
+  background: radial-gradient(
+    closest-side,
+    rgba(2, 6, 23, 0.72),
+    rgba(2, 6, 23, 0.25) 60%,
+    transparent 100%
+  );
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -412,10 +427,10 @@ const HANGAR_CSS = `
 .tt-hangar__tank-float svg {
   display: block;
   width: auto;
-  height: clamp(100px, 41vh, 364px);
+  height: clamp(110px, 42vh, 364px);
   max-width: 100%;
   max-height: 100%;
-  filter: drop-shadow(0 12px 12px rgba(8, 3, 28, 0.55)) drop-shadow(0 0 18px rgba(255, 196, 128, 0.25));
+  filter: drop-shadow(0 14px 14px rgba(2, 6, 23, 0.6)) drop-shadow(0 0 20px rgba(255, 196, 128, 0.22));
 }
 /* 2.5D-риг живого танка: кликабельный (мышь/тач), без выделения текста при выстреле. */
 .tt-hangar__tank-float svg.tt-rig {
@@ -528,24 +543,23 @@ const HANGAR_CSS = `
   }
 }
 
-/* Полоса оружия: Full-Bleed плитки — яркая иллюстрация с градиентом и лучами
-   заливает 100% квадрата от края до края. */
+/* Полоса оружия: яркие Full-Bleed плитки с цветной SVG-графикой. */
 .tt-hangar__weapons {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: stretch;
-  gap: clamp(4px, 0.7vw, 10px);
+  gap: clamp(6px, 0.7vw, 10px);
   flex: 0 0 auto;
-  width: min(100%, 560px);
+  width: min(100%, 600px);
   max-width: 100%;
-  padding: clamp(8px, 1.4vh, 12px) clamp(4px, 0.6vw, 8px) clamp(2px, 0.5vh, 4px);
+  padding: clamp(8px, 1.2vh, 12px) clamp(4px, 0.6vw, 8px) clamp(2px, 0.4vh, 4px);
   overflow: visible;
 }
 .tt-hangar__weapon {
-  --wp-a: #a855f7;
-  --wp-b: #3b0764;
-  --wp-edge: #2e1065;
-  --wp-glow: rgba(240, 171, 252, 0.55);
+  --wp-a: #f59e0b;
+  --wp-b: #7c2d12;
+  --wp-edge: #451a03;
+  --wp-glow: rgba(253, 224, 71, 0.55);
   position: relative;
   display: block;
   width: 100%;
@@ -590,10 +604,10 @@ const HANGAR_CSS = `
   --wp-glow: rgba(103, 232, 249, 0.6);
 }
 .tt-hangar__weapon--blast {
-  --wp-a: #a855f7;
-  --wp-b: #3b0764;
-  --wp-edge: #2e1065;
-  --wp-glow: rgba(240, 171, 252, 0.55);
+  --wp-a: #f59e0b;
+  --wp-b: #7c2d12;
+  --wp-edge: #451a03;
+  --wp-glow: rgba(253, 224, 71, 0.55);
 }
 .tt-hangar__weapon-icon {
   position: absolute;
@@ -607,12 +621,12 @@ const HANGAR_CSS = `
   pointer-events: none;
   background:
     radial-gradient(circle at 50% 46%, var(--wp-glow) 0%, transparent 62%),
-    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.18) 0deg 9deg, transparent 9deg 24deg),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.14) 0deg 9deg, transparent 9deg 24deg),
     linear-gradient(160deg, var(--wp-a) 0%, var(--wp-b) 100%);
   box-shadow:
     0 4px 0 var(--wp-edge),
-    0 7px 12px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    0 7px 12px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.36),
     inset 0 -3px 0 rgba(0, 0, 0, 0.22);
   transition:
     box-shadow 0.14s ease,
@@ -623,7 +637,7 @@ const HANGAR_CSS = `
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 3px 3px rgba(8, 3, 28, 0.55));
+  filter: drop-shadow(0 3px 3px rgba(2, 6, 23, 0.55));
 }
 .tt-hangar__weapon:hover {
   transform: translateY(-3px);
@@ -636,7 +650,7 @@ const HANGAR_CSS = `
 .tt-hangar__weapon:active .tt-hangar__weapon-icon {
   box-shadow:
     0 1px 0 var(--wp-edge),
-    0 2px 4px rgba(8, 3, 28, 0.4),
+    0 2px 4px rgba(2, 6, 23, 0.4),
     inset 0 2px 0 rgba(255, 255, 255, 0.32);
 }
 .tt-hangar__weapon:focus-visible {
@@ -661,7 +675,10 @@ const HANGAR_CSS = `
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: rgba(12, 6, 32, 0.3);
+  background: rgba(15, 23, 42, 0.38);
+}
+.tt-hangar__weapon.is-locked .tt-hangar__weapon-pips {
+  display: none;
 }
 .tt-hangar__weapon-lock {
   position: absolute;
@@ -671,26 +688,26 @@ const HANGAR_CSS = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   color: #ffffff;
   transform: translate(-50%, -50%);
   pointer-events: none;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.65));
 }
 .tt-hangar__weapon-lock > .tt-icon {
-  width: clamp(20px, 2.4vw, 28px);
-  height: clamp(20px, 2.4vw, 28px);
+  width: clamp(24px, 2.8vw, 34px);
+  height: clamp(24px, 2.8vw, 34px);
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6));
 }
 .tt-hangar__weapon-req {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 1px 5px;
-  border-radius: 6px;
-  background: rgba(12, 16, 26, 0.58);
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
   color: #ffffff;
-  font-size: clamp(10px, 1.1vw, 13px);
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -708,19 +725,19 @@ const HANGAR_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: clamp(3px, 0.5vw, 5px);
   height: auto;
-  padding: clamp(5px, 1vh, 8px) 2px clamp(4px, 0.8vh, 6px);
+  padding: clamp(5px, 0.8vh, 8px) 2px clamp(5px, 0.7vh, 7px);
   border-radius: 0 0 12px 12px;
-  background: linear-gradient(180deg, rgba(10, 4, 30, 0) 0%, rgba(10, 4, 30, 0.72) 58%);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.78) 58%);
   pointer-events: none;
 }
 .tt-hangar__pip {
-  width: clamp(4px, 0.55vw, 7px);
-  height: clamp(4px, 0.55vw, 7px);
-  border-radius: 2px;
-  background: rgba(10, 4, 30, 0.7);
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.42);
+  width: clamp(8px, 0.85vw, 11px);
+  height: clamp(8px, 0.85vw, 11px);
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.42);
   transform: rotate(45deg);
 }
 .tt-hangar__pip.is-filled {
@@ -728,30 +745,32 @@ const HANGAR_CSS = `
   box-shadow: 0 0 6px rgba(253, 224, 71, 0.8);
 }
 .tt-hangar__weapon .upgrade-arrow-indicator {
-  top: -9px;
-  right: -7px;
-  width: 26px;
-  height: 30px;
+  top: -10px;
+  right: -8px;
+  width: 28px;
+  height: 32px;
 }
 
-/* Правая панель характеристик: тёмная полупрозрачная карточка без тонкой рамки */
+/* --- Правая панель характеристик: сланцевая карточка 12px ----------------- */
 .tt-hangar__stats {
   display: flex;
   flex-direction: column;
-  gap: clamp(6px, 1.2vh, 12px);
+  align-self: center;
+  gap: clamp(6px, 1.3vh, 12px);
   flex: 0 0 auto;
-  width: clamp(228px, 30vw, 352px);
+  width: clamp(300px, 34vw, 380px);
   min-width: 0;
   min-height: 0;
+  max-height: 100%;
   padding: clamp(10px, 1.6vh, 16px);
   border: 0;
-  border-radius: 14px;
-  background: rgba(20, 12, 36, 0.72);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.92);
   color: #ffffff;
   overflow: hidden;
   box-shadow:
-    0 12px 26px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.08);
+    0 12px 26px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-hangar__head {
   display: flex;
@@ -763,7 +782,7 @@ const HANGAR_CSS = `
 .tt-hangar__identity {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .tt-hangar__tier-badge {
@@ -771,29 +790,29 @@ const HANGAR_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  min-width: 34px;
-  height: 34px;
-  padding: 0 8px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #7c3aed, #4c1d95);
+  min-width: 42px;
+  height: 42px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #475569, #334155);
   color: #ffffff;
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 3px 0 #2e1065,
-    inset 0 2px 0 rgba(255, 255, 255, 0.28);
+    0 3px 0 #1e293b,
+    inset 0 2px 0 rgba(255, 255, 255, 0.22);
 }
 .tt-hangar__name {
   margin: 0;
   min-width: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(18px, 2.2vw, 28px);
+  font-size: clamp(22px, 2.4vw, 30px);
   font-weight: 900;
   line-height: 1.05;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -802,15 +821,15 @@ const HANGAR_CSS = `
 .tt-hangar__power {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 4px 10px 4px 7px;
+  min-height: 42px;
+  padding: 4px 12px 4px 8px;
   border: none;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
-  font-size: clamp(14px, 1.5vw, 19px);
+  font-size: clamp(22px, 2vw, 26px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -820,29 +839,33 @@ const HANGAR_CSS = `
   backdrop-filter: blur(4px);
 }
 .tt-hangar__power .tt-icon {
-  width: clamp(18px, 2vw, 24px);
-  height: clamp(18px, 2vw, 24px);
+  width: clamp(22px, 2vw, 26px);
+  height: clamp(22px, 2vw, 26px);
   color: #ffffff;
 }
 
 .tt-hangar__star-progress {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .tt-hangar__star-progress .tt-progress {
   flex: 1 1 auto;
   min-width: 0;
-  height: clamp(10px, 1.6vh, 16px);
+  height: clamp(14px, 1.8vh, 18px);
+  border-radius: 8px;
+}
+.tt-hangar__star-progress .tt-progress__fill {
+  border-radius: 8px;
 }
 .tt-hangar__star-next {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(22px, 2.4vw, 30px);
-  height: clamp(22px, 2.4vw, 30px);
+  width: clamp(28px, 2.6vw, 34px);
+  height: clamp(28px, 2.6vw, 34px);
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
 .tt-hangar__star-next svg {
@@ -857,26 +880,26 @@ const HANGAR_CSS = `
 .tt-hangar__stats-list {
   display: flex;
   flex-direction: column;
-  gap: clamp(4px, 0.8vh, 8px);
+  gap: clamp(4px, 0.9vh, 8px);
   min-width: 0;
 }
 .tt-hangar__stat {
   display: flex;
   align-items: center;
-  gap: clamp(6px, 1vw, 10px);
+  gap: clamp(8px, 1vw, 12px);
   min-width: 0;
-  min-height: clamp(28px, 4.4vh, 42px);
-  padding: 2px clamp(6px, 1vw, 10px);
+  min-height: clamp(32px, 5.6vh, 52px);
+  padding: 2px clamp(8px, 1vw, 12px);
   border-radius: 12px;
-  background: rgba(10, 4, 30, 0.36);
+  background: rgba(15, 23, 42, 0.72);
 }
 .tt-hangar__stat-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(22px, 2.6vw, 32px);
-  height: clamp(22px, 2.6vw, 32px);
+  width: clamp(28px, 2.6vw, 36px);
+  height: clamp(28px, 2.6vw, 36px);
 }
 .tt-hangar__stat-icon svg {
   display: block;
@@ -887,7 +910,7 @@ const HANGAR_CSS = `
 .tt-hangar__stat-value {
   flex: 0 0 auto;
   color: #ffffff;
-  font-size: clamp(18px, 2.2vw, 28px);
+  font-size: clamp(28px, 2.4vw, 34px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -897,9 +920,9 @@ const HANGAR_CSS = `
 .tt-hangar__stat-delta {
   flex: 0 0 auto;
   margin-left: auto;
-  min-width: 2.6em;
+  min-width: 2.2em;
   color: #ffffff;
-  font-size: clamp(14px, 1.7vw, 22px);
+  font-size: clamp(24px, 2vw, 28px);
   font-weight: 900;
   line-height: 1;
   text-align: right;
@@ -921,13 +944,13 @@ const HANGAR_CSS = `
 }
 @keyframes tt-hangar-stat-flash {
   0% {
-    background: rgba(163, 230, 53, 0.5);
+    background: rgba(163, 230, 53, 0.42);
     box-shadow:
       0 0 0 2px rgba(163, 230, 53, 0.75),
-      0 0 18px rgba(163, 230, 53, 0.55);
+      0 0 18px rgba(163, 230, 53, 0.5);
   }
   100% {
-    background: rgba(10, 4, 30, 0.36);
+    background: rgba(15, 23, 42, 0.72);
     box-shadow: none;
   }
 }
@@ -943,11 +966,11 @@ const HANGAR_CSS = `
   }
 }
 
-/* Футер панели: цена слева, кнопка справа, без наезда текста */
+/* Футер панели: цена слева, крупная кнопка справа. */
 .tt-hangar__upgrade {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-shrink: 0;
   margin-top: auto;
   min-width: 0;
@@ -955,21 +978,21 @@ const HANGAR_CSS = `
 .tt-hangar__cost {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
   color: #ffffff;
 }
 .tt-hangar__cost .tt-icon {
   flex: 0 0 auto;
-  width: clamp(22px, 2.4vw, 30px);
-  height: clamp(22px, 2.4vw, 30px);
+  width: clamp(28px, 2.4vw, 34px);
+  height: clamp(28px, 2.4vw, 34px);
   filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.4));
 }
 .tt-hangar__cost-value {
   min-width: 0;
   color: inherit;
-  font-size: clamp(17px, 2vw, 26px);
+  font-size: clamp(28px, 2.4vw, 34px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -988,24 +1011,25 @@ const HANGAR_CSS = `
   flex: 0 0 auto;
 }
 .tt-hangar__upgrade-btn-wrap .upgrade-arrow-indicator {
-  top: -16px;
-  right: -10px;
-  width: 30px;
-  height: 34px;
+  top: -14px;
+  right: -8px;
+  width: 32px;
+  height: 36px;
 }
-.tt-hangar__upgrade-btn {
+.tt-hangar .tt-hangar__upgrade-btn {
   flex: 0 0 auto;
-  min-height: clamp(38px, 5.6vh, 54px);
-  padding: 8px 10px;
-  gap: 5px;
+  min-height: clamp(58px, 8vh, 66px);
+  padding: 10px 16px;
+  gap: 8px;
   border-radius: 12px;
   color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 21px);
+  font-size: 22px;
+  font-weight: 900;
   --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-hangar__upgrade-btn .tt-btn__icon svg {
-  width: 1.05em;
-  height: 1.05em;
+  width: 1.15em;
+  height: 1.15em;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
 }
 .tt-hangar__arrow {
@@ -1020,28 +1044,28 @@ const HANGAR_CSS = `
   }
 }
 
-/* Нижняя карусель танков на всю ширину */
+/* --- Нижняя карусель танков на всю ширину --------------------------------- */
 .tt-hangar__carousel {
   display: flex;
   align-items: stretch;
-  gap: clamp(5px, 0.8vw, 10px);
+  gap: clamp(8px, 0.9vw, 12px);
   flex: 0 0 auto;
   width: 100%;
   min-width: 0;
-  padding: 12px 6px 8px;
+  padding: clamp(8px, 1.4vh, 12px) 6px clamp(6px, 1vh, 10px);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.45) transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.55) transparent;
 }
 .tt-hangar__carousel::-webkit-scrollbar {
-  height: 5px;
+  height: 8px;
 }
 .tt-hangar__carousel::-webkit-scrollbar-thumb {
-  border-radius: 6px;
-  background: rgba(196, 181, 253, 0.42);
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.5);
 }
 .tt-hangar__tank-card {
   position: relative;
@@ -1049,10 +1073,10 @@ const HANGAR_CSS = `
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-end;
-  flex: 1 1 0;
-  min-width: 92px;
-  height: clamp(96px, 24vh, 145px);
-  padding: clamp(5px, 0.8vh, 8px) clamp(6px, 1vw, 12px) clamp(5px, 0.8vh, 9px);
+  flex: 1 1 180px;
+  min-width: 180px;
+  height: clamp(112px, 21vh, 164px);
+  padding: clamp(6px, 0.9vh, 10px) clamp(6px, 0.8vw, 10px);
   border: 0;
   border-radius: 12px;
   color: #ffffff;
@@ -1060,12 +1084,12 @@ const HANGAR_CSS = `
   text-align: center;
   cursor: pointer;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(165deg, #8b5cf6 0%, #6366f1 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(165deg, #334155 0%, #1e293b 100%);
   box-shadow:
-    0 5px 0 #4c1d95,
-    0 10px 18px rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.32);
+    0 5px 0 #0f172a,
+    0 10px 18px rgba(2, 6, 23, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14);
   transition:
     transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1),
     box-shadow 0.14s ease,
@@ -1085,18 +1109,18 @@ const HANGAR_CSS = `
   outline: 3px solid #ffffff;
   outline-offset: 3px;
 }
-/* Карточка танка, который можно купить: мягкое золотое свечение и вращающиеся лучи. */
+/* Карточка танка, который можно купить: золотое свечение и вращающиеся лучи. */
 .tt-hangar__tank-card.is-buyable {
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(253, 224, 71, 0.35), transparent 62%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(165deg, #8b5cf6 0%, #6366f1 100%);
+    radial-gradient(120% 90% at 50% 0%, rgba(253, 224, 71, 0.28), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(165deg, #334155 0%, #1e293b 100%);
   box-shadow:
     0 0 0 3px rgba(253, 224, 71, 0.85),
-    0 0 18px rgba(253, 224, 71, 0.45),
-    0 5px 0 #4c1d95,
-    0 10px 18px rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.32);
+    0 0 18px rgba(253, 224, 71, 0.35),
+    0 5px 0 #0f172a,
+    0 10px 18px rgba(2, 6, 23, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.16);
 }
 .tt-hangar__card-rays {
   position: absolute;
@@ -1115,7 +1139,7 @@ const HANGAR_CSS = `
   aspect-ratio: 1 / 1;
   background: repeating-conic-gradient(
     from 0deg,
-    rgba(255, 251, 235, 0.32) 0deg 11deg,
+    rgba(255, 251, 235, 0.24) 0deg 11deg,
     transparent 11deg 24deg
   );
   transform: translate(-50%, -50%);
@@ -1138,10 +1162,10 @@ const HANGAR_CSS = `
 .tt-hangar__tank-card.is-selected {
   box-shadow:
     0 0 0 4px #ffffff,
-    0 0 20px 4px rgba(255, 255, 255, 0.65),
-    0 6px 0 #4c1d95,
-    0 12px 20px rgba(8, 3, 28, 0.45),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 0 18px 2px rgba(255, 255, 255, 0.45),
+    0 5px 0 #0f172a,
+    0 12px 20px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2);
 }
 .tt-hangar__tank-card.is-locked {
   cursor: default;
@@ -1165,7 +1189,7 @@ const HANGAR_CSS = `
   width: auto;
   height: 100%;
   max-width: 100%;
-  filter: drop-shadow(0 4px 4px rgba(8, 3, 28, 0.45));
+  filter: drop-shadow(0 4px 4px rgba(2, 6, 23, 0.45));
 }
 .tt-hangar__tank-card.is-locked .tt-hangar__tank-art {
   opacity: 0.9;
@@ -1173,44 +1197,44 @@ const HANGAR_CSS = `
 }
 .tt-hangar__tank-tier {
   position: absolute;
-  top: 6px;
-  left: 6px;
+  top: 8px;
+  left: 8px;
   z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  padding: 2px 6px;
+  min-width: 28px;
+  padding: 3px 7px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #7c3aed, #4c1d95);
+  background: linear-gradient(180deg, #475569, #334155);
   color: #ffffff;
-  font-size: clamp(10px, 1vw, 13px);
+  font-size: 16px;
   font-weight: 900;
   line-height: 1.1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 2px 0 #2e1065;
+  box-shadow: 0 2px 0 #0f172a;
   pointer-events: none;
 }
 .tt-hangar__tank-element {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 8px;
+  right: 8px;
   z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: clamp(24px, 2.4vw, 32px);
-  height: clamp(24px, 2.4vw, 32px);
-  padding: 3px;
+  width: clamp(30px, 2.6vw, 38px);
+  height: clamp(30px, 2.6vw, 38px);
+  padding: 4px;
   border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(15, 23, 42, 0.72);
   pointer-events: none;
 }
 .tt-hangar__tank-element svg {
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 2px 2px rgba(8, 3, 28, 0.5));
+  filter: drop-shadow(0 2px 2px rgba(2, 6, 23, 0.5));
 }
 .tt-hangar__tank-stars {
   display: flex;
@@ -1218,13 +1242,13 @@ const HANGAR_CSS = `
   justify-content: center;
   gap: clamp(2px, 0.4vw, 5px);
   flex: 0 0 auto;
-  height: clamp(16px, 2.6vh, 24px);
+  height: clamp(18px, 2.4vh, 24px);
   pointer-events: none;
 }
 .tt-hangar__tank-star {
   display: inline-flex;
-  width: clamp(13px, 1.5vw, 20px);
-  height: clamp(13px, 1.5vw, 20px);
+  width: clamp(16px, 1.5vw, 20px);
+  height: clamp(16px, 1.5vw, 20px);
   opacity: 0.85;
   filter: grayscale(1) brightness(0.32) drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
 }
@@ -1248,24 +1272,24 @@ const HANGAR_CSS = `
 .tt-hangar__tank-action .tt-btn {
   width: 100%;
   min-width: 0;
-  min-height: clamp(24px, 3.8vh, 34px);
-  padding: 3px 4px;
-  gap: 3px;
-  border-radius: 10px;
+  min-height: 58px;
+  padding: 6px 6px;
+  gap: 4px;
+  border-radius: 12px;
   color: #ffffff;
-  font-size: clamp(10px, 1vw, 13px);
-  letter-spacing: 0.02em;
+  font-size: 20px;
+  letter-spacing: 0.01em;
   --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
     0 3px 0 var(--tt-btn-edge),
-    0 5px 9px rgba(8, 3, 28, 0.4),
+    0 5px 9px rgba(2, 6, 23, 0.4),
     inset 0 2px 0 rgba(255, 255, 255, 0.36);
 }
 .tt-hangar__tank-action .tt-btn:active:not(:disabled):not(.is-disabled) {
   transform: translateY(2px);
   box-shadow:
     0 1px 0 var(--tt-btn-edge),
-    0 2px 4px rgba(8, 3, 28, 0.35),
+    0 2px 4px rgba(2, 6, 23, 0.35),
     inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 .tt-hangar__tank-action .tt-btn__icon svg {
@@ -1277,20 +1301,20 @@ const HANGAR_CSS = `
 .tt-hangar__toast {
   position: absolute;
   left: 50%;
-  bottom: 8px;
+  bottom: 10px;
   z-index: 8;
   max-width: calc(100% - 24px);
-  padding: 8px 18px;
+  padding: 10px 20px;
   border: 0;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.58);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
   color: #ffffff;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.3;
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.4);
   backdrop-filter: blur(4px);
   pointer-events: none;
   opacity: 0;
@@ -1302,46 +1326,75 @@ const HANGAR_CSS = `
   transform: translate(-50%, 0);
 }
 
-/* Мобильный ландшафт 640x360+ и низкие окна */
-@media (max-height: 460px) {
-  .tt-hangar { gap: 5px; }
-  .tt-hangar__topbar { min-height: 32px; gap: 5px; }
-  .tt-hangar__title { font-size: 17px; }
-  .tt-hangar__topbar .tt-btn--sm {
-    min-height: 30px;
-    padding: 4px 9px;
+/* Компактный режим для невысоких и узких экранов (мобильный ландшафт) */
+@media (max-height: 560px), (max-width: 820px) {
+  .tt-hangar { gap: 4px; }
+  .tt-hangar__topbar { min-height: 38px; gap: 6px; }
+  .tt-hangar .tt-hangar__title { font-size: 20px; }
+  .tt-hangar .tt-hangar__topbar .tt-btn--sm {
+    min-height: 36px;
+    padding: 5px 10px;
     gap: 5px;
     border-radius: 10px;
-    font-size: 11px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+    font-size: 16px;
   }
+  .tt-hangar .tt-hangar__topbar .tt-btn--sm .tt-btn__icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .tt-hangar__topbar .tt-currency-pill {
+    min-height: 36px;
+    padding: 3px 10px 3px 6px;
+    gap: 5px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .tt-hangar__topbar .tt-currency-pill__icon,
+  .tt-hangar__topbar .tt-currency-pill__icon svg {
+    width: 22px;
+    height: 22px;
+  }
+  .tt-hangar__topbar .tt-currency-pill__value {
+    font-size: 16px;
+  }
+
   .tt-hangar__body { gap: 6px; }
 
-  .tt-hangar__side { width: 68px; gap: 6px; padding-top: 10px; }
+  .tt-hangar__side { width: 124px; gap: 4px; }
   .tt-hangar__nav-icon {
-    width: 50px;
-    height: 50px;
-    margin-top: -14px;
+    width: 38px;
+    height: 38px;
+    margin-top: -8px;
   }
   .tt-hangar__nav-plate {
-    min-height: 26px;
+    min-height: 28px;
     margin-top: -8px;
-    padding: 9px 3px 3px;
+    padding: 8px 2px 3px;
     border-radius: 10px;
     box-shadow:
       0 3px 0 #075985,
-      0 5px 8px rgba(8, 3, 28, 0.4),
-      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+      0 5px 8px rgba(2, 6, 23, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.36);
   }
-  .tt-hangar__nav-label { font-size: 8.5px; letter-spacing: 0; line-height: 1.05; }
-  .tt-hangar__nav-plate .tt-dot { width: 15px; height: 15px; top: -6px; right: -6px; }
+  .tt-hangar__nav-label {
+    font-size: 16px;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .tt-hangar__nav-plate .tt-dot {
+    width: 20px;
+    height: 20px;
+    top: -6px;
+    right: -6px;
+  }
 
   .tt-hangar__center { padding: 2px 4px; gap: 3px; }
-  .tt-hangar__stars { gap: 3px; height: 26px; }
-  .tt-hangar__star { width: 26px; height: 26px; }
+  .tt-hangar__stars { gap: 3px; height: 28px; }
+  .tt-hangar__star { width: 28px; height: 28px; }
+  .tt-hangar__tank-float svg { height: 100%; }
   .tt-hangar__weapons {
-    gap: 4px;
-    padding: 7px 4px 2px;
+    gap: 3px;
+    padding: 5px 2px 2px;
   }
   .tt-hangar__weapon { border-radius: 10px; }
   .tt-hangar__weapon.is-selected .tt-hangar__weapon-icon {
@@ -1350,140 +1403,169 @@ const HANGAR_CSS = `
       0 3px 0 var(--wp-edge),
       inset 0 1px 0 rgba(255, 255, 255, 0.45);
   }
-  .tt-hangar__weapon-lock { gap: 0; }
-  .tt-hangar__weapon-lock > .tt-icon { width: 17px; height: 17px; }
-  .tt-hangar__weapon-req { padding: 1px 3px; font-size: 8.5px; }
-  .tt-hangar__weapon-pips { gap: 2px; padding: 4px 2px 3px; border-radius: 0 0 10px 10px; }
-  .tt-hangar__pip { width: 4px; height: 4px; }
-  .tt-hangar__weapon .upgrade-arrow-indicator { top: -7px; right: -5px; width: 20px; height: 24px; }
-
-  .tt-hangar__stats {
-    width: clamp(210px, 34vw, 236px);
-    padding: 8px;
-    gap: 4px;
-    border-radius: 14px;
+  .tt-hangar__weapon-lock { gap: 1px; }
+  .tt-hangar__weapon-lock > .tt-icon {
+    width: clamp(18px, 2.4vw, 24px);
+    height: clamp(18px, 2.4vw, 24px);
   }
-  .tt-hangar__head { gap: 5px; }
-  .tt-hangar__identity { gap: 5px; }
-  .tt-hangar__tier-badge {
-    min-width: 22px;
-    height: 22px;
-    padding: 0 5px;
-    border-radius: 8px;
-    font-size: 12px;
-    box-shadow:
-      0 2px 0 #2e1065,
-      inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  .tt-hangar__weapon-req { padding: 1px 2px; font-size: 16px; line-height: 1; }
+  .tt-hangar__weapon-pips {
+    gap: 1px;
+    padding: 3px 2px 3px;
+    border-radius: 0 0 10px 10px;
   }
-  .tt-hangar__name { font-size: 15px; }
-  .tt-hangar__power {
-    min-height: 22px;
-    padding: 2px 7px 2px 5px;
-    gap: 3px;
-    font-size: 12px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+  .tt-hangar__pip {
+    width: clamp(6px, 0.8vw, 9px);
+    height: clamp(6px, 0.8vw, 9px);
   }
-  .tt-hangar__power .tt-icon { width: 15px; height: 15px; }
-  .tt-hangar__star-progress { gap: 5px; }
-  .tt-hangar__star-progress .tt-progress { height: 10px; }
-  .tt-hangar__star-next { width: 20px; height: 20px; }
-  .tt-hangar__stats-list { gap: 3px; }
-  .tt-hangar__stat {
-    min-height: 24px;
-    gap: 5px;
-    padding: 1px 5px;
-    border-radius: 8px;
-  }
-  .tt-hangar__stat-icon { width: 19px; height: 19px; }
-  .tt-hangar__stat-value { font-size: 16px; }
-  .tt-hangar__stat-delta { min-width: 2.2em; font-size: 12.5px; }
-  .tt-hangar__upgrade { gap: 12px; }
-  .tt-hangar__cost { gap: 4px; }
-  .tt-hangar__cost .tt-icon { width: 20px; height: 20px; }
-  .tt-hangar__cost-value { font-size: 17px; }
-  .tt-hangar__upgrade-btn {
-    min-height: 34px;
-    padding: 5px 8px;
-    gap: 4px;
-    border-radius: 10px;
-    font-size: 13px;
-    box-shadow:
-      0 3px 0 var(--tt-btn-edge),
-      0 5px 9px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.36);
-  }
-  .tt-hangar__upgrade-btn.tt-btn:active:not(:disabled):not(.is-disabled) {
-    transform: translateY(2px);
-    box-shadow:
-      0 1px 0 var(--tt-btn-edge),
-      0 2px 4px rgba(8, 3, 28, 0.35),
-      inset 0 2px 0 rgba(255, 255, 255, 0.28);
-  }
-  .tt-hangar__upgrade-btn-wrap .upgrade-arrow-indicator {
-    top: -11px;
-    right: -6px;
+  .tt-hangar__weapon .upgrade-arrow-indicator {
+    top: -8px;
+    right: -5px;
     width: 22px;
     height: 26px;
   }
 
-  .tt-hangar__carousel {
-    gap: 5px;
-    padding: 8px 4px 5px;
+  .tt-hangar__stats {
+    width: clamp(224px, 33vw, 244px);
+    padding: 6px;
+    gap: 3px;
+    border-radius: 12px;
   }
-  .tt-hangar__tank-card .upgrade-arrow-indicator {
-    top: -5px;
-    right: 27px;
-    width: 19px;
-    height: 22px;
+  .tt-hangar__head { gap: 4px; }
+  .tt-hangar__identity { gap: 5px; }
+  .tt-hangar__tier-badge {
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 16px;
+    box-shadow:
+      0 2px 0 #1e293b,
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+  .tt-hangar .tt-hangar__name { font-size: 20px; }
+  .tt-hangar__power {
+    min-height: 26px;
+    padding: 2px 7px 2px 5px;
+    gap: 4px;
+    border-radius: 8px;
+    font-size: 18px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+  }
+  .tt-hangar__power .tt-icon { width: 18px; height: 18px; }
+  .tt-hangar__star-progress { gap: 6px; }
+  .tt-hangar__star-progress .tt-progress { height: 12px; border-radius: 6px; }
+  .tt-hangar__star-next { width: 20px; height: 20px; }
+  .tt-hangar__stats-list { gap: 2px; }
+  .tt-hangar__stat {
+    min-height: 26px;
+    gap: 6px;
+    padding: 1px 6px;
+    border-radius: 8px;
+  }
+  .tt-hangar__stat-icon { width: 22px; height: 22px; }
+  .tt-hangar .tt-hangar__stat-value { font-size: 24px; }
+  .tt-hangar__stat-delta { min-width: 2em; font-size: 18px; }
+
+  .tt-hangar__upgrade { gap: 2px; }
+  .tt-hangar__cost { gap: 2px; }
+  .tt-hangar__cost .tt-icon { width: 18px; height: 18px; }
+  .tt-hangar .tt-hangar__cost-value { font-size: 20px; }
+  .tt-hangar .tt-hangar__upgrade-btn {
+    min-height: 58px;
+    padding: 6px 4px;
+    gap: 2px;
+    border-radius: 10px;
+    font-size: 20px;
+    letter-spacing: 0;
+  }
+  .tt-hangar__upgrade-btn .tt-btn__icon svg { width: 16px; height: 16px; }
+  .tt-hangar__upgrade-btn-wrap .upgrade-arrow-indicator {
+    top: -10px;
+    right: -5px;
+    width: 24px;
+    height: 28px;
+  }
+
+  .tt-hangar__carousel {
+    gap: 8px;
+    padding: 6px 4px 4px;
   }
   .tt-hangar__tank-card {
-    height: 96px;
-    min-width: 88px;
-    padding: 5px;
+    flex: 1 0 176px;
+    min-width: 176px;
+    height: 104px;
+    padding: 4px 6px;
     border-radius: 12px;
     box-shadow:
-      0 4px 0 #4c1d95,
-      0 6px 10px rgba(8, 3, 28, 0.4),
-      inset 0 2px 0 rgba(255, 255, 255, 0.3);
+      0 4px 0 #0f172a,
+      0 6px 10px rgba(2, 6, 23, 0.4),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14);
   }
   .tt-hangar__tank-card.is-selected {
     box-shadow:
       0 0 0 4px #ffffff,
-      0 0 14px 2px rgba(255, 255, 255, 0.6),
-      0 4px 0 #4c1d95,
-      inset 0 2px 0 rgba(255, 255, 255, 0.35);
+      0 0 14px 2px rgba(255, 255, 255, 0.45),
+      0 4px 0 #0f172a,
+      inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  }
+  .tt-hangar__tank-card.is-buyable {
+    box-shadow:
+      0 0 0 3px rgba(253, 224, 71, 0.85),
+      0 0 14px rgba(253, 224, 71, 0.35),
+      0 4px 0 #0f172a,
+      0 6px 10px rgba(2, 6, 23, 0.4),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  }
+  .tt-hangar__tank-card .upgrade-arrow-indicator {
+    top: -5px;
+    right: 28px;
+    width: 20px;
+    height: 24px;
   }
   .tt-hangar__tank-tier {
     top: 4px;
     left: 4px;
-    min-width: 17px;
-    padding: 1px 4px;
-    border-radius: 6px;
-    font-size: 9px;
-    box-shadow: 0 1px 0 #2e1065;
+    min-width: 22px;
+    padding: 2px 6px;
+    border-radius: 8px;
+    font-size: 16px;
+    box-shadow: 0 2px 0 #0f172a;
   }
   .tt-hangar__tank-element {
     top: 4px;
     right: 4px;
-    width: 22px;
-    height: 22px;
-    padding: 2px;
-  }
-  .tt-hangar__tank-stars { height: 14px; gap: 2px; }
-  .tt-hangar__tank-star { width: 12px; height: 12px; }
-  .tt-hangar__tank-action .tt-btn {
-    min-height: 24px;
-    padding: 2px 3px;
-    gap: 2px;
+    width: 26px;
+    height: 26px;
+    padding: 3px;
     border-radius: 8px;
-    font-size: 9.5px;
+  }
+  .tt-hangar__tank-stars { height: 16px; gap: 2px; }
+  .tt-hangar__tank-star { width: 14px; height: 14px; }
+  .tt-hangar__tank-action .tt-btn {
+    min-height: 58px;
+    padding: 4px 4px;
+    gap: 3px;
+    border-radius: 10px;
+    font-size: 20px;
     box-shadow:
       0 2px 0 var(--tt-btn-edge),
-      0 3px 6px rgba(8, 3, 28, 0.35),
+      0 3px 6px rgba(2, 6, 23, 0.35),
       inset 0 1px 0 rgba(255, 255, 255, 0.32);
   }
-  .tt-hangar__tank-action .tt-btn__icon svg { width: 12px; height: 12px; }
-  .tt-hangar__toast { bottom: 4px; padding: 5px 12px; font-size: 12px; }
+  .tt-hangar__tank-action .tt-btn__icon svg { width: 18px; height: 18px; }
+  .tt-hangar__toast {
+    bottom: 4px;
+    padding: 6px 14px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 430px) {
+  .tt-hangar__star-progress {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

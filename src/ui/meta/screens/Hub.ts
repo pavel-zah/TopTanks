@@ -389,10 +389,48 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       }
     },
   });
+  const duelButton = el(
+    'button',
+    {
+      className: 'tt-hub__duel-btn',
+      attrs: {
+        type: 'button',
+        'aria-label': tr('Дуэль 1 на 1 с другом', 'Local 1v1 duel with a friend'),
+        title: tr('Локальная дуэль 1v1', 'Local 1v1 duel'),
+      },
+      onClick: () => {
+        if (!destroyed) {
+          ctx.navigate('pvp');
+        }
+      },
+    },
+    el('span', {
+      className: 'tt-hub__duel-icon',
+      attrs: { 'aria-hidden': 'true' },
+      html: `<svg viewBox="0 0 44 24" aria-hidden="true" focusable="false">
+        <g fill="#60a5fa">
+          <rect x="2" y="15" width="15" height="5.4" rx="1"/>
+          <rect x="6" y="10.4" width="8" height="4.8" rx="1"/>
+          <rect x="14" y="11.8" width="8" height="2.2" rx="0.6"/>
+        </g>
+        <rect x="4.4" y="16.4" width="4" height="2" rx="0.5" fill="#1d4ed8" opacity="0.8"/>
+        <g fill="#f87171">
+          <rect x="27" y="15" width="15" height="5.4" rx="1"/>
+          <rect x="30" y="10.4" width="8" height="4.8" rx="1"/>
+          <rect x="22" y="11.8" width="8" height="2.2" rx="0.6"/>
+        </g>
+        <rect x="35.6" y="16.4" width="4" height="2" rx="0.5" fill="#b91c1c" opacity="0.8"/>
+        <path d="M22 5.4l2.2 2.6L22 10.6 19.8 8z" fill="#ffffff"/>
+        <path d="M22 14.4l2.2 2.6L22 19.6 19.8 17z" fill="#ffffff"/>
+      </svg>`,
+    }),
+    el('span', { className: 'tt-hub__duel-label', text: tr('ДУЭЛЬ 1v1', 'DUEL 1v1') }),
+  );
   const battleBlock = el(
     'div',
     { className: 'tt-hub__battle' },
     battleExtrasSlot,
+    duelButton,
     battleButton.element,
   );
   const rightColumn = el(

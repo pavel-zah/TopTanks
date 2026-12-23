@@ -39,47 +39,72 @@ import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-s8-weapon-modal';
 const HINT_DURATION_MS = 2200;
-const BONUS_STATE_ICON_SIZE = 18;
-const WEAPON_ICON_SIZE = 30;
-const COST_ICON_SIZE = 16;
+const BONUS_STATE_ICON_SIZE = 26;
+const BONUS_THRESHOLD_ICON_SIZE = 18;
+const WEAPON_ICON_SIZE = 68;
+const COST_ICON_SIZE = 22;
+const CHIP_ICON_SIZE = 16;
 
 const WEAPON_MODAL_CSS = `
 .tt-modal.tt-weapon-modal {
-  width: min(1040px, 100%);
-  padding: 14px 16px 16px;
-  border-radius: 14px;
+  width: min(1180px, 100%);
+  padding: 10px 12px 12px;
+  border: 2px solid rgba(148, 163, 184, 0.32);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
+}
+.tt-weapon-modal .tt-modal__header {
+  margin-bottom: 8px;
+  gap: 10px;
+}
+.tt-weapon-modal .tt-modal__title {
+  font-size: clamp(20px, 2.2vw, 24px);
+  line-height: 1.1;
+}
+.tt-weapon-modal .tt-modal__close {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.86);
+}
+.tt-weapon-modal .tt-modal__close svg {
+  width: 22px;
+  height: 22px;
+}
+.tt-weapon-modal .tt-modal__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
 }
 .tt-weapon {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   min-width: 0;
 }
 .tt-weapon__grid {
   display: grid;
-  grid-template-columns: minmax(220px, 34%) minmax(0, 1fr);
+  grid-template-columns: minmax(232px, 26%) minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
-  padding: 2px;
+  padding: 0;
 }
 
-/* Левая колонка: крупная карточка мастерства без тонкой рамки */
+/* Левая колонка: карточка мастерства на сланцевой основе. */
 .tt-weapon__mastery {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  padding: 14px;
+  padding: 12px;
   border: 0;
-  border-radius: 14px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 38%),
-    linear-gradient(165deg, #7c3aed 0%, #5b21b6 58%, #4c1d95 100%);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #172033 100%);
   box-shadow:
-    0 5px 0 #361270,
-    0 12px 24px rgba(8, 3, 28, 0.42),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28);
+    0 4px 0 rgba(15, 23, 42, 0.9),
+    0 10px 22px rgba(2, 6, 23, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .tt-weapon__mastery-head {
   display: flex;
@@ -91,7 +116,7 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__mastery-title {
   min-width: 0;
   color: #ffffff;
-  font-size: clamp(16px, 1.8vw, 21px);
+  font-size: 22px;
   font-weight: 900;
   letter-spacing: 0.03em;
   line-height: 1.1;
@@ -100,21 +125,27 @@ const WEAPON_MODAL_CSS = `
 }
 .tt-weapon__mastery-count {
   flex: 0 0 auto;
-  color: #ffffff;
-  font-size: clamp(20px, 2.2vw, 27px);
+  color: #fde047;
+  font-size: clamp(28px, 2.6vw, 34px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__mastery .tt-progress {
-  height: 14px;
+  height: 16px;
   flex: 0 0 auto;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.72);
+}
+.tt-weapon__mastery .tt-progress__fill {
+  border-radius: 8px;
 }
 .tt-weapon__bonuses {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .tt-weapon__bonus {
@@ -122,27 +153,28 @@ const WEAPON_MODAL_CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border: 0;
   border-radius: 12px;
-  background: rgba(15, 8, 40, 0.42);
+  background: rgba(15, 23, 42, 0.62);
   color: #ffffff;
   transition: background 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
 }
 .tt-weapon__bonus.is-active {
-  background: linear-gradient(180deg, rgba(163, 230, 53, 0.42), rgba(77, 124, 15, 0.52));
+  background: linear-gradient(180deg, rgba(163, 230, 53, 0.28), rgba(77, 124, 15, 0.34));
   color: #ffffff;
   box-shadow:
-    0 3px 0 rgba(30, 54, 8, 0.6),
-    inset 0 2px 0 rgba(255, 255, 255, 0.28);
+    inset 0 0 0 2px rgba(163, 230, 53, 0.55),
+    0 3px 0 rgba(30, 54, 8, 0.55);
 }
 .tt-weapon__bonus.is-next {
-  background: linear-gradient(180deg, rgba(253, 224, 71, 0.34), rgba(245, 158, 11, 0.28));
+  background: linear-gradient(180deg, rgba(253, 224, 71, 0.24), rgba(245, 158, 11, 0.2));
   color: #ffffff;
   box-shadow:
     inset 0 0 0 3px #fde047,
-    0 3px 0 rgba(120, 70, 6, 0.55);
+    0 3px 0 rgba(120, 70, 6, 0.5);
 }
 .tt-weapon__bonus-threshold {
   display: inline-flex;
@@ -150,36 +182,36 @@ const WEAPON_MODAL_CSS = `
   justify-content: center;
   gap: 2px;
   flex: 0 0 auto;
-  min-width: 40px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(10, 4, 30, 0.62);
+  min-width: 52px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.72);
   color: #ffffff;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 900;
-  line-height: 1.15;
+  line-height: 1.1;
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 .tt-weapon__bonus-threshold .tt-icon {
-  width: 13px;
-  height: 13px;
+  width: 18px;
+  height: 18px;
 }
 .tt-weapon__bonus.is-active .tt-weapon__bonus-threshold {
   background: #365314;
   color: #ffffff;
 }
 .tt-weapon__bonus.is-next .tt-weapon__bonus-threshold {
-  background: rgba(12, 16, 26, 0.58);
+  background: rgba(15, 23, 42, 0.68);
   color: #ffffff;
 }
 .tt-weapon__bonus-text {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: clamp(13px, 1.4vw, 15px);
+  font-size: 20px;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.15;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__bonus-state {
@@ -187,29 +219,25 @@ const WEAPON_MODAL_CSS = `
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
 }
 .tt-weapon__bonus-state svg {
   display: block;
   width: 100%;
   height: 100%;
 }
-.tt-weapon__bonus.is-active .tt-weapon__bonus-state {
-  color: #ffffff;
-}
-.tt-weapon__bonus.is-next .tt-weapon__bonus-state {
-  color: #ffffff;
-}
+.tt-weapon__bonus.is-active .tt-weapon__bonus-state,
+.tt-weapon__bonus.is-next .tt-weapon__bonus-state,
 .tt-weapon__bonus.is-locked .tt-weapon__bonus-state {
   color: #ffffff;
 }
 
-/* Правая колонка: крупные яркие карточки оружия */
+/* Правая колонка: крупные карточки оружия. */
 .tt-weapon__list-wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .tt-weapon__list-head {
@@ -218,40 +246,44 @@ const WEAPON_MODAL_CSS = `
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  padding: 0 2px;
 }
 .tt-weapon__list-title {
   margin: 0;
   min-width: 0;
   color: #ffffff;
-  font-size: clamp(16px, 1.9vw, 22px);
+  font-size: clamp(20px, 2.2vw, 24px);
   font-weight: 900;
   letter-spacing: 0.03em;
-  line-height: 1.15;
+  line-height: 1.1;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 .tt-weapon__list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .tt-weapon__row {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  grid-template-areas: "icon info actions";
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 8px 10px;
+  min-height: 88px;
+  padding: 0 10px 0 0;
   border: 0;
   border-radius: 12px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(165deg, #6d28d9 0%, #4c1d95 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 42%),
+    rgba(30, 41, 59, 0.92);
   box-shadow:
-    0 4px 0 #2e1065,
-    0 8px 14px rgba(8, 3, 28, 0.35),
-    inset 0 2px 0 rgba(255, 255, 255, 0.24);
+    0 3px 0 rgba(15, 23, 42, 0.9),
+    0 6px 14px rgba(2, 6, 23, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
 }
 .tt-weapon__row.is-selectable {
@@ -264,56 +296,56 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__row.is-focused {
   box-shadow:
     0 0 0 3px #38bdf8,
-    0 0 16px rgba(56, 189, 248, 0.45),
-    0 4px 0 #2e1065,
-    inset 0 2px 0 rgba(255, 255, 255, 0.24);
+    0 0 18px rgba(56, 189, 248, 0.4),
+    0 3px 0 rgba(15, 23, 42, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .tt-weapon__row.is-selected {
   box-shadow:
     0 0 0 3px #fde047,
-    0 0 16px rgba(253, 224, 71, 0.55),
-    0 4px 0 #2e1065,
-    inset 0 2px 0 rgba(255, 255, 255, 0.3);
+    0 0 18px rgba(253, 224, 71, 0.36),
+    0 3px 0 rgba(15, 23, 42, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .tt-weapon__row.is-locked {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 42%),
-    linear-gradient(165deg, #3b2468 0%, #24123f 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 42%),
+    #172033;
   box-shadow:
-    0 4px 0 #150a2c,
-    0 6px 10px rgba(8, 3, 28, 0.32),
-    inset 0 2px 0 rgba(255, 255, 255, 0.14);
+    0 3px 0 rgba(15, 23, 42, 0.9),
+    0 4px 10px rgba(2, 6, 23, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .tt-weapon__row.is-locked .tt-weapon__icon {
   filter: grayscale(0.65) brightness(0.72) saturate(0.5);
 }
 .tt-weapon__icon {
+  grid-area: icon;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: clamp(44px, 5vw, 58px);
-  height: clamp(44px, 5vw, 58px);
+  width: 88px;
+  height: 88px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 12px 0 0 12px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 46%),
     linear-gradient(180deg, #38bdf8 0%, #1d4ed8 100%);
   box-shadow:
-    0 3px 0 #1e3a8a,
-    inset 0 2px 0 rgba(255, 255, 255, 0.4);
+    inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 .tt-weapon__icon svg {
   display: block;
-  width: 68%;
-  height: 68%;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+  width: 78%;
+  height: 78%;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4));
 }
 .tt-weapon__info {
+  grid-area: info;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  flex: 1 1 auto;
+  gap: 4px;
   min-width: 0;
 }
 .tt-weapon__name-row {
@@ -326,9 +358,9 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__name {
   min-width: 0;
   color: #ffffff;
-  font-size: clamp(14px, 1.6vw, 19px);
+  font-size: clamp(20px, 1.6vw, 22px);
   font-weight: 900;
-  line-height: 1.12;
+  line-height: 1.05;
   letter-spacing: 0.01em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
@@ -337,30 +369,31 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__pips-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
 }
 .tt-weapon__pips {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
 }
 .tt-weapon__pip {
-  width: clamp(8px, 1vw, 11px);
-  height: clamp(8px, 1vw, 11px);
+  width: 13px;
+  height: 13px;
   border: 0;
-  border-radius: 2px;
-  background: rgba(10, 4, 30, 0.7);
-  box-shadow: inset 0 0 0 2px rgba(196, 181, 253, 0.32);
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.85);
+  box-shadow: inset 0 0 0 2px rgba(148, 163, 184, 0.4);
   transform: rotate(45deg);
 }
 .tt-weapon__pip.is-filled {
-  background: linear-gradient(135deg, #e9d5ff, #a855f7 55%, #6d28d9);
-  box-shadow: 0 0 8px rgba(168, 85, 247, 0.7);
+  background: linear-gradient(135deg, #bae6fd, #38bdf8 55%, #0284c7);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
 }
 .tt-weapon__level-text {
   color: #ffffff;
-  font-size: clamp(12px, 1.25vw, 15px);
+  font-size: 20px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -370,39 +403,40 @@ const WEAPON_MODAL_CSS = `
 .tt-weapon__state-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex: 0 0 auto;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border: 0;
   border-radius: 8px;
-  background: linear-gradient(180deg, #d97706, #b45309);
+  background: linear-gradient(180deg, #f59e0b, #d97706);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 900;
-  letter-spacing: 0.03em;
-  line-height: 1.3;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
-  box-shadow: 0 2px 0 #78350f;
+  box-shadow: 0 2px 0 #92400e;
 }
 .tt-weapon__state-chip.is-lock {
-  background: rgba(10, 4, 30, 0.68);
+  background: rgba(15, 23, 42, 0.82);
   color: #ffffff;
-  box-shadow: 0 2px 0 rgba(4, 2, 14, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.35);
 }
 .tt-weapon__state-chip .tt-icon {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   color: currentColor;
 }
 
 .tt-weapon__actions {
+  grid-area: actions;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
   flex: 0 0 auto;
-  width: clamp(140px, 16vw, 180px);
   min-width: 0;
 }
 .tt-weapon__buy-row {
@@ -415,19 +449,24 @@ const WEAPON_MODAL_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   flex: 0 0 auto;
+  min-height: 42px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
-  font-size: clamp(12px, 1.3vw, 15px);
+  font-size: 22px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-weapon__cost .tt-icon {
-  width: ${COST_ICON_SIZE}px;
-  height: ${COST_ICON_SIZE}px;
+  width: 22px;
+  height: 22px;
 }
 .tt-weapon__cost.is-short {
   color: #ffffff;
@@ -439,26 +478,28 @@ const WEAPON_MODAL_CSS = `
   color: #ffffff;
 }
 .tt-weapon__actions .tt-btn {
-  width: 100%;
+  width: auto;
   min-width: 0;
-  min-height: 34px;
-  padding: 6px 10px;
-  gap: 6px;
-  border-radius: 10px;
+  min-height: 58px;
+  height: 58px;
+  padding: 8px 10px;
+  gap: 5px;
+  border-radius: 12px;
   color: #ffffff;
-  font-size: clamp(12px, 1.25vw, 16px);
+  font-size: 20px;
+  font-weight: 900;
   letter-spacing: 0.02em;
   --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   box-shadow:
-    0 3px 0 var(--tt-btn-edge),
-    0 6px 10px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.36);
+    0 4px 0 var(--tt-btn-edge),
+    0 8px 14px rgba(2, 6, 23, 0.38),
+    inset 0 2px 0 rgba(255, 255, 255, 0.34);
 }
 .tt-weapon__actions .tt-btn:active:not(:disabled):not(.is-disabled) {
   transform: translateY(2px);
   box-shadow:
-    0 1px 0 var(--tt-btn-edge),
-    0 3px 5px rgba(8, 3, 28, 0.35),
+    0 2px 0 var(--tt-btn-edge),
+    0 4px 8px rgba(2, 6, 23, 0.32),
     inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 .tt-weapon__actions .tt-btn__icon svg {
@@ -466,211 +507,135 @@ const WEAPON_MODAL_CSS = `
   height: 1.05em;
 }
 .tt-weapon__buy-row .tt-btn {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
+}
+.tt-weapon__actions .tt-btn:disabled,
+.tt-weapon__actions .tt-btn.is-disabled {
+  box-shadow:
+    0 4px 0 var(--tt-btn-edge),
+    0 4px 10px rgba(2, 6, 23, 0.3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.18);
 }
 .tt-weapon__actions .tt-btn.is-current:disabled {
   opacity: 1;
   filter: none;
   transform: none;
   box-shadow:
-    0 3px 0 var(--tt-btn-edge),
-    0 6px 10px rgba(8, 3, 28, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35);
+    0 4px 0 var(--tt-btn-edge),
+    0 8px 14px rgba(2, 6, 23, 0.38),
+    inset 0 2px 0 rgba(255, 255, 255, 0.34);
 }
 
+/* Всплывающая подсказка-статус поверх модалки. */
 .tt-weapon__hint {
-  min-height: 20px;
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  max-width: min(92vw, 720px);
+  min-height: 0;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.96);
+  box-shadow:
+    0 8px 20px rgba(2, 6, 23, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 16px);
-  font-weight: 900;
-  line-height: 1.25;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
   text-align: center;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
   opacity: 0;
-  transition: opacity 0.15s ease;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
 }
 .tt-weapon__hint.is-visible {
   opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 980px) {
+  .tt-weapon__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tt-weapon__bonuses {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .tt-weapon__bonus {
+    min-height: 58px;
+  }
+}
+
+@media (max-width: 720px) {
+  .tt-weapon__row {
+    grid-template-columns: 88px minmax(0, 1fr);
+    grid-template-areas:
+      "icon info"
+      "actions actions";
+    gap: 8px 10px;
+    padding: 0 10px 10px 0;
+  }
+  .tt-weapon__icon {
+    border-radius: 12px 0 0 0;
+  }
+  .tt-weapon__actions {
+    width: 100%;
+    padding-left: 8px;
+    padding-right: 2px;
+  }
+  .tt-weapon__buy-row {
+    flex: 1 1 auto;
+  }
+  .tt-weapon__actions .tt-btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .tt-weapon__bonuses {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tt-weapon__actions {
+    flex-wrap: wrap;
+  }
+  .tt-weapon__buy-row {
+    flex: 1 1 100%;
+  }
+  .tt-weapon__actions .tt-weapon__select {
+    flex: 1 1 100%;
+  }
 }
 
 @media (max-height: 460px) {
   .tt-modal.tt-weapon-modal {
     padding: 8px 10px 10px;
   }
-  .tt-weapon {
-    gap: 4px;
+  .tt-weapon-modal .tt-modal__header {
+    margin-bottom: 6px;
   }
-  .tt-weapon__grid {
-    gap: 8px;
-    padding: 1px;
+  .tt-weapon-modal .tt-modal__close {
+    width: 38px;
+    height: 38px;
   }
-  .tt-weapon__mastery {
-    padding: 8px;
-    gap: 5px;
-    border-radius: 12px;
-    box-shadow:
-      0 3px 0 #361270,
-      0 6px 12px rgba(8, 3, 28, 0.38),
-      inset 0 2px 0 rgba(255, 255, 255, 0.24);
-  }
-  .tt-weapon__mastery-title {
-    font-size: 13px;
-  }
-  .tt-weapon__mastery-count {
-    font-size: 16px;
-  }
-  .tt-weapon__mastery .tt-progress {
-    height: 10px;
-  }
-  .tt-weapon__bonuses {
-    gap: 4px;
-  }
-  .tt-weapon__bonus {
-    padding: 3px 5px;
-    gap: 5px;
-    border-radius: 8px;
-  }
-  .tt-weapon__bonus.is-active {
-    box-shadow:
-      0 2px 0 rgba(30, 54, 8, 0.6),
-      inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  }
-  .tt-weapon__bonus.is-next {
-    box-shadow:
-      inset 0 0 0 2px #fde047,
-      0 2px 0 rgba(120, 70, 6, 0.55);
-  }
-  .tt-weapon__bonus-threshold {
-    min-width: 30px;
-    padding: 1px 4px;
-    gap: 1px;
-    font-size: 11px;
-  }
-  .tt-weapon__bonus-threshold .tt-icon {
-    width: 10px;
-    height: 10px;
-  }
-  .tt-weapon__bonus-text {
-    font-size: 11px;
-    line-height: 1.15;
-  }
-  .tt-weapon__bonus-state {
-    width: 15px;
-    height: 15px;
-  }
-  .tt-weapon__list-wrap {
-    gap: 5px;
-  }
-  .tt-weapon__list-title {
-    font-size: 13px;
+  .tt-weapon-modal .tt-modal__close svg {
+    width: 20px;
+    height: 20px;
   }
   .tt-weapon__list {
     gap: 5px;
   }
-  .tt-weapon__row {
-    padding: 4px 6px;
+  .tt-weapon__mastery {
+    padding: 10px;
+    gap: 8px;
+  }
+  .tt-weapon__bonuses {
     gap: 6px;
-    border-radius: 12px;
-    box-shadow:
-      0 3px 0 #2e1065,
-      0 5px 8px rgba(8, 3, 28, 0.32),
-      inset 0 2px 0 rgba(255, 255, 255, 0.2);
-  }
-  .tt-weapon__row.is-focused {
-    box-shadow:
-      0 0 0 2px #38bdf8,
-      0 3px 0 #2e1065,
-      inset 0 2px 0 rgba(255, 255, 255, 0.2);
-  }
-  .tt-weapon__row.is-selected {
-    box-shadow:
-      0 0 0 2px #fde047,
-      0 3px 0 #2e1065,
-      inset 0 2px 0 rgba(255, 255, 255, 0.26);
-  }
-  .tt-weapon__row.is-locked {
-    box-shadow:
-      0 3px 0 #150a2c,
-      0 4px 6px rgba(8, 3, 28, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  }
-  .tt-weapon__icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    box-shadow:
-      0 2px 0 #1e3a8a,
-      inset 0 1px 0 rgba(255, 255, 255, 0.36);
-  }
-  .tt-weapon__info {
-    gap: 3px;
-  }
-  .tt-weapon__name {
-    font-size: 13px;
-  }
-  .tt-weapon__pips-row {
-    gap: 5px;
-  }
-  .tt-weapon__pips {
-    gap: 3px;
-  }
-  .tt-weapon__pip {
-    width: 7px;
-    height: 7px;
-  }
-  .tt-weapon__level-text {
-    font-size: 11px;
-  }
-  .tt-weapon__state-chip {
-    padding: 1px 6px;
-    font-size: 10px;
-  }
-  .tt-weapon__state-chip .tt-icon {
-    width: 12px;
-    height: 12px;
-  }
-  .tt-weapon__actions {
-    width: clamp(132px, 23vw, 148px);
-    gap: 4px;
-  }
-  .tt-weapon__actions .tt-btn {
-    min-height: 26px;
-    padding: 3px 6px;
-    gap: 3px;
-    border-radius: 8px;
-    font-size: 11.5px;
-    box-shadow:
-      0 2px 0 var(--tt-btn-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  }
-  .tt-weapon__actions .tt-btn:active:not(:disabled):not(.is-disabled) {
-    transform: translateY(1px);
-    box-shadow:
-      0 1px 0 var(--tt-btn-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  }
-  .tt-weapon__actions .tt-btn.is-current:disabled {
-    box-shadow:
-      0 2px 0 var(--tt-btn-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  }
-  .tt-weapon__cost {
-    font-size: 12px;
-  }
-  .tt-weapon__cost .tt-icon {
-    width: 13px;
-    height: 13px;
-  }
-  .tt-weapon__hint {
-    min-height: 15px;
-    font-size: 11px;
-  }
-}
-
-@media (max-width: 560px) {
-  .tt-weapon__grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -908,7 +873,7 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       const thresholdEl = el(
         'span',
         { className: 'tt-weapon__bonus-threshold' },
-        icon('arrow-up', 13),
+        icon('arrow-up', BONUS_THRESHOLD_ICON_SIZE),
         el('span', { text: String(bonus.threshold) }),
       );
       bonusesList.append(
@@ -1014,15 +979,15 @@ export function openWeaponModal(options: WeaponModalOptions): ScreenHandle {
       );
       if (!unlocked) {
         const chip = el('span', { className: 'tt-weapon__state-chip is-lock' });
-        chip.append(icon('lock', 13));
+        chip.append(icon('lock', CHIP_ICON_SIZE));
         if (unlockStar !== undefined) {
           chip.append(el('span', { text: String(unlockStar) }));
         }
-        chip.append(icon('star', 13));
+        chip.append(icon('star', CHIP_ICON_SIZE));
         nameRow.append(chip);
       } else if (selected) {
         const chip = el('span', { className: 'tt-weapon__state-chip' });
-        chip.append(icon('check', 13), el('span', { text: tr('В бою', 'In battle') }));
+        chip.append(icon('check', CHIP_ICON_SIZE), el('span', { text: tr('В бою', 'In battle') }));
         nameRow.append(chip);
       }
 
