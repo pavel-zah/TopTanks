@@ -139,7 +139,8 @@ const CAMPAIGN_MAP_CSS = `
   min-width: 0;
 }
 
-.tt-map-settings.tt-btn {
+.tt-map-settings.tt-btn,
+.tt-map-sound.tt-btn {
   flex: 0 0 auto;
   width: 56px;
   min-height: 56px;
@@ -154,17 +155,23 @@ const CAMPAIGN_MAP_CSS = `
   color: #ffffff;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
 }
-.tt-map-settings.tt-btn:active:not(:disabled) {
+.tt-map-settings.tt-btn:active:not(:disabled),
+.tt-map-sound.tt-btn:active:not(:disabled) {
   transform: translateY(1px);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
-.tt-map-settings.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
-.tt-map-settings .tt-btn__label { display: none; }
-.tt-map-settings .tt-btn__icon { color: #ffffff; }
-.tt-map-settings .tt-btn__icon svg {
+.tt-map-settings.tt-btn:focus-visible,
+.tt-map-sound.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.tt-map-settings .tt-btn__label,
+.tt-map-sound .tt-btn__label { display: none; }
+.tt-map-settings .tt-btn__icon,
+.tt-map-sound .tt-btn__icon { color: #ffffff; }
+.tt-map-settings .tt-btn__icon svg,
+.tt-map-sound .tt-btn__icon svg {
   width: 28px;
   height: 28px;
 }
+.tt-map-sound.tt-btn.is-muted { background: rgba(127, 29, 29, 0.72); }
 
 .tt-xp-badge {
   position: relative;
@@ -1110,13 +1117,15 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-topbar { gap: 6px; min-height: 42px; }
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 7px; }
-  .tt-map-settings.tt-btn {
+  .tt-map-settings.tt-btn,
+  .tt-map-sound.tt-btn {
     width: 44px;
     min-height: 44px;
     height: 44px;
     border-radius: 10px;
   }
-  .tt-map-settings .tt-btn__icon svg { width: 22px; height: 22px; }
+  .tt-map-settings .tt-btn__icon svg,
+  .tt-map-sound .tt-btn__icon svg { width: 22px; height: 22px; }
   .tt-xp-badge {
     min-height: 40px;
     padding: 4px 12px 4px 5px;
@@ -1254,13 +1263,15 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-topbar { gap: 2px; padding: 0 2px; }
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 2px; }
-  .tt-map-settings.tt-btn {
+  .tt-map-settings.tt-btn,
+  .tt-map-sound.tt-btn {
     width: 44px;
     min-height: 44px;
     height: 44px;
     border-radius: 10px;
   }
-  .tt-map-settings .tt-btn__icon svg { width: 22px; height: 22px; }
+  .tt-map-settings .tt-btn__icon svg,
+  .tt-map-sound .tt-btn__icon svg { width: 22px; height: 22px; }
   .tt-xp-badge {
     min-height: 40px;
     padding: 3px 5px 3px 3px;
@@ -1334,13 +1345,15 @@ const CAMPAIGN_MAP_CSS = `
   }
   .tt-map-left,
   .tt-map-right { gap: 12px; padding: 8px 0 4px; }
-  .tt-map-settings.tt-btn {
+  .tt-map-settings.tt-btn,
+  .tt-map-sound.tt-btn {
     width: 56px;
     min-height: 56px;
     height: 56px;
     border-radius: 10px;
   }
-  .tt-map-settings .tt-btn__icon svg { width: 28px; height: 28px; }
+  .tt-map-settings .tt-btn__icon svg,
+  .tt-map-sound .tt-btn__icon svg { width: 28px; height: 28px; }
   .tt-xp-badge {
     min-height: 56px;
     padding: 4px 18px 4px 8px;
@@ -1907,6 +1920,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   let destroyed = false;
   let lastProgress: GameProgress = ctx.store.getState().progress;
+  let lastSoundMuted = ctx.store.getState().settings.soundMuted;
   let view: CampaignView = resolveCampaignView(lastProgress);
   let mapSignature = '';
   let points: MapPoint[] = computePoints(320, 70, 70);
@@ -1934,6 +1948,38 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   });
   settingsButton.element.setAttribute('aria-label', tr('Настройки', 'Settings'));
   settingsButton.element.title = tr('Настройки', 'Settings');
+
+  const soundButton = createButton3D({
+    label: '',
+    scheme: 'neutral',
+    size: 'md',
+    icon: 'sound-on',
+    className: 'tt-map-sound',
+    onClick: () => {
+      if (destroyed) {
+        return;
+      }
+      const muted = ctx.store.getState().settings.soundMuted;
+      ctx.store.updateSettings({ soundMuted: !muted });
+    },
+  });
+
+  function renderSoundButton(muted: boolean): void {
+    const label = muted
+      ? tr('Включить звук', 'Unmute sound')
+      : tr('Выключить звук', 'Mute sound');
+    soundButton.element.setAttribute('aria-label', label);
+    soundButton.element.title = label;
+    soundButton.element.setAttribute('aria-pressed', String(muted));
+    soundButton.element.classList.toggle('is-muted', muted);
+    const iconWrap = soundButton.element.querySelector<HTMLElement>('.tt-btn__icon');
+    if (iconWrap) {
+      clear(iconWrap);
+      iconWrap.append(icon(muted ? 'sound-off' : 'sound-on', 20));
+    }
+  }
+
+  renderSoundButton(lastSoundMuted);
 
   const xpBadge = el('button', {
     className: 'tt-xp-badge tt-has-dot',
@@ -2011,7 +2057,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const topbar = el(
     'header',
     { className: 'tt-topbar tt-map-topbar' },
-    el('div', { className: 'tt-map-topbar__left' }, settingsButton.element, xpBadge),
+    el(
+      'div',
+      { className: 'tt-map-topbar__left' },
+      soundButton.element,
+      settingsButton.element,
+      xpBadge,
+    ),
     el('div', { className: 'tt-map-topbar__right' }, gemsControl, coinsControl),
   );
 
@@ -2931,7 +2983,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   }
 
   const unsubscribe = ctx.store.subscribe((state) => {
-    if (destroyed || state.progress === lastProgress) {
+    if (destroyed) {
+      return;
+    }
+    if (state.settings.soundMuted !== lastSoundMuted) {
+      lastSoundMuted = state.settings.soundMuted;
+      renderSoundButton(lastSoundMuted);
+    }
+    if (state.progress === lastProgress) {
       return;
     }
     const previousView = view;
@@ -2986,6 +3045,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         resizeObserver = null;
       }
       settingsButton.destroy();
+      soundButton.destroy();
       progressDot.destroy();
       gemsPill.destroy();
       coinsPill.destroy();

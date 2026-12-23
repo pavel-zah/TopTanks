@@ -166,6 +166,7 @@ interface CurrencyControl {
 export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): ScreenHandle => {
   let destroyed = false;
   let lastProgress: GameProgress = ctx.store.getState().progress;
+  let lastSoundMuted = ctx.store.getState().settings.soundMuted;
   let lastBiome = getCampaignBiomeIndex(lastProgress.currentCampaignLevel);
   let lastTankId = lastProgress.selectedTankId;
   let lastGoldenSkin = resolveGoldenSkin(lastProgress);
@@ -205,6 +206,37 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     },
   });
   settingsButton.append(icon('settings', 20));
+
+  const soundButton = el('button', {
+    className: 'tt-hub__sound',
+    attrs: {
+      type: 'button',
+      'aria-label': tr('Выключить звук', 'Mute sound'),
+      title: tr('Выключить звук', 'Mute sound'),
+      'aria-pressed': String(lastSoundMuted),
+    },
+    onClick: () => {
+      if (destroyed) {
+        return;
+      }
+      const muted = ctx.store.getState().settings.soundMuted;
+      ctx.store.updateSettings({ soundMuted: !muted });
+    },
+  });
+
+  function renderSoundButton(muted: boolean): void {
+    const label = muted
+      ? tr('Включить звук', 'Unmute sound')
+      : tr('Выключить звук', 'Mute sound');
+    soundButton.setAttribute('aria-label', label);
+    soundButton.title = label;
+    soundButton.setAttribute('aria-pressed', String(muted));
+    soundButton.classList.toggle('is-muted', muted);
+    clear(soundButton);
+    soundButton.append(icon(muted ? 'sound-off' : 'sound-on', 20));
+  }
+
+  renderSoundButton(lastSoundMuted);
 
   function createCurrencyControl(kind: CurrencyKind, initialValue: number): CurrencyControl {
     const pill = createCurrencyPill({ kind, value: initialValue });
@@ -250,7 +282,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const topbar = el(
     'header',
     { className: 'tt-hub__topbar' },
-    el('div', { className: 'tt-hub__topbar-left' }, profileSlot, settingsButton),
+    el('div', { className: 'tt-hub__topbar-left' }, profileSlot, soundButton, settingsButton),
     el(
       'div',
       { className: 'tt-hub__topbar-right' },
@@ -495,6 +527,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const unsubscribe = ctx.store.subscribe((state) => {
     if (destroyed) {
       return;
+    }
+    if (state.settings.soundMuted !== lastSoundMuted) {
+      lastSoundMuted = state.settings.soundMuted;
+      renderSoundButton(lastSoundMuted);
     }
     const progress = state.progress;
     if (progress === lastProgress) {

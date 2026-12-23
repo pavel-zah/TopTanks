@@ -93,6 +93,10 @@ function normalizeSettings(settings: GameSettings): GameSettings {
   return {
     musicVolume: normalizeVolume(settings.musicVolume, SETTINGS_FALLBACK.musicVolume),
     sfxVolume: normalizeVolume(settings.sfxVolume, SETTINGS_FALLBACK.sfxVolume),
+    soundMuted:
+      typeof settings.soundMuted === 'boolean'
+        ? settings.soundMuted
+        : SETTINGS_FALLBACK.soundMuted,
     language: settings.language === 'en' ? 'en' : 'ru',
     vibration: typeof settings.vibration === 'boolean' ? settings.vibration : SETTINGS_FALLBACK.vibration,
     shake: typeof settings.shake === 'boolean' ? settings.shake : SETTINGS_FALLBACK.shake,
@@ -245,6 +249,7 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
   function applyAudioSettings(): void {
     audio.setMusicVolume(settings.musicVolume);
     audio.setSfxVolume(settings.sfxVolume);
+    audio.setUserMuted(settings.soundMuted);
   }
 
   function notifySettings(): void {
@@ -390,6 +395,16 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
     }
   }
 
+  function pauseForBackground(): void {
+    if (!sceneRunning || !sceneHandle) return;
+    try {
+      const scene = sceneHandle as Phaser.Scene & { pauseForBackground?: () => void };
+      scene.pauseForBackground?.();
+    } catch (error) {
+      console.error('[battleBridge] failed to pause scene for background', error);
+    }
+  }
+
   function applySettings(nextSettings: GameSettings): void {
     settings = normalizeSettings(nextSettings);
     applyAudioSettings();
@@ -440,6 +455,7 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
   return {
     startBattle,
     exitBattle,
+    pauseForBackground,
     applySettings,
     onBattleEnd(listener: (payload: BattleEndPayload) => void): () => void {
       battleEndListeners.add(listener);

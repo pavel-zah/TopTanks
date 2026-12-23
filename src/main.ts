@@ -7,6 +7,7 @@ import { MetaStore } from './meta/store/MetaStore.ts';
 import type { MetaStoreState } from './meta/store/MetaStore.ts';
 import { getPlatformAdapter } from './game/platform/PlatformAdapter';
 import { audio } from './game/view/AudioService';
+import { installVkLifecycle } from './platform/vkLifecycle.ts';
 
 // Legacy-адаптер платформы (S1+ использует StorageService); оставлен для совместимости.
 const platform = getPlatformAdapter();
@@ -28,6 +29,28 @@ function installAudioUnlock(): void {
 // Предел ожидания шрифтов: при медленной сети или ошибке меню стартует без них.
 const FONT_LOAD_TIMEOUT_MS = 1500;
 const FONT_SAMPLE_TEXT = 'ТопТанки TopTanks 0123456789';
+
+// Поля ввода (если появятся) не лишаем системного контекстного меню.
+const EDITABLE_FIELD_SELECTOR =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+// Запрет системного контекстного меню на игровой области (#app).
+function installContextMenuGuard(): void {
+  if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+    return;
+  }
+  document.addEventListener('contextmenu', (event: MouseEvent) => {
+    const app = document.getElementById('app');
+    const target = event.target;
+    if (!app || !(target instanceof Node) || !app.contains(target)) {
+      return;
+    }
+    if (target instanceof Element && target.closest(EDITABLE_FIELD_SELECTOR) !== null) {
+      return;
+    }
+    event.preventDefault();
+  });
+}
 
 function waitForFonts(timeoutMs: number): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts) {
@@ -61,17 +84,36 @@ function resolveUiRoot(): HTMLElement {
 // Меню — стартовый экран; Phaser-игра создаётся лениво из battleBridge (S11).
 async function boot(): Promise<void> {
   document.body.dataset.appScreen = 'menu';
+
+  // VK Storage стартует максимально рано; loading gate держится до store.init().
+  const storage = getStorageService();
+  const storageInitTask = storage.init().catch((error: unknown) => {
+    console.error('[main] storage.init failed', error);
+  });
+
   installAudioUnlock();
+  installContextMenuGuard();
 
   // Шрифты грузим параллельно с инициализацией хранилища и прогресса.
   void waitForFonts(FONT_LOAD_TIMEOUT_MS);
 
-  const storage = getStorageService();
   const store = new MetaStore({ storage });
   const battle = createBattleLauncher({
     // Прогресс для BattleLoadout (основной путь — progressSnapshot в самом запросе боя).
     getProgress: () => store.getState().progress,
   });
+
+  // Скрытие вкладки/окна VK: тишина и фоновая пауза боя (если он идёт).
+  // Возврат: только возвращаем звук; бой остаётся на паузе до «Продолжить».
+  installVkLifecycle((hidden) => {
+    if (hidden) {
+      audio.setSuspended(true);
+      battle.pauseForBackground();
+    } else {
+      audio.setSuspended(false);
+    }
+  });
+
   createMetaApp({ root: resolveUiRoot(), store, battle });
 
   // Настройки из store применяем к бою/звуку при ready и при каждом изменении.
@@ -91,11 +133,7 @@ async function boot(): Promise<void> {
   applySettings(store.getState());
 
   // MetaApp уже смонтирован и показывает loading gate, пока store не перейдёт в ready.
-  try {
-    await storage.init();
-  } catch (error) {
-    console.error('[main] storage.init failed', error);
-  }
+  await storageInitTask;
   await store.init();
 }
 

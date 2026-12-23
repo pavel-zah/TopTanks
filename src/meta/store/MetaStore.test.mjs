@@ -407,6 +407,51 @@ test('updateSettings: нормализует patch, сохраняет чере�
   assert.equal(storage.state.flushCalls, 1);
 });
 
+test('updateSettings: soundMuted сохраняется через storage и переживает перезагрузку', async () => {
+  const local = createMemoryLocal();
+  const storage = new StorageService({
+    isVk: false,
+    local,
+    debounceMs: 10,
+    now: () => 901_000,
+  });
+  const store = new MetaStore({ storage, now: () => 5000, rng: seededRng(35) });
+  await store.init();
+  assert.equal(store.getState().settings.soundMuted, false);
+
+  store.updateSettings({ soundMuted: true });
+  assert.equal(store.getState().settings.soundMuted, true);
+  assert.equal(store.getState().settings.musicVolume, DEFAULT_SETTINGS.musicVolume);
+  assert.equal(store.getState().settings.sfxVolume, DEFAULT_SETTINGS.sfxVolume);
+  await store.flushSettings();
+
+  const savedRaw = local.getItem('game_settings');
+  assert.ok(typeof savedRaw === 'string' && savedRaw.length > 0);
+  assert.equal(JSON.parse(savedRaw).soundMuted, true);
+  assert.equal(parseSettings(savedRaw).soundMuted, true);
+  assert.equal(parseSettings(savedRaw).musicVolume, DEFAULT_SETTINGS.musicVolume);
+
+  const reloadedStorage = new StorageService({
+    isVk: false,
+    local,
+    debounceMs: 10,
+    now: () => 902_000,
+  });
+  const reloaded = new MetaStore({
+    storage: reloadedStorage,
+    now: () => 5000,
+    rng: seededRng(36),
+  });
+  await reloaded.init();
+  assert.equal(reloaded.getState().settings.soundMuted, true);
+  assert.equal(reloaded.getState().settings.musicVolume, DEFAULT_SETTINGS.musicVolume);
+
+  reloaded.updateSettings({ soundMuted: false });
+  assert.equal(reloaded.getState().settings.soundMuted, false);
+  await reloaded.flushSettings();
+  assert.equal(parseSettings(local.getItem('game_settings')).soundMuted, false);
+});
+
 test('applyBattleResult: победа и поражение обновляют state, мету и сохраняют прогресс', async () => {
   const { store, storage } = await createReadyStore({ now: 20_000 });
   const savesAtStart = storage.state.saveProgressCalls.length;

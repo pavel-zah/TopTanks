@@ -48,6 +48,10 @@ let soundEnabled: boolean = SETTINGS.defaults.sound;
 let musicVolume = 1;
 let sfxVolume = 1;
 let unlocked = false;
+// Временная блокировка звука при сворачивании/фоне (visibilitychange/VK).
+let suspended = false;
+// Пользовательский mute (независим от временной блокировки).
+let userMuted = false;
 
 /** Приводит громкость к 0..1; нечисловое значение трактуется как 0 (тишина). */
 function normalizeVolume(volume: number): number {
@@ -56,11 +60,11 @@ function normalizeVolume(volume: number): number {
 }
 
 function isMusicAudible(): boolean {
-  return musicEnabled && musicVolume > 0;
+  return !suspended && !userMuted && musicEnabled && musicVolume > 0;
 }
 
 function isSfxAudible(): boolean {
-  return soundEnabled && sfxVolume > 0;
+  return !suspended && !userMuted && soundEnabled && sfxVolume > 0;
 }
 
 function getAudioContextConstructor(): typeof AudioContext | null {
@@ -186,7 +190,7 @@ function syncMusicLoop(): void {
   try {
     if (context && context.state === 'suspended') {
       const resumed = context.resume();
-      void resumed
+      void Promise.resolve(resumed)
         .then(() => {
           if (isMusicAudible()) startMusicLoop();
         })
@@ -199,15 +203,30 @@ function syncMusicLoop(): void {
   }
 }
 
+/** Приостанавливает уже созданный AudioContext (не создаёт его до unlock). */
+function suspendAudioContext(): void {
+  if (!context) return;
+  try {
+    const suspendedPromise = context.suspend();
+    void Promise.resolve(suspendedPromise).catch(() => undefined);
+  } catch {
+    // Игнорируем ошибки Web Audio.
+  }
+}
+
 /** Создаёт AudioContext по первому пользовательскому жесту и запускает музыку, если она включена. */
 function unlock(): void {
   try {
     const ctx = ensureContext();
     if (!ctx) return;
     unlocked = true;
+    if (suspended) {
+      suspendAudioContext();
+      return;
+    }
     if (ctx.state === 'suspended') {
       const resumed = ctx.resume();
-      void resumed
+      void Promise.resolve(resumed)
         .then(() => {
           if (isMusicAudible()) startMusicLoop();
         })
@@ -240,6 +259,57 @@ function setSoundEnabled(enabled: boolean): void {
 /** Устанавливает громкость эффектов 0..1 (0 = выключено); включённость остаётся прежней. */
 function setSfxVolume(volume: number): void {
   sfxVolume = normalizeVolume(volume);
+}
+
+/**
+ * Временная блокировка звука при скрытии вкладки/окна VK.
+ * true — глушит музыку/SFX и приостанавливает уже созданный AudioContext;
+ * false — возобновляет контекст и музыку, если звук не выключен пользователем.
+ */
+function setSuspended(value: boolean): void {
+  const next = value === true;
+  if (suspended === next) return;
+  suspended = next;
+  if (suspended) {
+    stopMusicLoop();
+    suspendAudioContext();
+    return;
+  }
+  if (!unlocked || !context) return;
+  try {
+    const resumed = context.resume();
+    void Promise.resolve(resumed)
+      .then(() => {
+        if (unlocked && !suspended && isMusicAudible()) startMusicLoop();
+      })
+      .catch(() => undefined);
+  } catch {
+    // Игнорируем ошибки Web Audio.
+  }
+  try {
+    if (context.state === 'running' && isMusicAudible()) {
+      startMusicLoop();
+    }
+  } catch {
+    // Игнорируем ошибки Web Audio.
+  }
+}
+
+/** Пользовательский mute: true — тишина, false — вернуть звук, если не suspended. */
+function setUserMuted(muted: boolean): void {
+  const next = muted === true;
+  if (userMuted === next) return;
+  userMuted = next;
+  if (userMuted) {
+    stopMusicLoop();
+    return;
+  }
+  if (!suspended) syncMusicLoop();
+}
+
+/** Текущее состояние пользовательского mute. */
+function isUserMuted(): boolean {
+  return userMuted;
 }
 
 /** Проигрывает короткий процедурный SFX (если звук включён и контекст уже разбужен). */
@@ -276,6 +346,9 @@ export const audio = {
   setSoundEnabled,
   setMusicVolume,
   setSfxVolume,
+  setSuspended,
+  setUserMuted,
+  isUserMuted,
   playSfx,
   stopAll,
   destroy,

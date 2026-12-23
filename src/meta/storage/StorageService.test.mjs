@@ -739,6 +739,7 @@ test('normalizeSettings: клампы объёмов, язык, boolean-поля
     {
       musicVolume: 1,
       sfxVolume: 0,
+      soundMuted: false,
       language: 'en',
       vibration: false,
       shake: true,
@@ -748,6 +749,7 @@ test('normalizeSettings: клампы объёмов, язык, boolean-поля
     normalizeSettings({
       musicVolume: 'loud',
       sfxVolume: 0.25,
+      soundMuted: true,
       language: 'de',
       vibration: null,
       shake: false,
@@ -755,6 +757,7 @@ test('normalizeSettings: клампы объёмов, язык, boolean-поля
     {
       musicVolume: DEFAULT_SETTINGS.musicVolume,
       sfxVolume: 0.25,
+      soundMuted: true,
       language: 'ru',
       vibration: true,
       shake: false,
@@ -762,7 +765,7 @@ test('normalizeSettings: клампы объёмов, язык, boolean-поля
   );
   assert.deepEqual(
     Object.keys(normalizeSettings({ extra: true })).sort(),
-    ['language', 'musicVolume', 'sfxVolume', 'shake', 'vibration'],
+    ['language', 'musicVolume', 'sfxVolume', 'shake', 'soundMuted', 'vibration'],
   );
   assert.deepEqual(normalizeSettings(null), DEFAULT_SETTINGS);
   assert.deepEqual(normalizeSettings([]), DEFAULT_SETTINGS);
@@ -771,6 +774,29 @@ test('normalizeSettings: клампы объёмов, язык, boolean-поля
     DEFAULT_SETTINGS,
   );
   assert.notEqual(normalizeSettings(null), DEFAULT_SETTINGS);
+});
+
+test('soundMuted: миграция старого объекта без поля → false, round-trip serialize/parse', () => {
+  const legacyObject = {
+    musicVolume: 0.5,
+    sfxVolume: 0.6,
+    language: 'ru',
+    vibration: true,
+    shake: true,
+  };
+  assert.equal(normalizeSettings(legacyObject).soundMuted, false);
+  assert.equal(normalizeSettings({ ...legacyObject, soundMuted: true }).soundMuted, true);
+  assert.equal(normalizeSettings({ ...legacyObject, soundMuted: 'yes' }).soundMuted, false);
+
+  const raw = serializeSettings({ ...DEFAULT_SETTINGS, soundMuted: true }, 123);
+  assert.equal(JSON.parse(raw).soundMuted, true);
+  assert.equal(parseSettings(raw).soundMuted, true);
+  assert.equal(
+    parseSettings(serializeSettings({ ...DEFAULT_SETTINGS, soundMuted: false }, 124)).soundMuted,
+    false,
+  );
+  assert.equal(parseSettings(JSON.stringify(legacyObject)).soundMuted, false);
+  assert.equal(parseLegacySettings('{"music":true,"sound":false}').soundMuted, false);
 });
 
 test('normalizeProgress: чинит мусор, клампы, канонические id и записи', () => {

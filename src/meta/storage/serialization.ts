@@ -108,6 +108,7 @@ export function normalizeSettings(value: unknown): GameSettings {
   return {
     musicVolume: toVolume(value.musicVolume, defaults.musicVolume),
     sfxVolume: toVolume(value.sfxVolume, defaults.sfxVolume),
+    soundMuted: toBoolean(value.soundMuted, defaults.soundMuted),
     language,
     vibration: toBoolean(value.vibration, defaults.vibration),
     shake: toBoolean(value.shake, defaults.shake),
@@ -571,6 +572,7 @@ export function parseLegacySettings(raw: string | null | undefined): GameSetting
   return {
     musicVolume: hasMusic ? (parsed.music ? defaults.musicVolume : 0) : defaults.musicVolume,
     sfxVolume: hasSound ? (parsed.sound ? defaults.sfxVolume : 0) : defaults.sfxVolume,
+    soundMuted: false,
     language: defaults.language,
     vibration: defaults.vibration,
     shake: hasShake ? (parsed.shake as boolean) : defaults.shake,

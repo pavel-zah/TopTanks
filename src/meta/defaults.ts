@@ -20,6 +20,7 @@ import type {
 export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.7,
   sfxVolume: 0.8,
+  soundMuted: false,
   language: 'ru',
   vibration: true,
   shake: true,

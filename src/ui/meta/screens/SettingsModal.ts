@@ -1,6 +1,6 @@
-// Модалка настроек (S6): громкость музыки/эффектов, язык ru/en, вибрация,
-// тряска экрана и сброс прогресса с подтверждением. Закрытие — через «Назад»,
-// крестик, Esc или клик по фону; при закрытии настройки немедленно сбрасываются в storage.
+// Модалка настроек (S6): громкость музыки/эффектов, mute звука, язык ru/en,
+// вибрация, тряска экрана и сброс прогресса с подтверждением. Закрытие — через
+// «Назад», крестик, Esc или клик по фону; при закрытии настройки немедленно сбрасываются в storage.
 
 import { createButton3D, createModal, el } from '../index';
 import { tr } from '../../../i18n.ts';
@@ -300,6 +300,11 @@ export function openSettingsModal(
     'tt-settings-sfx',
     toPercent(initial.sfxVolume),
   );
+  const soundRow = createToggleRow(
+    tr('Звук включён', 'Sound on'),
+    'tt-settings-sound',
+    !initial.soundMuted,
+  );
 
   const soundSection = el(
     'section',
@@ -307,6 +312,7 @@ export function openSettingsModal(
     el('h3', { className: 'tt-settings__section-title', text: tr('Звук', 'Sound') }),
     musicRow.row,
     sfxRow.row,
+    soundRow.row,
   );
 
   const langGroup = el('div', {
@@ -434,6 +440,7 @@ export function openSettingsModal(
     }
     vibrationRow.input.checked = next.vibration;
     shakeRow.input.checked = next.shake;
+    soundRow.input.checked = !next.soundMuted;
   }
 
   function handleMusicInput(): void {
@@ -454,6 +461,10 @@ export function openSettingsModal(
 
   function handleShakeChange(): void {
     store.updateSettings({ shake: shakeRow.input.checked });
+  }
+
+  function handleSoundChange(): void {
+    store.updateSettings({ soundMuted: !soundRow.input.checked });
   }
 
   function clearResetTimer(): void {
@@ -545,6 +556,7 @@ export function openSettingsModal(
     sfxRow.input.removeEventListener('input', handleSfxInput);
     vibrationRow.input.removeEventListener('change', handleVibrationChange);
     shakeRow.input.removeEventListener('change', handleShakeChange);
+    soundRow.input.removeEventListener('change', handleSoundChange);
     backButton.destroy();
     resetButton.destroy();
     void store.flushSettings().catch((error) => {
@@ -557,6 +569,7 @@ export function openSettingsModal(
   sfxRow.input.addEventListener('input', handleSfxInput);
   vibrationRow.input.addEventListener('change', handleVibrationChange);
   shakeRow.input.addEventListener('change', handleShakeChange);
+  soundRow.input.addEventListener('change', handleSoundChange);
 
   syncControls(initial);
 

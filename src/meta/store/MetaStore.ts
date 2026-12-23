@@ -143,6 +143,7 @@ function mergeSettings(current: GameSettings, patch: Partial<GameSettings>): Gam
   const merged: GameSettings = {
     musicVolume: mergeVolume(patch.musicVolume, current.musicVolume),
     sfxVolume: mergeVolume(patch.sfxVolume, current.sfxVolume),
+    soundMuted: mergeBoolean(patch.soundMuted, current.soundMuted),
     language: mergeLanguage(patch.language, current.language),
     vibration: mergeBoolean(patch.vibration, current.vibration),
     shake: mergeBoolean(patch.shake, current.shake),

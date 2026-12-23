@@ -1,5 +1,5 @@
-// Адаптер платформы: один билд для GitHub Pages (mock) и VK Mini Apps (позже).
-// VK Bridge и VKWebAppInit подключим отдельной реализацией.
+// Адаптер платформы: локальный mock для веб-запуска без VK.
+// VK Bridge и VKWebAppInit подключаются через StorageService и platform/vkBridge.
 
 export interface PlatformAdapter {
   readonly name: 'web' | 'vk';

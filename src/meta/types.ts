@@ -109,6 +109,8 @@ export interface GameSettings {
   musicVolume: number;
   /** Громкость эффектов 0..1 (0 = выключено). */
   sfxVolume: number;
+  /** Пользовательский mute всего звука (музыка и эффекты). */
+  soundMuted: boolean;
   language: Language;
   vibration: boolean;
   /** Тряска камеры в бою. */
@@ -395,6 +397,8 @@ export interface BattleEndPayload {
 export interface BattleLauncher {
   startBattle(request: BattleStartRequest): void;
   exitBattle(): void;
+  /** Пауза боя при скрытии вкладки/окна VK (без авто-возобновления). */
+  pauseForBackground(): void;
   applySettings(settings: GameSettings): void;
   onBattleEnd(listener: (payload: BattleEndPayload) => void): () => void;
   /** Live-события боя для трекинга миссий и тостов (S5 эмитит, S7 слушает). */

@@ -1,6 +1,6 @@
-// Реестр целей Яндекс Метрики TopTanks (Спринт 5).
+// Реестр целей аналитики/VK TopTanks (Спринт 5).
 // Чистый модуль без DOM/Phaser: используется аналитикой, тестами и документацией
-// docs/YANDEX_METRIKA_GOALS.md (ID целей = имена событий из core/events.ts).
+// (ID целей = имена событий из core/events.ts).
 
 import type { AnalyticsEvent } from '../core/events.ts';
 import { CAMPAIGN_TOTAL_LEVELS, isBossLevel } from '../../meta/config/progression.ts';
@@ -13,7 +13,7 @@ export const GOAL_PRIORITIES = ['required', 'recommended', 'optional'] as const;
 export type GoalPriority = (typeof GOAL_PRIORITIES)[number];
 
 export interface AnalyticsGoalDefinition {
-  /** Точный ID JS-цели в Яндекс Метрике (он же event в analytics.track). */
+  /** Точный ID цели в аналитике/VK (он же event в analytics.track). */
   readonly id: AnalyticsEvent;
   readonly group: GoalGroup;
   readonly priority: GoalPriority;

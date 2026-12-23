@@ -5419,7 +5419,7 @@ export class GameScene extends Phaser.Scene {
     this.playUiClick();
   }
 
-  private openPause(): void {
+  private openPause(playClick = true): void {
     if (this.mode !== 'playing') return;
     if (this.turn.state === TURN_STATE.BATTLE_END) return;
     this.mode = 'paused';
@@ -5431,8 +5431,17 @@ export class GameScene extends Phaser.Scene {
     this.clearGhostAim();
     this.closeWeaponSelector();
     this.updateWeaponHud();
-    this.playUiClick();
+    if (playClick) this.playUiClick();
     this.showPauseOverlay();
+  }
+
+  /**
+   * Фоновая пауза (скрытие вкладки/окна VK): переводит бой в паузу без звука клика.
+   * В меню/настройках/уже на паузе или после завершения боя — безопасный no-op.
+   * На возврат из фона бой сам не возобновляется — игрок нажимает «Продолжить».
+   */
+  public pauseForBackground(): void {
+    this.openPause(false);
   }
 
   private resumeFromPause(): void {

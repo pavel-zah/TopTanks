@@ -30,21 +30,29 @@
 }
 
 html,
-body,
-#app {
+body {
+  margin: 0;
+  padding: 0;
   width: 100%;
   height: 100%;
-  margin: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
-  overflow: hidden;
   background: #0b2c3d;
-  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 #app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
   display: grid;
   place-items: center;
   /* Базовый отступ 8px + вырезы экрана (viewport-fit=cover в index.html). */
@@ -67,6 +75,9 @@ body {
   overflow: hidden;
   box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* В бою игровое поле занимает весь экран (100vw × 100dvh), без полей и скруглений. */
@@ -107,6 +118,34 @@ canvas {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+/* HTML-меню: разрешаем прокрутку списков на тач-устройствах. */
+.tt-scroll-y,
+.tt-modal__body,
+.tt-metahub__content,
+.tt-shop-panel,
+.tt-map-viewport,
+.tt-hub-boosters__list,
+.tt-hub__content,
+.tt-hub__left,
+.tt-hub__right-slot,
+.tt-metahub-boost__scroll,
+.tt-metahub-skills__grid,
+.tt-metahub-ach-list,
+.tt-metahub-captains__grid {
+  touch-action: pan-y;
+}
+
+.tt-scroll-x,
+.tt-hangar__carousel {
+  touch-action: pan-x;
+}
+
+.tt-metahub-prog__scroll,
+.tt-profile-table-scroll {
+  touch-action: pan-x pan-y;
 }
 
 /* Оверлей поворота экрана: скрыт по умолчанию, показывается только в портрете на узких экранах. */

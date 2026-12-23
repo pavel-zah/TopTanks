@@ -1,9 +1,8 @@
-// Unit-тесты реестра целей Яндекс Метрики (Спринт 5):
-// уникальность/валидность ID, соответствие events.ts и docs/YANDEX_METRIKA_GOALS.md,
+// Unit-тесты реестра целей аналитики/VK (Спринт 5):
+// уникальность/валидность ID, соответствие events.ts, группам и приоритетам,
 // а также выбор вех после боя.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { ANALYTICS_EVENTS } from '../core/events.ts';
 import {
@@ -12,9 +11,6 @@ import {
   GOAL_PRIORITIES,
   getBattleMilestoneGoals,
 } from './analyticsGoals.ts';
-
-const DOC_URL = new URL('../../../docs/YANDEX_METRIKA_GOALS.md', import.meta.url);
-const DOC_TEXT = readFileSync(DOC_URL, 'utf8');
 
 const MINIMAL_REQUIRED_GOALS = [
   'tutorial_start',
@@ -63,21 +59,6 @@ test('минимальный набор целей присутствует в �
     assert.ok(required.has(id), `обязательная цель ${id} не отмечена required`);
   }
   assert.equal(required.size, MINIMAL_REQUIRED_GOALS.length);
-});
-
-test('все ID целей из документа есть в реестре, и наоборот', () => {
-  const tableIds = [...DOC_TEXT.matchAll(/^\|\s*`([a-z0-9_]+)`\s*\|/gm)].map((match) => match[1]);
-  assert.ok(tableIds.length > 0, 'в документе не найдены таблицы целей');
-  assert.equal(new Set(tableIds).size, tableIds.length, 'в документе есть дубли ID целей');
-
-  const registryIds = new Set(ANALYTICS_GOALS.map((goal) => goal.id));
-  for (const id of tableIds) {
-    assert.ok(registryIds.has(id), `ID ${id} из документа отсутствует в ANALYTICS_GOALS`);
-  }
-  for (const id of registryIds) {
-    assert.ok(tableIds.includes(id), `цель ${id} из реестра не описана в документе`);
-  }
-  assert.ok(DOC_TEXT.includes('115321870'), 'в документе должен быть указан счётчик 115321870');
 });
 
 test('getBattleMilestoneGoals: туториал даёт только level_1_win', () => {

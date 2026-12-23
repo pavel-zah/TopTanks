@@ -303,7 +303,8 @@
   min-height: 44px;
 }
 
-.tt-hub__settings {
+.tt-hub__settings,
+.tt-hub__sound {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -329,27 +330,35 @@
   touch-action: manipulation;
 }
 
-.tt-hub__settings svg {
+.tt-hub__settings svg,
+.tt-hub__sound svg {
   display: block;
   width: 21px;
   height: 21px;
   color: #ffffff;
 }
 
-.tt-hub__settings:hover {
+.tt-hub__settings:hover,
+.tt-hub__sound:hover {
   filter: brightness(1.1);
 }
 
-.tt-hub__settings:active {
+.tt-hub__settings:active,
+.tt-hub__sound:active {
   transform: translateY(2px);
   box-shadow:
     0 1px 0 rgba(12, 16, 26, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.tt-hub__settings:focus-visible {
+.tt-hub__settings:focus-visible,
+.tt-hub__sound:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: 3px;
+}
+
+.tt-hub__sound.is-muted {
+  background: rgba(127, 29, 29, 0.72);
 }
 
 .tt-hub__currency {
@@ -1104,7 +1113,8 @@
     min-height: 34px;
   }
 
-  .tt-hub__settings {
+  .tt-hub__settings,
+  .tt-hub__sound {
     width: 34px;
     height: 34px;
     border-radius: 10px;
@@ -1113,7 +1123,8 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
-  .tt-hub__settings svg {
+  .tt-hub__settings svg,
+  .tt-hub__sound svg {
     width: 17px;
     height: 17px;
   }
@@ -1242,6 +1253,7 @@
 
   .tt-hub__tank-btn,
   .tt-hub__settings,
+  .tt-hub__sound,
   .tt-hub__plus {
     transition: none;
   }

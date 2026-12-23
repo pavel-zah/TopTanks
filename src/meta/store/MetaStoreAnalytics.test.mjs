@@ -1,9 +1,11 @@
-// Интеграционные тесты аналитики MetaStore (Спринт 5): события уходят в ym как reachGoal,
-// не срабатывают при неудаче/no-op, а сам MetaStore импортируется в node --test без window.
+// Интеграционные тесты аналитики MetaStore (Спринт 5): события уходят в VK через
+// VKWebAppTrackEvent, не срабатывают при неудаче/no-op, а сам MetaStore импортируется
+// в node --test без window.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { MetaStore } from './MetaStore.ts';
+import { setAnalyticsBridgeLoaderForTests } from '../../game/services/AnalyticsService.ts';
 import { createDefaultProgress, createDefaultSettings } from '../defaults.ts';
 import { getLocalDateString } from '../logic/missions.ts';
 
@@ -99,18 +101,31 @@ async function createReadyStore(progress = makeProgress()) {
   return { store, storage };
 }
 
-async function withYm(run) {
+async function waitForAsyncWork() {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function withVkAnalytics(run) {
   const calls = [];
   const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
   const previous = globalThis.window;
   globalThis.window = {
-    ym: (counterId, method, event, params) => {
-      calls.push({ counterId, method, event, params });
-    },
+    location: { search: '?vk_app_id=123&vk_user_id=42&vk_platform=desktop', hash: '' },
   };
+  setAnalyticsBridgeLoaderForTests(async () => ({
+    send(method, payload) {
+      calls.push({
+        method,
+        event: payload?.event_name,
+        params: payload?.event_params,
+      });
+      return Promise.resolve({ result: true });
+    },
+  }));
   try {
     await run(calls);
   } finally {
+    setAnalyticsBridgeLoaderForTests();
     if (hadWindow) globalThis.window = previous;
     else delete globalThis.window;
   }
@@ -121,7 +136,7 @@ function eventsOf(calls, event) {
 }
 
 test('MetaStore: мета-события уходят после успешных действий и с параметрами', async () => {
-  await withYm(async (calls) => {
+  await withVkAnalytics(async (calls) => {
     const { store } = await createReadyStore();
 
     assert.ok(store.openChest('battle'));
@@ -154,6 +169,7 @@ test('MetaStore: мета-события уходят после успешны�
     assert.equal(tier.ok, true);
     store.selectTank('cryo');
     store.selectWeapon('cryo', 'ice_shell');
+    await waitForAsyncWork();
 
     assert.deepEqual(eventsOf(calls, 'chest_opened').map((c) => c.params), [{ kind: 'battle' }]);
     assert.deepEqual(eventsOf(calls, 'tank_upgraded').map((c) => c.params), [
@@ -204,7 +220,8 @@ test('MetaStore: мета-события уходят после успешны�
     assert.deepEqual(eventsOf(calls, 'weapon_equipped').map((c) => c.params), [
       { weaponId: 'ice_shell', tankId: 'cryo' },
     ]);
-    assert.ok(calls.every((call) => call.counterId === 115321870 && call.method === 'reachGoal'));
+    assert.ok(calls.length > 0);
+    assert.ok(calls.every((call) => call.method === 'VKWebAppTrackEvent'));
   });
 });
 
@@ -215,10 +232,11 @@ test('MetaStore: daily_bonus_chest_claimed только при успешном 
     { id: 'win2', progress: 2, target: 2, claimed: false },
     { id: 'chests2', progress: 2, target: 2, claimed: false },
   ];
-  await withYm(async (calls) => {
+  await withVkAnalytics(async (calls) => {
     const { store } = await createReadyStore(progress);
     assert.equal(store.claimDailyBonusChest(), true);
     assert.equal(store.claimDailyBonusChest(), false);
+    await waitForAsyncWork();
     assert.equal(eventsOf(calls, 'daily_bonus_chest_claimed').length, 1);
   });
 });
@@ -227,9 +245,10 @@ test('MetaStore: player_level_up при XP-награде миссии', async (
   const progress = makeProgress();
   progress.playerLevel = 1;
   progress.playerXp = 95;
-  await withYm(async (calls) => {
+  await withVkAnalytics(async (calls) => {
     const { store } = await createReadyStore(progress);
     assert.equal(store.claimMission('play2'), true);
+    await waitForAsyncWork();
     assert.equal(eventsOf(calls, 'mission_claimed').length, 1);
     assert.deepEqual(eventsOf(calls, 'player_level_up').map((c) => c.params), [
       { level: 2, source: 'mission' },
