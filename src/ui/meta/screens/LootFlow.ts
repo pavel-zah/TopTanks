@@ -103,6 +103,7 @@ const LOOT_CSS = `
 }
 
 .tt-modal.tt-loot-modal--lose {
+  width: min(560px, 100%);
   background:
     radial-gradient(90% 65% at 50% 0%, rgba(248, 113, 113, 0.18), transparent 62%),
     linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
@@ -839,6 +840,13 @@ const LOOT_CSS = `
     gap: 0 14px;
   }
 
+  /* Поражение: узкая модалка, левая колонка сжимается под ленту/эмблему. */
+  .tt-loot-flow--lose {
+    max-width: 500px;
+    margin: 0 auto;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
   .tt-loot-flow--victory .tt-loot-result__main,
   .tt-loot-flow--lose .tt-loot-result__main {
     display: flex;
@@ -1071,6 +1079,10 @@ const LOOT_CSS = `
   .tt-loot-flow--lose {
     grid-template-columns: minmax(132px, 150px) minmax(0, 1fr);
     column-gap: 8px;
+  }
+
+  .tt-loot-flow--lose {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .tt-loot-flow--victory .tt-loot-result__main,

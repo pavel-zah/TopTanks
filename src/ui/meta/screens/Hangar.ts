@@ -415,7 +415,8 @@ const HANGAR_CSS = `
   transform: translateX(-50%);
   pointer-events: none;
 }
-/* Точка монтирования будущего 2.5D-рига танка (Трек A.3): контейнер .tt-hangar__tank-float. */
+/* Точка монтирования 2.5D-рига танка (Трек A.3): контейнер .tt-hangar__tank-float.
+   Анимацию покоя (качание корпуса, осмотр башни, ствол, тень) ведёт rAF-риг из TankDisplayRig. */
 .tt-hangar__tank-float {
   position: relative;
   z-index: 1;
@@ -425,8 +426,6 @@ const HANGAR_CSS = `
   width: 100%;
   height: 100%;
   min-height: 0;
-  transform-origin: 50% 88%;
-  animation: tt-hangar-sway 3.4s ease-in-out infinite;
 }
 .tt-hangar__tank-float svg {
   display: block;
@@ -434,7 +433,6 @@ const HANGAR_CSS = `
   height: clamp(110px, 42vh, 364px);
   max-width: 100%;
   max-height: 100%;
-  filter: drop-shadow(0 14px 14px rgba(2, 6, 23, 0.6)) drop-shadow(0 0 20px rgba(255, 196, 128, 0.22));
 }
 /* 2.5D-риг живого танка: кликабельный (мышь/тач), без выделения текста при выстреле. */
 .tt-hangar__tank-float svg.tt-rig {
@@ -450,13 +448,37 @@ const HANGAR_CSS = `
 .tt-hangar__tank-float .tt-rig__sparkles {
   pointer-events: none;
 }
-@keyframes tt-hangar-sway {
+/* Катки крутятся синхронно с ходом танка (период 4 с = половина 8-секундного цикла рига):
+   ±40.4° = DRIVE_AMPLITUDE(5.5) / радиус катка(7.8). Только CSS — без работы в rAF. */
+.tt-hangar__tank-float svg.tt-rig .tt-rig__wheel {
+  transform-box: view-box;
+  animation: tt-rig-wheel-roll 4s linear infinite;
+}
+@keyframes tt-rig-wheel-roll {
   0%,
   100% {
-    transform: rotate(-1.1deg) translateY(0);
+    transform: rotate(0deg);
+  }
+  12.5% {
+    transform: rotate(28.6deg);
+  }
+  25% {
+    transform: rotate(40.4deg);
+  }
+  37.5% {
+    transform: rotate(28.6deg);
   }
   50% {
-    transform: rotate(1.1deg) translateY(-3px);
+    transform: rotate(0deg);
+  }
+  62.5% {
+    transform: rotate(-28.6deg);
+  }
+  75% {
+    transform: rotate(-40.4deg);
+  }
+  87.5% {
+    transform: rotate(-28.6deg);
   }
 }
 /* Празднование апгрейда: танк подпрыгивает с squash & stretch. */
@@ -1574,10 +1596,12 @@ const HANGAR_CSS = `
 
 /* Мобильный ландшафт (844×390, 844×280, 640×360): жёсткая сетка экрана.
    Строки: шапка 38px + тело 1fr + карусель 70px; в теле 3 колонки:
-   плитки навигации 46px, танк на подиуме (минимум 90px) с полосой оружия,
+   плитки навигации 50–60px, танк на подиуме (минимум 90px) с полосой оружия,
    компактная панель характеристик с полностью видимой кнопкой улучшения. */
 @media (orientation: landscape) and (max-height: 480px) and (min-width: 600px) {
   .tt-hangar.tt-screen {
+    --tt-land-nav: clamp(50px, min(16vh, 9vw), 60px);
+    --tt-land-nav-plate: clamp(15px, 4.2vh, 17px);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
@@ -1586,10 +1610,10 @@ const HANGAR_CSS = `
     min-height: 0;
   }
 
-  /* --- Шапка: 38px --------------------------------------------------------- */
+  /* --- Шапка: 38–44px ------------------------------------------------------ */
   .tt-hangar .tt-hangar__topbar {
-    height: 38px;
-    min-height: 38px;
+    height: clamp(38px, 11vh, 44px);
+    min-height: clamp(38px, 11vh, 44px);
     gap: 8px;
   }
   .tt-hangar .tt-hangar__topbar .tt-topbar__group {
@@ -1599,60 +1623,60 @@ const HANGAR_CSS = `
     font-size: 20px;
   }
   .tt-hangar .tt-hangar__topbar .tt-btn--sm {
-    min-height: 34px;
-    height: 34px;
-    padding: 4px 10px;
+    min-height: clamp(38px, 10.6vh, 42px);
+    height: clamp(38px, 10.6vh, 42px);
+    padding: 2px 10px;
     gap: 5px;
     border-radius: 10px;
-    font-size: 16px;
+    font-size: 17px;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
   }
   .tt-hangar .tt-hangar__topbar .tt-btn--sm .tt-btn__icon svg {
-    width: 18px;
-    height: 18px;
+    width: 20px;
+    height: 20px;
   }
   .tt-hangar .tt-hangar__topbar .tt-currency-pill {
-    min-height: 32px;
-    height: 32px;
-    padding: 2px 9px 2px 5px;
+    min-height: clamp(38px, 10.6vh, 42px);
+    height: clamp(38px, 10.6vh, 42px);
+    padding: 2px 10px 2px 6px;
     gap: 5px;
     border-radius: 10px;
-    font-size: 15px;
+    font-size: 17px;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
   }
   .tt-hangar .tt-hangar__topbar .tt-currency-pill__icon,
   .tt-hangar .tt-hangar__topbar .tt-currency-pill__icon svg {
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
   }
   .tt-hangar .tt-hangar__topbar .tt-currency-pill__value {
-    font-size: 15px;
+    font-size: 17px;
   }
 
   /* --- Тело: 3 колонки ----------------------------------------------------- */
   .tt-hangar .tt-hangar__body {
     display: grid;
-    grid-template-columns: 46px minmax(0, 1fr) clamp(232px, 29vw, 262px);
+    grid-template-columns: var(--tt-land-nav) minmax(0, 1fr) clamp(232px, 29vw, 262px);
     align-items: stretch;
     gap: 6px;
     height: 100%;
     min-height: 0;
   }
 
-  /* --- Левая колонка: 3 квадратные плитки 46×46 ---------------------------- */
+  /* --- Левая колонка: 3 квадратные плитки 50–60px ------------------------- */
   .tt-hangar .tt-hangar__side {
     width: auto;
     align-items: stretch;
     justify-content: center;
-    gap: 6px;
+    gap: clamp(3px, 1.2vh, 6px);
     padding-top: 0;
   }
   .tt-hangar .tt-hangar__nav {
     position: relative;
     display: block;
-    flex: 0 0 46px;
-    width: 46px;
-    height: 46px;
+    flex: 0 0 auto;
+    width: 100%;
+    height: var(--tt-land-nav);
     padding: 0;
     border-radius: 10px;
     background:
@@ -1669,7 +1693,7 @@ const HANGAR_CSS = `
     right: 0;
     top: 1px;
     width: 100%;
-    height: 32px;
+    height: calc(var(--tt-land-nav) - var(--tt-land-nav-plate));
     margin: 0;
     filter: drop-shadow(0 2px 2px rgba(2, 6, 23, 0.4));
   }
@@ -1683,10 +1707,10 @@ const HANGAR_CSS = `
     right: 0;
     bottom: 0;
     z-index: 2;
-    height: 14px;
-    min-height: 14px;
+    height: var(--tt-land-nav-plate);
+    min-height: var(--tt-land-nav-plate);
     margin: 0;
-    padding: 2px 1px;
+    padding: 2px 0;
     border-radius: 0 0 10px 10px;
     background: rgba(15, 23, 42, 0.84);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -1699,17 +1723,17 @@ const HANGAR_CSS = `
     max-width: 100%;
     overflow: hidden;
     color: #ffffff;
-    font-size: 9px;
+    font-size: clamp(10px, 2.8vh, 11px);
     font-weight: 900;
     letter-spacing: -0.02em;
-    line-height: 1.1;
+    line-height: 1.05;
     text-align: center;
     text-shadow: none;
     white-space: nowrap;
     pointer-events: none;
   }
   .tt-hangar .tt-hangar__nav-plate .tt-dot {
-    top: -26px;
+    top: calc(var(--tt-land-nav-plate) - var(--tt-land-nav) + 6px);
     right: 2px;
     width: 16px;
     height: 16px;
@@ -1768,16 +1792,15 @@ const HANGAR_CSS = `
     height: 100%;
     max-width: 100%;
     max-height: 100%;
-    filter: drop-shadow(0 8px 8px rgba(2, 6, 23, 0.55)) drop-shadow(0 0 14px rgba(255, 196, 128, 0.2));
   }
   .tt-hangar .tt-hangar__weapons {
-    --tt-land-weapon: clamp(36px, 10.5vh, 42px);
+    --tt-land-weapon: clamp(40px, min(13vh, 7vw), 52px);
     grid-template-columns: repeat(6, var(--tt-land-weapon));
     justify-content: center;
     gap: 4px;
     width: auto;
     max-width: 100%;
-    padding: 8px 0 4px;
+    padding: 6px 0 2px;
   }
   .tt-hangar .tt-hangar__weapon {
     border-radius: 9px;
@@ -1833,8 +1856,8 @@ const HANGAR_CSS = `
     align-self: center;
     width: 100%;
     max-height: 100%;
-    padding: 5px 7px;
-    gap: 3px;
+    padding: 4px 6px;
+    gap: 2px;
     border-radius: 12px;
     overflow: visible;
   }
@@ -1882,7 +1905,7 @@ const HANGAR_CSS = `
     height: 16px;
   }
   .tt-hangar .tt-hangar__stats-list {
-    gap: 3px;
+    gap: 2px;
   }
   .tt-hangar .tt-hangar__stat {
     min-height: 24px;
@@ -1903,25 +1926,25 @@ const HANGAR_CSS = `
   }
   .tt-hangar .tt-hangar__upgrade {
     flex-shrink: 0;
-    gap: 4px;
+    gap: 3px;
     margin-top: 0;
   }
   .tt-hangar .tt-hangar__cost {
-    gap: 3px;
+    gap: 2px;
   }
   .tt-hangar .tt-hangar__cost .tt-icon {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
   }
   .tt-hangar .tt-hangar__cost-value {
-    font-size: 19px;
+    font-size: 20px;
   }
   .tt-hangar .tt-hangar__upgrade-btn {
-    min-height: 32px;
-    padding: 5px 8px;
+    min-height: 44px;
+    padding: 6px 6px;
     gap: 3px;
-    border-radius: 9px;
-    font-size: 16px;
+    border-radius: 10px;
+    font-size: 17px;
     letter-spacing: 0;
     box-shadow:
       0 3px 0 var(--tt-btn-edge),
@@ -1929,8 +1952,8 @@ const HANGAR_CSS = `
       inset 0 2px 0 rgba(255, 255, 255, 0.36);
   }
   .tt-hangar .tt-hangar__upgrade-btn .tt-btn__icon svg {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
   }
   .tt-hangar .tt-hangar__upgrade-btn-wrap .upgrade-arrow-indicator {
     display: none;
@@ -1938,10 +1961,10 @@ const HANGAR_CSS = `
 
   /* --- Нижняя карусель: фиксированная высота 70px -------------------------- */
   .tt-hangar .tt-hangar__carousel {
-    height: 70px;
+    height: clamp(70px, 19vh, 82px);
     min-height: 70px;
     gap: 6px;
-    padding: 5px 4px 4px;
+    padding: 4px 4px 3px;
     scrollbar-width: none;
   }
   .tt-hangar .tt-hangar__carousel::-webkit-scrollbar {
@@ -2031,12 +2054,12 @@ const HANGAR_CSS = `
   .tt-hangar .tt-hangar__tank-action .tt-btn {
     width: 100%;
     min-width: 0;
-    min-height: 22px;
-    height: 22px;
+    min-height: clamp(28px, 7.5vh, 34px);
+    height: clamp(28px, 7.5vh, 34px);
     padding: 2px 4px;
     gap: 3px;
-    border-radius: 7px;
-    font-size: 12px;
+    border-radius: 8px;
+    font-size: 13px;
     letter-spacing: 0.01em;
     line-height: 1;
     box-shadow:
@@ -2052,8 +2075,23 @@ const HANGAR_CSS = `
       inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
   .tt-hangar .tt-hangar__tank-action .tt-btn__icon svg {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+/* Большие экраны: раздвигаем кнопки навигации в ангаре, на маленьких — без изменений. */
+@media (min-width: 1280px) and (min-height: 720px) {
+  .tt-hangar .tt-hangar__side {
+    gap: clamp(24px, 3vh, 34px);
+  }
+}
+
+/* Крупные мобильные ландшафты (844×390, 600×480 и т.п.): больше воздуха между плитками.
+   Маленькие 844×280, 640×360 и 568×320 не затрагиваются. */
+@media (orientation: landscape) and (min-width: 600px) and (min-height: 375px) and (max-height: 480px) {
+  .tt-hangar .tt-hangar__side {
+    gap: clamp(10px, 3vh, 14px);
   }
 }
 
@@ -2079,6 +2117,10 @@ const HANGAR_CSS = `
   .tt-hangar__stat.is-upgraded .tt-hangar__stat-value,
   .tt-hangar__arrow {
     animation: none;
+  }
+  .tt-hangar__tank-float .tt-rig__wheel {
+    animation: none;
+    transform: none;
   }
   .tt-hangar__weapon:hover,
   .tt-hangar__weapon:active,

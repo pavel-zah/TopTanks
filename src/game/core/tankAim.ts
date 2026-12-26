@@ -25,7 +25,7 @@ export function sideFacing(side: TurnSide): Facing {
   return side === 'player' ? 1 : -1;
 }
 
-/** Границы возвышения: баллистика [5..85], хитскан [-15..85] (чуть вниз). */
+/** Границы возвышения: баллистика и хитскан [-30..85] (вниз до −30°, вверх до 85°). */
 export function getElevationLimits(isHitscan: boolean): ElevationLimits {
   return isHitscan
     ? { minDeg: AIM.minAngleHitscan, maxDeg: AIM.maxAngle }
@@ -92,6 +92,68 @@ export function smoothElevationDeg(
   const dt = Number.isFinite(dtSec) ? Math.max(0, dtSec) : 0;
   const alpha = Math.min(1, lerp * dt);
   return clampElevation(current + (target - current) * alpha, limits);
+}
+
+/**
+ * Экспоненциальное ведение значения к цели за dt: доля шага 1 − e^(−rate·dt),
+ * поэтому результат не зависит от частоты кадров (серия мелких шагов ≈ один крупный).
+ * Безопасно к NaN/∞/отрицательному dt и нулевой/отрицательной скорости.
+ */
+export function approachExp(
+  current: number,
+  target: number,
+  ratePerSec: number,
+  dtSec: number,
+): number {
+  const currentFinite = Number.isFinite(current);
+  const targetFinite = Number.isFinite(target);
+  const safeCurrent = currentFinite ? current : targetFinite ? target : 0;
+  const safeTarget = targetFinite ? target : safeCurrent;
+  const rate = Number.isFinite(ratePerSec) ? Math.max(0, ratePerSec) : 0;
+  const dt = Number.isFinite(dtSec) ? Math.max(0, dtSec) : 0;
+  if (rate === 0 || dt === 0 || safeCurrent === safeTarget) {
+    return safeCurrent === 0 ? 0 : safeCurrent;
+  }
+  const alpha = 1 - Math.exp(-rate * dt);
+  const value = safeCurrent + (safeTarget - safeCurrent) * alpha;
+  return value === 0 ? 0 : value;
+}
+
+/**
+ * Линейное ограничение скорости шага от current к target: за dt сдвиг не больше
+ * maxRatePerSec·dt, перелёт через цель невозможен. Безопасно к мусорным параметрам.
+ */
+export function limitRate(
+  current: number,
+  target: number,
+  maxRatePerSec: number,
+  dtSec: number,
+): number {
+  const safeCurrent = Number.isFinite(current) ? current : 0;
+  const safeTarget = Number.isFinite(target) ? target : safeCurrent;
+  const maxRate = Number.isFinite(maxRatePerSec) ? Math.max(0, maxRatePerSec) : 0;
+  const dt = Number.isFinite(dtSec) ? Math.max(0, dtSec) : 0;
+  const diff = safeTarget - safeCurrent;
+  if (diff === 0 || maxRate === 0 || dt === 0) {
+    return safeCurrent === 0 ? 0 : safeCurrent;
+  }
+  const maxStep = maxRate * dt;
+  const value =
+    Math.abs(diff) <= maxStep ? safeTarget : safeCurrent + Math.sign(diff) * maxStep;
+  return value === 0 ? 0 : value;
+}
+
+/** Экспоненциальное ведение угла возвышения с клампом в limits (без wrap через ±180°). */
+export function smoothElevationExpDeg(
+  currentDeg: number,
+  targetDeg: number,
+  ratePerSec: number,
+  dtSec: number,
+  limits: ElevationLimits,
+): number {
+  const current = clampElevation(currentDeg, limits);
+  const target = clampElevation(targetDeg, limits);
+  return clampElevation(approachExp(current, target, ratePerSec, dtSec), limits);
 }
 
 function normalizeFacing(facing: number): Facing {
@@ -183,8 +245,16 @@ export function computeMuzzlePoint(params: MuzzleParams): { x: number; y: number
   return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y };
 }
 
-/** Подпись угла возвышения для HUD: «5°»..«85°»/«-15°», никогда не 180+e. */
-export function formatElevationLabel(deg: number): string {
+/** Знак градуса в подписи угла для HUD (одинаков для RU/EN). */
+export const ELEVATION_DEGREE_SUFFIX = '°';
+
+/** Числовая часть подписи угла: «5», «85», «-30», «0»; без знака градуса и без -0. */
+export function formatElevationValue(deg: number): string {
   const safe = Number.isFinite(deg) ? Math.round(deg) : 0;
-  return `${safe === 0 ? 0 : safe}°`;
+  return `${safe === 0 ? 0 : safe}`;
+}
+
+/** Подпись угла возвышения для HUD: «-30°»..«85°», никогда не 180+e. */
+export function formatElevationLabel(deg: number): string {
+  return `${formatElevationValue(deg)}${ELEVATION_DEGREE_SUFFIX}`;
 }

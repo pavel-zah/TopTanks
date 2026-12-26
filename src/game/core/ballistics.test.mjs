@@ -101,6 +101,27 @@ test('computeLaunchVelocity: используется barrelDirection, зерк�
   }
 });
 
+test('computeLaunchVelocity: отрицательный угол -30° направляет снаряд вниз у обеих сторон', () => {
+  assert.equal(AIM.minAngle, -30);
+  for (const side of ['player', 'enemy']) {
+    const velocity = computeLaunchVelocity(side, AIM.minAngle, 70);
+    const dir = barrelDirection(sideFacing(side), AIM.minAngle);
+    const speed = Math.hypot(velocity.vx, velocity.vy);
+    assert.ok(velocity.vy > 0, `${side}: при -30° vy направлена вниз`);
+    assert.ok(dir.y > 0, `${side}: ствол направлен вниз`);
+    assertClose(velocity.vy / speed, dir.y, 1e-12, `${side}: доля vy вниз`);
+    if (side === 'player') {
+      assert.ok(velocity.vx > 0, 'игрок стреляет вправо-вниз');
+    } else {
+      assert.ok(velocity.vx < 0, 'враг стреляет влево-вниз');
+    }
+    // Первый шаг симуляции без ветра уходит вниз по экранной Y.
+    const motion = { x: 100, y: 200, vx: velocity.vx, vy: velocity.vy };
+    stepProjectile(motion, 0.01, { gravity: PROJECTILE.gravity, windAcceleration: 0 });
+    assert.ok(motion.y > 200, `${side}: снаряд на первом шаге идёт вниз`);
+  }
+});
+
 test('computeLaunchVelocity: скорость растёт с мощностью, границы угла/силы не ломают', () => {
   const speedOf = (velocity) => Math.hypot(velocity.vx, velocity.vy);
   const low = speedOf(computeLaunchVelocity('player', 45, AIM.minPower));
@@ -125,7 +146,11 @@ test('computeLaunchVelocity: скорость растёт с мощностью
           speed >= PROJECTILE.minSpeed - 1e-9 && speed <= PROJECTILE.maxSpeed + 1e-9,
           `скорость в пределах [minSpeed, maxSpeed]: ${speed}`,
         );
-        assert.ok(velocity.vy < 0, 'начальная вертикальная скорость направлена вверх');
+        if (angle < 0) {
+          assert.ok(velocity.vy > 0, 'при отрицательном угле vy направлена вниз');
+        } else if (angle > 0) {
+          assert.ok(velocity.vy < 0, 'при положительном угле vy направлена вверх');
+        }
         if (side === 'player') {
           assert.ok(velocity.vx > 0, 'игрок всегда стреляет вправо');
         } else {

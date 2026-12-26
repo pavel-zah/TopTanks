@@ -7,15 +7,19 @@ import { AIM, PROJECTILE, TANK } from '../constants.ts';
 import { computeLaunchVelocity, stepProjectile } from './ballistics.ts';
 import {
   BARREL_LENGTH,
+  approachExp,
   barrelDirection,
   barrelWorldRotationRad,
   clampElevation,
   computeMuzzlePoint,
   computeTurretPivotPoint,
   formatElevationLabel,
+  formatElevationValue,
   getElevationLimits,
+  limitRate,
   sideFacing,
   smoothElevationDeg,
+  smoothElevationExpDeg,
   stepElevationByInput,
   turretLocalRotationRad,
 } from './tankAim.ts';
@@ -30,7 +34,7 @@ function assertClose(actual, expected, epsilon = 1e-9, label = '') {
 const BALLISTIC = getElevationLimits(false);
 const HITSCAN = getElevationLimits(true);
 
-test('sideFacing и getElevationLimits: P1 вправо, P2 влево, лимиты 5..85 и -15..85', () => {
+test('sideFacing и getElevationLimits: P1 вправо, P2 влево, лимиты -30..85 для всех пушек', () => {
   assert.equal(sideFacing('player'), 1);
   assert.equal(sideFacing('enemy'), -1);
 
@@ -39,24 +43,26 @@ test('sideFacing и getElevationLimits: P1 вправо, P2 влево, лими
     minDeg: AIM.minAngleHitscan,
     maxDeg: AIM.maxAngle,
   });
-  assert.equal(BALLISTIC.minDeg, 5);
+  assert.equal(BALLISTIC.minDeg, -30);
   assert.equal(BALLISTIC.maxDeg, 85);
-  assert.equal(HITSCAN.minDeg, -15);
+  assert.equal(HITSCAN.minDeg, -30);
   assert.equal(HITSCAN.maxDeg, 85);
 });
 
-test('clampElevation: границы, NaN/Infinity/мусор и перевёрнутые лимиты', () => {
+test('clampElevation: границы -30..85, NaN/Infinity/мусор и перевёрнутые лимиты', () => {
   assert.equal(clampElevation(50, BALLISTIC), 50);
-  assert.equal(clampElevation(0, BALLISTIC), 5);
-  assert.equal(clampElevation(-100, BALLISTIC), 5);
+  assert.equal(clampElevation(0, BALLISTIC), 0);
+  assert.equal(clampElevation(-10, BALLISTIC), -10);
+  assert.equal(clampElevation(-30, BALLISTIC), -30);
+  assert.equal(clampElevation(-100, BALLISTIC), -30);
   assert.equal(clampElevation(90, BALLISTIC), 85);
   assert.equal(clampElevation(1000, BALLISTIC), 85);
   assert.equal(clampElevation(5, BALLISTIC), 5);
   assert.equal(clampElevation(85, BALLISTIC), 85);
 
-  // Хитскан позволяет целиться чуть вниз.
-  assert.equal(clampElevation(-15, HITSCAN), -15);
-  assert.equal(clampElevation(-30, HITSCAN), -15);
+  // Хитскан целится вниз до той же границы -30°.
+  assert.equal(clampElevation(-30, HITSCAN), -30);
+  assert.equal(clampElevation(-45, HITSCAN), -30);
   assert.equal(clampElevation(-10, HITSCAN), -10);
   assert.equal(clampElevation(0, HITSCAN), 0);
 
@@ -64,16 +70,17 @@ test('clampElevation: границы, NaN/Infinity/мусор и перевёр�
   assert.equal(clampElevation(Number.NaN, BALLISTIC), AIM.defaultAngle);
   assert.equal(clampElevation(Number.NaN, HITSCAN), AIM.defaultAngle);
   assert.equal(clampElevation(Number.POSITIVE_INFINITY, BALLISTIC), 85);
-  assert.equal(clampElevation(Number.NEGATIVE_INFINITY, BALLISTIC), 5);
+  assert.equal(clampElevation(Number.NEGATIVE_INFINITY, BALLISTIC), -30);
   assert.equal(clampElevation(Number.POSITIVE_INFINITY, HITSCAN), 85);
-  assert.equal(clampElevation(Number.NEGATIVE_INFINITY, HITSCAN), -15);
+  assert.equal(clampElevation(Number.NEGATIVE_INFINITY, HITSCAN), -30);
 
   // Мусорные/перевёрнутые лимиты не ломают результат.
-  const reversed = { minDeg: 85, maxDeg: -15 };
+  const reversed = { minDeg: 85, maxDeg: -30 };
   assert.equal(clampElevation(200, reversed), 85);
-  assert.equal(clampElevation(-200, reversed), -15);
+  assert.equal(clampElevation(-200, reversed), -30);
   const blank = { minDeg: Number.NaN, maxDeg: Number.NaN };
-  assert.equal(clampElevation(0, blank), AIM.minAngle);
+  assert.equal(clampElevation(0, blank), 0);
+  assert.equal(clampElevation(-100, blank), AIM.minAngle);
   assert.equal(clampElevation(999, blank), AIM.maxAngle);
   const zero = clampElevation(-0, HITSCAN);
   assert.ok(Object.is(zero, 0), '-0 нормализуется в 0');
@@ -99,9 +106,12 @@ test('stepElevationByInput: P1 вправо/влево, P2 зеркально (�
 
   // Кламп по границам, в т.ч. при огромном dt.
   assert.equal(stepElevationByInput(80, 1, 1, 10, BALLISTIC), 85);
-  assert.equal(stepElevationByInput(10, -1, 1, 10, BALLISTIC), 5);
-  assert.equal(stepElevationByInput(-10, -1, 1, 10, HITSCAN), -15);
+  assert.equal(stepElevationByInput(10, -1, 1, 10, BALLISTIC), -30);
+  assert.equal(stepElevationByInput(-10, -1, 1, 10, HITSCAN), -30);
   assert.equal(stepElevationByInput(80, -1, -1, 10, BALLISTIC), 85);
+  // Отрицательные углы набираются и снизу ограничиваются -30°.
+  assertClose(stepElevationByInput(-10, -1, 1, 0.1, BALLISTIC), -10 - AIM.angleSpeed * 0.1);
+  assert.equal(stepElevationByInput(-25, -1, 1, 10, BALLISTIC), -30);
 
   // Нулевой/огромный/мусорный ввод и dt безопасны.
   assert.equal(stepElevationByInput(50, 0, 1, dt, BALLISTIC), 50);
@@ -123,7 +133,7 @@ test('smoothElevationDeg: плавное ведение без wrap через �
   assert.equal(smoothElevationDeg(50, 85, lerp, 0, BALLISTIC), 50);
   assert.equal(smoothElevationDeg(50, 85, lerp, -1, BALLISTIC), 50);
 
-  // Серия кадров по всему диапазону -15..85 со сменой направления.
+  // Серия кадров по всему диапазону -30..85 со сменой направления.
   let current = HITSCAN.minDeg;
   let target = HITSCAN.maxDeg;
   let previous = current;
@@ -155,15 +165,129 @@ test('smoothElevationDeg: плавное ведение без wrap через �
   assert.equal(smoothElevationDeg(80, 10, 16, 10, BALLISTIC), 10);
   // Цель вне лимитов — зажимается.
   assert.equal(smoothElevationDeg(10, 200, 16, 10, BALLISTIC), 85);
-  assert.equal(smoothElevationDeg(10, -200, 16, 10, HITSCAN), -15);
+  assert.equal(smoothElevationDeg(10, -200, 16, 10, HITSCAN), -30);
   // Мусорные параметры не дают NaN/Infinity.
   assert.ok(Number.isFinite(smoothElevationDeg(Number.NaN, 50, lerp, dt, BALLISTIC)));
   assert.ok(Number.isFinite(smoothElevationDeg(50, Number.NaN, lerp, dt, BALLISTIC)));
   assert.equal(smoothElevationDeg(50, 85, Number.NaN, dt, BALLISTIC), 50);
 });
 
+test('approachExp: экспоненциальное ведение независимо от FPS, сходится и не перелетает', () => {
+  const rate = AIM.stickAimLerp;
+  const dt = 1 / 60;
+
+  // Нулевой/отрицательный шаг и нулевая скорость не двигают значение.
+  assert.equal(approachExp(50, 85, rate, 0), 50);
+  assert.equal(approachExp(50, 85, rate, -1), 50);
+  assert.equal(approachExp(50, 85, 0, dt), 50);
+  assert.equal(approachExp(50, 50, rate, dt), 50);
+
+  // Независимость от частоты кадров: 1 шаг 0.25 с ≈ 60 шагов по 0.25/60 с.
+  const oneShot = approachExp(10, 70, rate, 0.25);
+  let stepped = 10;
+  for (let i = 0; i < 60; i += 1) stepped = approachExp(stepped, 70, rate, 0.25 / 60);
+  assertClose(stepped, oneShot, 1e-9, '60 подшагов = один шаг');
+
+  // 30 FPS vs 120 FPS за 0.5 с дают одинаковый результат.
+  let at30 = 5;
+  let at120 = 5;
+  for (let i = 0; i < 15; i += 1) at30 = approachExp(at30, 85, rate, 1 / 30);
+  for (let i = 0; i < 60; i += 1) at120 = approachExp(at120, 85, rate, 1 / 120);
+  assertClose(at30, at120, 1e-9, '30 FPS = 120 FPS');
+
+  // Монотонная сходимость без перелёта в обе стороны.
+  let up = 5;
+  for (let i = 0; i < 600; i += 1) {
+    const next = approachExp(up, 85, rate, dt);
+    assert.ok(next >= up && next <= 85, `вверх кадр ${i}: ${next}`);
+    up = next;
+  }
+  assertClose(up, 85, 1e-4, 'сошлось вверх');
+  let down = 85;
+  for (let i = 0; i < 600; i += 1) {
+    const next = approachExp(down, 5, rate, dt);
+    assert.ok(next <= down && next >= 5, `вниз кадр ${i}: ${next}`);
+    down = next;
+  }
+  assertClose(down, 5, 1e-4, 'сошлось вниз');
+
+  // Большой dt доходит до цели; мусор не даёт NaN/Infinity.
+  assert.equal(approachExp(5, 85, rate, 100), 85);
+  assert.ok(Number.isFinite(approachExp(Number.NaN, 50, rate, dt)));
+  assert.ok(Number.isFinite(approachExp(50, Number.NaN, rate, dt)));
+  assert.ok(Number.isFinite(approachExp(50, 80, Number.NaN, dt)));
+  assert.equal(approachExp(50, 80, rate, Number.NaN), 50);
+  assert.ok(Number.isFinite(approachExp(50, Number.NaN, Number.NaN, Number.NaN)));
+});
+
+test('limitRate: скорость шага ограничена, без перелёта и независимо от разбиения', () => {
+  const maxSpeed = AIM.stickMaxAngleSpeed;
+  const dt = 1 / 60;
+  // В пределах лимита — сразу к цели, без перелёта.
+  assert.equal(limitRate(10, 12, maxSpeed, 0.1), 12);
+  assert.equal(limitRate(12, 10, maxSpeed, 0.1), 10);
+  // Свыше лимита — ровно maxSpeed·dt в сторону цели.
+  assertClose(limitRate(10, 80, maxSpeed, 0.1), 10 + maxSpeed * 0.1);
+  assertClose(limitRate(80, 10, maxSpeed, 0.1), 80 - maxSpeed * 0.1);
+  // Разбиение на мелкие шаги даёт тот же путь, что и один крупный шаг.
+  const oneShot = limitRate(10, 85, maxSpeed, 0.5);
+  let stepped = 10;
+  for (let i = 0; i < 50; i += 1) stepped = limitRate(stepped, 85, maxSpeed, 0.5 / 50);
+  assertClose(stepped, oneShot, 1e-9, '50 подшагов = один шаг');
+  // Монотонно, без перелёта, за большой dt доходит ровно до цели.
+  let value = 10;
+  for (let i = 0; i < 120; i += 1) {
+    const next = limitRate(value, 85, maxSpeed, dt);
+    assert.ok(next >= value && next <= 85, `кадр ${i}: ${next}`);
+    assert.ok(next - value <= maxSpeed * dt + 1e-9);
+    value = next;
+  }
+  assert.equal(value, 85);
+  assert.equal(limitRate(10, 80, maxSpeed, 10), 80);
+  // Нулевые/мусорные параметры безопасны.
+  assert.equal(limitRate(10, 80, 0, 1), 10);
+  assert.equal(limitRate(10, 80, maxSpeed, 0), 10);
+  assert.equal(limitRate(10, 80, maxSpeed, -1), 10);
+  assert.equal(limitRate(10, Number.NaN, maxSpeed, 1), 10);
+  assertClose(limitRate(Number.NaN, 80, maxSpeed, 0.1), maxSpeed * 0.1);
+  assert.ok(Number.isFinite(limitRate(10, 80, Number.NaN, 1)));
+});
+
+test('smoothElevationExpDeg + limitRate: плавная доводка стика в лимитах и без рывков', () => {
+  const rate = AIM.stickAimLerp;
+  const maxSpeed = AIM.stickMaxAngleSpeed;
+  const dt = 1 / 60;
+  // Полный ход -30..85: монотонно, шаг не больше предела скорости, сходится.
+  let angle = HITSCAN.minDeg;
+  const target = HITSCAN.maxDeg;
+  let prev = angle;
+  let maxStep = 0;
+  for (let frame = 0; frame < 300; frame += 1) {
+    const desired = smoothElevationExpDeg(angle, target, rate, dt, HITSCAN);
+    const next = limitRate(angle, desired, maxSpeed, dt);
+    assert.ok(next >= prev - 1e-12 && next <= target + 1e-9, `кадр ${frame}: ${next}`);
+    assert.ok(Number.isFinite(next));
+    const step = next - prev;
+    assert.ok(step <= maxSpeed * dt + 1e-9, `кадр ${frame}: шаг ${step}`);
+    maxStep = Math.max(maxStep, step);
+    prev = next;
+    angle = next;
+  }
+  assert.ok(maxStep > 0 && maxStep <= maxSpeed * dt + 1e-9);
+  assertClose(angle, target, 1e-3, 'сошлось к максимуму');
+  // Кламп лимитов хитскана/баллистики при цели за пределами диапазона.
+  const back = smoothElevationExpDeg(85, -200, rate, 0.5, HITSCAN);
+  assert.ok(back < 85 && back >= HITSCAN.minDeg);
+  assert.equal(smoothElevationExpDeg(50, 200, rate, 100, BALLISTIC), BALLISTIC.maxDeg);
+  assert.equal(smoothElevationExpDeg(50, -200, rate, 100, HITSCAN), HITSCAN.minDeg);
+  // Нулевой/мусорный dt не двигает угол.
+  assert.equal(smoothElevationExpDeg(50, 85, rate, 0, BALLISTIC), 50);
+  assert.equal(smoothElevationExpDeg(50, 85, rate, Number.NaN, BALLISTIC), 50);
+  assert.ok(Number.isFinite(smoothElevationExpDeg(Number.NaN, 85, rate, dt, BALLISTIC)));
+});
+
 test('barrelDirection и barrelWorldRotationRad: единичный вектор и зеркальность P1/P2', () => {
-  for (const elevation of [-15, 0, 5, 45, 85, 90]) {
+  for (const elevation of [-30, 0, 5, 45, 85, 90]) {
     const p1 = barrelDirection(1, elevation);
     const p2 = barrelDirection(-1, elevation);
     assertClose(Math.hypot(p1.x, p1.y), 1, 1e-9, `единичная длина P1 ${elevation}`);
@@ -182,8 +306,20 @@ test('barrelDirection и barrelWorldRotationRad: единичный вектор
   assertClose(up.x, 0, 1e-12);
   assertClose(up.y, -1, 1e-12);
 
+  // Отрицательный угол -30° направлен вниз (Y экранной оси растёт вниз), с сохранением facing.
+  const downRight = barrelDirection(1, -30);
+  const downLeft = barrelDirection(-1, -30);
+  assertClose(downRight.x, Math.cos(Math.PI / 6), 1e-12);
+  assertClose(downRight.y, 0.5, 1e-12);
+  assert.ok(downRight.x > 0 && downRight.y > 0, 'P1 при -30° смотрит вправо-вниз');
+  assertClose(downLeft.x, -Math.cos(Math.PI / 6), 1e-12);
+  assertClose(downLeft.y, 0.5, 1e-12);
+  assert.ok(downLeft.x < 0 && downLeft.y > 0, 'P2 при -30° смотрит влево-вниз');
+  assertClose(barrelWorldRotationRad(1, -30), Math.PI / 6, 1e-12);
+  assertClose(barrelWorldRotationRad(-1, -30), (5 * Math.PI) / 6, 1e-12);
+
   for (const facing of [1, -1]) {
-    for (const elevation of [-15, 5, 45, 85]) {
+    for (const elevation of [-30, 5, 45, 85]) {
       const dir = barrelDirection(facing, elevation);
       const rotation = barrelWorldRotationRad(facing, elevation);
       assertClose(Math.cos(rotation), dir.x, 1e-9, `cos(${facing},${elevation})`);
@@ -197,7 +333,7 @@ test('barrelDirection и barrelWorldRotationRad: единичный вектор
 
 test('turretLocalRotationRad: компенсирует наклон корпуса, мировой угол точный', () => {
   for (const facing of [1, -1]) {
-    for (const elevation of [-15, 5, 30, 50, 85]) {
+    for (const elevation of [-30, 5, 30, 50, 85]) {
       for (const tilt of [-0.5, -0.2, 0, 0.15, 0.45]) {
         const world = barrelWorldRotationRad(facing, elevation);
         const local = turretLocalRotationRad(facing, elevation, tilt);
@@ -223,7 +359,7 @@ test('серия кадров turretLocalRotationRad: локальный уго�
   const lerp = 16;
   let elev = 85;
   let tilt = 0;
-  let targetElev = -15;
+  let targetElev = -30;
   let targetTilt = 0.45;
   let prevLocal = turretLocalRotationRad(1, elev, tilt);
   let maxDelta = 0;
@@ -237,7 +373,7 @@ test('серия кадров turretLocalRotationRad: локальный уго�
     const localDelta = Math.abs(nextLocal - prevLocal);
     const bound = Math.abs(nextElev - elev) + Math.abs(nextTilt - tilt) + 1e-9;
     assert.ok(localDelta <= bound, `кадр ${frame}: Δlocal ${localDelta} > ${bound}`);
-    assert.ok(localDelta < 0.5, `кадр ${frame}: нет оборота, Δlocal=${localDelta}`);
+    assert.ok(localDelta < 1, `кадр ${frame}: нет оборота на 2π, Δlocal=${localDelta}`);
     maxDelta = Math.max(maxDelta, localDelta);
     elev = nextElev;
     tilt = nextTilt;
@@ -259,9 +395,22 @@ test('computeTurretPivotPoint и computeMuzzlePoint: длина 52, зеркал
   assertClose(pivot.x, tankX, 1e-12);
   assertClose(pivot.y, tankY - TANK.turretPivotY, 1e-12);
 
+  // -30°: дуло опускается ниже пивота и остаётся ~4 px выше уровня земли (root.y).
+  for (const facing of [1, -1]) {
+    const lowMuzzle = computeMuzzlePoint({
+      tankX: 0,
+      tankY: 0,
+      facing,
+      elevationDeg: -30,
+    });
+    assertClose(lowMuzzle.y, -TANK.turretPivotY + BARREL_LENGTH * 0.5, 1e-9);
+    assert.ok(lowMuzzle.y < 0, 'дуло не уходит под уровень земли');
+    assert.ok(Math.abs(lowMuzzle.y + 4) < 1e-9, 'дуло примерно на 4 px выше root.y');
+  }
+
   // Точка на расстоянии визуальной длины по направлению ствола.
   for (const facing of [1, -1]) {
-    for (const deg of [-15, 5, 30, 50, 85]) {
+    for (const deg of [-30, 5, 30, 50, 85]) {
       const dir = barrelDirection(facing, deg);
       const p = computeTurretPivotPoint({ tankX, tankY });
       const muzzle = computeMuzzlePoint({
@@ -323,7 +472,7 @@ test('computeTurretPivotPoint и computeMuzzlePoint: длина 52, зеркал
 test('computeMuzzlePoint согласен с computeLaunchVelocity и первым шагом траектории', () => {
   for (const side of ['player', 'enemy']) {
     const facing = sideFacing(side);
-    for (const angle of [5, 30, 50, 85]) {
+    for (const angle of [-30, 5, 30, 50, 85]) {
       const dir = barrelDirection(facing, angle);
       const velocity = computeLaunchVelocity(side, angle, 70);
       const speed = Math.hypot(velocity.vx, velocity.vy);
@@ -345,26 +494,54 @@ test('computeMuzzlePoint согласен с computeLaunchVelocity и первы
       // Начальное направление шага (с учётом лёгкого влияния гравитации на vy) совпадает со стволом.
       assert.ok(dx * dir.x + dy * dir.y > 0, `старт вдоль ствола ${side}/${angle}`);
       assertClose(dx, velocity.vx * dt, 1e-9, `dx ${side}/${angle}`);
+      if (angle < 0) {
+        assert.ok(velocity.vy > 0 && dy > 0, `отрицательный угол ${side}/${angle} идёт вниз`);
+      }
     }
   }
 });
 
-test('formatElevationLabel: HUD показывает 5..85/-15, без 180+/210°', () => {
+test('formatElevationValue: числовая часть без градуса, включая отрицательные углы', () => {
+  assert.equal(formatElevationValue(5), '5');
+  assert.equal(formatElevationValue(50), '50');
+  assert.equal(formatElevationValue(85), '85');
+  assert.equal(formatElevationValue(0), '0');
+  assert.equal(formatElevationValue(-0), '0');
+  assert.equal(formatElevationValue(-5), '-5');
+  assert.equal(formatElevationValue(-15), '-15');
+  assert.equal(formatElevationValue(-30), '-30');
+  assert.equal(formatElevationValue(54.6), '55');
+  assert.equal(formatElevationValue(-14.6), '-15');
+  assert.equal(formatElevationValue(-29.6), '-30');
+  assert.equal(formatElevationValue(Number.NaN), '0');
+  assert.equal(formatElevationValue(Number.POSITIVE_INFINITY), '0');
+  assert.equal(formatElevationValue(Number.NEGATIVE_INFINITY), '0');
+
+  for (let deg = -30; deg <= 85; deg += 1) {
+    const value = formatElevationValue(deg);
+    assert.equal(value, `${deg}`);
+    assert.equal(formatElevationLabel(deg), `${value}°`);
+  }
+});
+
+test('formatElevationLabel: HUD показывает -30..85, без 180+/210°', () => {
   assert.equal(formatElevationLabel(5), '5°');
   assert.equal(formatElevationLabel(85), '85°');
   assert.equal(formatElevationLabel(50), '50°');
   assert.equal(formatElevationLabel(-15), '-15°');
+  assert.equal(formatElevationLabel(-30), '-30°');
   assert.equal(formatElevationLabel(0), '0°');
   assert.equal(formatElevationLabel(-0), '0°');
   assert.equal(formatElevationLabel(54.6), '55°');
   assert.equal(formatElevationLabel(-14.6), '-15°');
+  assert.equal(formatElevationLabel(-29.6), '-30°');
   assert.equal(formatElevationLabel(Number.NaN), '0°');
   assert.equal(formatElevationLabel(Number.POSITIVE_INFINITY), '0°');
 
-  for (let deg = -15; deg <= 85; deg += 1) {
+  for (let deg = -30; deg <= 85; deg += 1) {
     const label = formatElevationLabel(deg);
     assert.ok(!label.startsWith('180') && !label.startsWith('210'), label);
-    assert.ok(!label.startsWith('-16'), label);
+    assert.ok(!label.startsWith('-31'), label);
     assert.equal(label, `${deg}°`);
   }
 });

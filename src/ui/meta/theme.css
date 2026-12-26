@@ -119,6 +119,10 @@ body[data-app-screen="battle"] {
 
 /* #ui-root — фиксированный слой поверх игры; z-index 40 < 50 у #rotate-overlay. */
 #ui-root {
+  /* Горизонтальный/вертикальный отступ корня без safe-area: дочерние экраны
+     (например, карта кампании) могут компенсировать его для full-bleed. */
+  --tt-root-pad-x: 10px;
+  --tt-root-pad-y: 8px;
   position: fixed;
   inset: 0;
   /* Видимая высота из visualViewport (fallback 100dvh), чтобы панели браузера не обрезали низ. */
@@ -127,10 +131,10 @@ body[data-app-screen="battle"] {
   display: flex;
   flex-direction: column;
   padding:
-    calc(8px + var(--tt-safe-top))
-    calc(10px + var(--tt-safe-right))
-    calc(8px + var(--tt-safe-bottom))
-    calc(10px + var(--tt-safe-left));
+    calc(var(--tt-root-pad-y) + var(--tt-safe-top))
+    calc(var(--tt-root-pad-x) + var(--tt-safe-right))
+    calc(var(--tt-root-pad-y) + var(--tt-safe-bottom))
+    calc(var(--tt-root-pad-x) + var(--tt-safe-left));
   color: #ffffff;
   font-family: var(--tt-font);
   font-weight: 800;
@@ -1245,11 +1249,13 @@ body[data-app-screen="battle"] #meta-modals {
 /* Низкий ландшафт (640x360, 844x390): компактные отступы и кнопки. */
 @media (max-height: 460px) {
   #ui-root {
+    --tt-root-pad-x: 8px;
+    --tt-root-pad-y: 4px;
     padding:
-      calc(4px + var(--tt-safe-top))
-      calc(8px + var(--tt-safe-right))
-      calc(4px + var(--tt-safe-bottom))
-      calc(8px + var(--tt-safe-left));
+      calc(var(--tt-root-pad-y) + var(--tt-safe-top))
+      calc(var(--tt-root-pad-x) + var(--tt-safe-right))
+      calc(var(--tt-root-pad-y) + var(--tt-safe-bottom))
+      calc(var(--tt-root-pad-x) + var(--tt-safe-left));
   }
 
   .tt-screen {
@@ -1339,11 +1345,13 @@ body[data-app-screen="battle"] #meta-modals {
 /* Десктоп: просторнее отступы и крупнее ключевые элементы. */
 @media (min-width: 1280px) and (min-height: 720px) {
   #ui-root {
+    --tt-root-pad-x: 24px;
+    --tt-root-pad-y: 16px;
     padding:
-      calc(16px + var(--tt-safe-top))
-      calc(24px + var(--tt-safe-right))
-      calc(16px + var(--tt-safe-bottom))
-      calc(24px + var(--tt-safe-left));
+      calc(var(--tt-root-pad-y) + var(--tt-safe-top))
+      calc(var(--tt-root-pad-x) + var(--tt-safe-right))
+      calc(var(--tt-root-pad-y) + var(--tt-safe-bottom))
+      calc(var(--tt-root-pad-x) + var(--tt-safe-left));
   }
 
   .tt-screen {

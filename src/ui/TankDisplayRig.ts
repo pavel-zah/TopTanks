@@ -1,11 +1,12 @@
-// 2.5D-риг живого танка для Ангара: пятислойный inline-SVG на requestAnimationFrame.
+// 2.5D-риг живого танка для Ангара: inline-SVG на requestAnimationFrame.
 // Слои (data-layer + стабильные id, пока риг один на странице):
-//   #shadow — тень на полу (дышит в противофазе корпусу);
-//   #tracks — гусеницы и катки (неподвижная база);
-//   #hull — корпус (покачивание ±1.8px, период 2.2s — холостой ход двигателя);
-//   #turret-back — задняя часть башни (тёмный силуэт + контактная тень, параллакс -yaw*6px);
-//   #turret-front — передняя часть башни (+yaw*10px);
-//   #barrel-pivot — ствол(ы) вокруг центра маски: pitch, перспективное сжатие, отдача.
+//   #shadow — тень на полу (следует за танком и «дышит» в фазе с корпусом);
+//   .tt-rig__chassis — общая группа ходовой, корпуса, башни и ствола (езда, крен, подвеска);
+//   #tracks — гусеницы и катки (катки крутятся CSS-анимацией синхронно с ходом);
+//   #hull — корпус (покачивание подвески; контактная тень башни остаётся на корпусе);
+//   #turret-back — задняя часть башни (тёмный силуэт, лёгкий противоход yaw);
+//   #turret-front — передняя часть башни (yaw-сдвиг и сжатие по X вокруг вертикальной оси);
+//   #barrel-pivot — ствол(ы) вокруг центра маски: подъём (pitch), перспектива, отдача.
 // Клик/тап по танку — отдача ствола, дульная вспышка и лёгкое приседание корпуса.
 // Стили интерактива (.tt-rig) лежат в HANGAR_CSS экрана Hangar.
 
@@ -23,52 +24,45 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // --- Параметры анимации рига (значения в единицах viewBox 160×96) ------------
 
-const HULL_BOB_AMPLITUDE = 1.8;
-const HULL_BOB_PERIOD_MS = 2200;
-const SHADOW_BREATH_SCALE = 0.045;
-const SHADOW_BREATH_OPACITY = 0.1;
+// Общие часы покоя: все каналы кратны IDLE_CYCLE_MS, поэтому цикл бесшовный.
+const IDLE_CYCLE_MS = 8000;
+
+// Ход танка по подиуму: 2 прохода вперёд-назад за цикл (туда-обратно ~4 с).
+const DRIVE_AMPLITUDE = 5.5;
+const DRIVE_CYCLES = 2;
+const CHASSIS_LEAN_DEG = 1.3;
+const CHASSIS_PIVOT_X = 80;
+const CHASSIS_PIVOT_Y = 88;
+const CHASSIS_BOUNCE_AMPLITUDE = 0.55;
+const CHASSIS_VIBRATION_AMPLITUDE = 0.3;
+
+// Подвеска корпуса относительно гусениц: 3 «вдоха» за цикл (~2.67 с).
+const HULL_BOB_AMPLITUDE = 1.1;
+const HULL_BOB_CYCLES = 3;
+const SHADOW_BREATH_SCALE = 0.035;
+const SHADOW_BREATH_OPACITY = 0.05;
 const SHADOW_CROUCH_SCALE = 0.012;
-const YAW_FRONT_SHIFT = 10;
-const YAW_BACK_SHIFT = 6;
-const BARREL_PERSPECTIVE_MIN = 0.8;
-const BARREL_PERSPECTIVE_RANGE = 0.2;
+const SHADOW_DRIVE_FOLLOW = 0.9;
+
+// Поворот башни вокруг вертикальной оси (yaw ±1): сдвиг передней/задней части и
+// перспективное сжатие по X (на краях 0.91) вокруг центра башни.
+const YAW_FRONT_SHIFT = 6.5;
+const YAW_BACK_SHIFT = 2.8;
+const TURRET_YAW_SQUASH = 0.09;
+const TURRET_CENTER_X = 84;
+
+// Подъём ствола: 2 плавных цикла за IDLE_CYCLE_MS, дуло всегда выше горизонтали
+// (минимум ~0.5°, максимум ~16.6° вверх); в renderPose rotate(-pitch).
+const PITCH_BASE_DEG = 8.5;
+const PITCH_SWING_DEG = 8;
+const PITCH_KICK_DEG = 2;
+
 const RECOIL_DISTANCE = 10;
 const RECOIL_KICK_MS = 60;
 const RECOIL_RETURN_MS = 200;
 const RECOIL_TOTAL_MS = RECOIL_KICK_MS + RECOIL_RETURN_MS;
 const CROUCH_DEPTH = 2.2;
 const MUZZLE_FLASH_MS = 110;
-
-interface TimelineKey {
-  /** Время ключа от начала цикла, мс. */
-  t: number;
-  value: number;
-}
-
-// Цикл осмотра башней: yaw от -1 до +1 с паузами в крайних точках и в нуле.
-const YAW_CYCLE_MS = 7300;
-const YAW_KEYS: readonly TimelineKey[] = [
-  { t: 0, value: 0 },
-  { t: 900, value: 0 },
-  { t: 2400, value: 1 },
-  { t: 3200, value: 1 },
-  { t: 4800, value: -1 },
-  { t: 5600, value: -1 },
-  { t: 7300, value: 0 },
-];
-
-// Независимый цикл наклона ствола: pitch от -6° до +14° (период не кратен yaw).
-const PITCH_CYCLE_MS = 5600;
-const PITCH_PHASE_OFFSET_MS = 1700;
-const PITCH_KEYS: readonly TimelineKey[] = [
-  { t: 0, value: -6 },
-  { t: 800, value: -6 },
-  { t: 2100, value: 14 },
-  { t: 2800, value: 14 },
-  { t: 4000, value: 2 },
-  { t: 4600, value: 2 },
-  { t: 5600, value: -6 },
-];
 
 // --- Стихийные частицы -------------------------------------------------------
 // Немного элементов (6–8 на танк), нет Math.random: детерминированные траектории.
@@ -182,26 +176,26 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// Плавная выборка значения из таймлайна с паузами: между ключами — smoothstep.
-function sampleTimeline(elapsedMs: number, durationMs: number, keys: readonly TimelineKey[]): number {
-  if (durationMs <= 0 || keys.length === 0) {
-    return 0;
+// Кэш последних записанных атрибутов: не трогаем DOM, если значение округлилось
+// до того же (меньше мутаций SVG — анимация легче для слабых устройств).
+type AttrCache = WeakMap<Element, Map<string, string>>;
+
+function setCachedAttr(cache: AttrCache, el: Element, name: string, value: string): void {
+  let attrs = cache.get(el);
+  if (!attrs) {
+    attrs = new Map();
+    cache.set(el, attrs);
   }
-  const t = ((elapsedMs % durationMs) + durationMs) % durationMs;
-  for (let i = 1; i < keys.length; i += 1) {
-    const prev = keys[i - 1];
-    const next = keys[i];
-    if (prev && next && t <= next.t) {
-      const span = next.t - prev.t;
-      if (span <= 0) {
-        return next.value;
-      }
-      const u = clamp((t - prev.t) / span, 0, 1);
-      const eased = u * u * (3 - 2 * u);
-      return prev.value + (next.value - prev.value) * eased;
-    }
+  if (attrs.get(name) === value) {
+    return;
   }
-  return keys[keys.length - 1]?.value ?? 0;
+  attrs.set(name, value);
+  el.setAttribute(name, value);
+}
+
+function removeCachedAttr(cache: AttrCache, el: Element, name: string): void {
+  cache.get(el)?.delete(name);
+  el.removeAttribute(name);
 }
 
 function buildCryoFxMarkup(): string {
@@ -331,6 +325,7 @@ const LAYER_IDS: Readonly<Record<TankLayerKey, string>> = {
 
 interface RigRefs {
   shadow: SVGGElement;
+  chassis: SVGGElement;
   tracks: SVGGElement;
   hull: SVGGElement;
   turretBack: SVGGElement;
@@ -371,6 +366,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
   let muzzleVisible = false;
   let manualFlashTimer: number | null = null;
   let motionQuery: MediaQueryList | null = null;
+  let attrCache: AttrCache = new WeakMap();
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 160 96');
@@ -394,8 +390,10 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
       return;
     }
     muzzleVisible = opacity > 0;
-    muzzle.setAttribute('opacity', fmt(opacity));
-    muzzle.setAttribute(
+    setCachedAttr(attrCache, muzzle, 'opacity', fmt(opacity));
+    setCachedAttr(
+      attrCache,
+      muzzle,
       'transform',
       `translate(${fmt(geometry.muzzle.x)} ${fmt(geometry.muzzle.y)}) scale(${fmt(scale)})`,
     );
@@ -405,13 +403,15 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     if (!refs) {
       return;
     }
-    refs.shadow.removeAttribute('transform');
-    refs.shadow.removeAttribute('opacity');
-    refs.tracks.removeAttribute('transform');
-    refs.hull.removeAttribute('transform');
-    refs.turretBack.removeAttribute('transform');
-    refs.turretFront.removeAttribute('transform');
-    refs.barrel.removeAttribute('transform');
+    attrCache = new WeakMap();
+    removeCachedAttr(attrCache, refs.shadow, 'transform');
+    removeCachedAttr(attrCache, refs.shadow, 'opacity');
+    removeCachedAttr(attrCache, refs.chassis, 'transform');
+    removeCachedAttr(attrCache, refs.tracks, 'transform');
+    removeCachedAttr(attrCache, refs.hull, 'transform');
+    removeCachedAttr(attrCache, refs.turretBack, 'transform');
+    removeCachedAttr(attrCache, refs.turretFront, 'transform');
+    removeCachedAttr(attrCache, refs.barrel, 'transform');
     setMuzzlePose(0, 1);
     refs.fx?.setAttribute('display', 'none');
   }
@@ -422,10 +422,22 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     }
     const elapsed = now - startTime;
     const tSec = elapsed / 1000;
-    const bobWave = Math.sin((elapsed / HULL_BOB_PERIOD_MS) * Math.PI * 2);
-    const yaw = sampleTimeline(elapsed, YAW_CYCLE_MS, YAW_KEYS);
-    const pitch = sampleTimeline(elapsed + PITCH_PHASE_OFFSET_MS, PITCH_CYCLE_MS, PITCH_KEYS);
-    const perspective = BARREL_PERSPECTIVE_MIN + BARREL_PERSPECTIVE_RANGE * Math.cos(yaw);
+    const phase = ((elapsed % IDLE_CYCLE_MS) / IDLE_CYCLE_MS) * Math.PI * 2;
+
+    // Общие каналы покоя: непрерывные синусоиды без пауз — движение не «замирает».
+    const yaw = Math.sin(phase);
+    const turretScale = 1 - TURRET_YAW_SQUASH * yaw * yaw;
+    const driveWave = Math.sin(phase * DRIVE_CYCLES);
+    const driveX = driveWave * DRIVE_AMPLITUDE;
+    const chassisBounce =
+      Math.sin(phase * 4) * CHASSIS_BOUNCE_AMPLITUDE +
+      Math.sin(phase * 6) * CHASSIS_VIBRATION_AMPLITUDE;
+    const leanDeg = -driveWave * CHASSIS_LEAN_DEG;
+    const bobWave = Math.sin(phase * HULL_BOB_CYCLES);
+    const pitch =
+      PITCH_BASE_DEG -
+      PITCH_SWING_DEG * Math.cos(phase * 2) +
+      PITCH_KICK_DEG * Math.sin(phase * 2);
 
     // Отдача и приседание: резкий удар за 60 мс, плавный возврат за 200 мс.
     let recoil = 0;
@@ -459,31 +471,59 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     }
 
     const hullY = bobWave * HULL_BOB_AMPLITUDE + crouch;
-    const frontShift = yaw * YAW_FRONT_SHIFT;
-    const backShift = -yaw * YAW_BACK_SHIFT;
 
-    // Тень на полу дышит в противофазе корпусу (корпус вниз — тень сжимается).
-    const shadowScale = 1 - bobWave * SHADOW_BREATH_SCALE + crouch * SHADOW_CROUCH_SCALE;
-    const shadowOpacity = clamp(1 + bobWave * SHADOW_BREATH_OPACITY, 0.78, 1.12);
-    const sx = geometry.shadow.x;
+    // Тень на полу: следует за ходом танка (чуть отставая) и дышит в фазе с корпусом.
+    const shadowScale = 1 + bobWave * SHADOW_BREATH_SCALE + crouch * SHADOW_CROUCH_SCALE;
+    const shadowOpacity = clamp(0.95 + bobWave * SHADOW_BREATH_OPACITY, 0.9, 1);
+    const sx = geometry.shadow.x + driveX * SHADOW_DRIVE_FOLLOW;
     const sy = geometry.shadow.y;
-    refs.shadow.setAttribute(
+    setCachedAttr(
+      attrCache,
+      refs.shadow,
       'transform',
       `translate(${fmt(sx)} ${fmt(sy)}) scale(${fmt(shadowScale)}) translate(${fmt(-sx)} ${fmt(-sy)})`,
     );
-    refs.shadow.setAttribute('opacity', fmt(shadowOpacity));
+    setCachedAttr(attrCache, refs.shadow, 'opacity', fmt(shadowOpacity));
 
-    // Корпус качается; башня и ствол едут вместе с ним, чтобы шов не разваливался.
-    refs.hull.setAttribute('transform', `translate(0 ${fmt(hullY)})`);
-    refs.turretBack.setAttribute('transform', `translate(${fmt(backShift)} ${fmt(hullY)})`);
-    refs.turretFront.setAttribute('transform', `translate(${fmt(frontShift)} ${fmt(hullY)})`);
+    // Ходовая, корпус, башня и ствол едут одним блоком; катки крутятся синхронно с ходом.
+    setCachedAttr(
+      attrCache,
+      refs.chassis,
+      'transform',
+      `translate(${fmt(driveX)} ${fmt(chassisBounce)}) rotate(${fmt(leanDeg)} ${fmt(CHASSIS_PIVOT_X)} ${fmt(CHASSIS_PIVOT_Y)})`,
+    );
 
-    // Ствол: перспективное сжатие по X, наклон (pitch) и отдача вокруг маски пушки.
+    // Корпус качается на подвеске; башня и ствол едут вместе с ним.
+    setCachedAttr(attrCache, refs.hull, 'transform', `translate(0 ${fmt(hullY)})`);
+
+    // Башня поворачивается вокруг вертикальной оси: перед/зад расходятся по X,
+    // а ширина сжимается по перспективе (контактная тень осталась в слое корпуса).
+    const frontShift = yaw * YAW_FRONT_SHIFT;
+    const backShift = -yaw * YAW_BACK_SHIFT;
+    const squashShift = (1 - turretScale) * TURRET_CENTER_X;
+    setCachedAttr(
+      attrCache,
+      refs.turretBack,
+      'transform',
+      `translate(${fmt(backShift + squashShift)} ${fmt(hullY)}) scale(${fmt(turretScale)} 1)`,
+    );
+    setCachedAttr(
+      attrCache,
+      refs.turretFront,
+      'transform',
+      `translate(${fmt(frontShift + squashShift)} ${fmt(hullY)}) scale(${fmt(turretScale)} 1)`,
+    );
+
+    // Ствол крепится к маске башни: учитываем сдвиг и сжатие башни, затем подъём,
+    // перспективу и отдачу вокруг центра маски.
     const px = geometry.pivot.x;
     const py = geometry.pivot.y;
-    refs.barrel.setAttribute(
+    const barrelShift = frontShift - (1 - turretScale) * (px - TURRET_CENTER_X);
+    setCachedAttr(
+      attrCache,
+      refs.barrel,
       'transform',
-      `translate(${fmt(frontShift)} ${fmt(hullY)}) translate(${fmt(px)} ${fmt(py)}) rotate(${fmt(pitch)}) scale(${fmt(perspective)} 1) translate(${fmt(-recoil)} 0) translate(${fmt(-px)} ${fmt(-py)})`,
+      `translate(${fmt(barrelShift)} ${fmt(hullY)}) translate(${fmt(px)} ${fmt(py)}) rotate(${fmt(-pitch)}) scale(${fmt(turretScale)} 1) translate(${fmt(-recoil)} 0) translate(${fmt(-px)} ${fmt(-py)})`,
     );
 
     if (refs.muzzle) {
@@ -527,7 +567,19 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     const order: readonly TankLayerKey[] = set.geometry.barrelOverTurret
       ? ['shadow', 'tracks', 'hull', 'turretBack', 'turretFront', 'barrel']
       : ['shadow', 'tracks', 'hull', 'turretBack', 'barrel', 'turretFront'];
-    const layersHtml = order
+    // Тень остаётся на полу, остальные слои едут одним блоком .tt-rig__chassis.
+    const shadowLayer =
+      '<g id="' +
+      ids.shadow +
+      '" data-layer="' +
+      LAYER_IDS.shadow +
+      '" class="tt-rig__layer tt-rig__layer--' +
+      LAYER_IDS.shadow +
+      '">' +
+      set.layers.shadow +
+      '</g>';
+    const chassisHtml = order
+      .filter((key) => key !== 'shadow')
       .map((key) => {
         const layerName = LAYER_IDS[key];
         return `<g id="${ids[key]}" data-layer="${layerName}" class="tt-rig__layer tt-rig__layer--${layerName}">${set.layers[key]}</g>`;
@@ -540,7 +592,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     return (
       `<title>${escapeXml(title)}</title>` +
       `<rect class="tt-rig__hit" x="0" y="0" width="160" height="96" fill="none" pointer-events="all"/>` +
-      `${set.defs}${layersHtml}${sparkles}${fx.markup}`
+      `${set.defs}${shadowLayer}<g class="tt-rig__chassis">${chassisHtml}${sparkles}${fx.markup}</g>`
     );
   }
 
@@ -563,8 +615,13 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
       svg.removeAttribute('data-golden');
     }
     svg.innerHTML = markup;
+    const chassisEl = svg.querySelector<SVGGElement>('.tt-rig__chassis');
+    if (!chassisEl) {
+      throw new Error('TankDisplayRig: не найдена группа .tt-rig__chassis');
+    }
     refs = {
       shadow: requireLayer('shadow'),
+      chassis: chassisEl,
       tracks: requireLayer('tracks'),
       hull: requireLayer('hull'),
       turretBack: requireLayer('turretBack'),
@@ -573,6 +630,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
       muzzle: svg.querySelector<SVGGElement>('.tt-rig__muzzle'),
       fx: svg.querySelector<SVGGElement>('.tt-rig__fx'),
     };
+    attrCache = new WeakMap();
     flakes = Array.from(svg.querySelectorAll<SVGGElement>('.tt-rig__flake'));
     mists = Array.from(svg.querySelectorAll<SVGCircleElement>('.tt-rig__mist'));
     embers = Array.from(svg.querySelectorAll<SVGCircleElement>('.tt-rig__ember'));
@@ -598,7 +656,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     }
   }
 
-  function tick(): void {
+  function tick(now: number): void {
     rafId = null;
     if (destroyed) {
       return;
@@ -609,7 +667,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     }
     // Скрытая вкладка не тратит кадры на пересчёт позы.
     if (!document.hidden) {
-      renderPose(performance.now());
+      renderPose(now);
     }
     rafId = requestAnimationFrame(tick);
   }

@@ -16,6 +16,18 @@ export function createGame(parent: string): Phaser.Game {
       // CAMERA_VIEW.width×GAME.height и масштабирует его на экран.
       mode: Phaser.Scale.NONE,
     },
+    // Отключаем сглаживание delta в TimeStep: после микро-подвисания физика и камера
+    // не «догоняют» усреднённым dt (вся игровая логика уже зависит от dt напрямую).
+    fps: {
+      smoothStep: false,
+    },
+    render: {
+      // Отключаем MSAA у WebGL-контекста (векторные края HUD/линий остаются на DPR-сглаживании):
+      // на больших Retina-экранах это заметно снижает нагрузку на заполнение кадра.
+      antialiasGL: false,
+      // Просим браузер выбрать производительный GPU на устройствах с двумя видеокартами.
+      powerPreference: 'high-performance',
+    },
     scene: [GameScene],
   };
 

@@ -155,9 +155,10 @@ export const TANK = {
 } as const;
 
 export const AIM = {
-  minAngle: 5,
-  // Дробовик (хитскан) может целиться чуть вниз: враг на старте чуть ниже линии 0°.
-  minAngleHitscan: -15,
+  // Наклон вниз до -30°: при пивоте 30 px и стволе 52 px дуло остаётся ~4 px выше земли.
+  minAngle: -30,
+  // Хитскан имеет тот же диапазон вниз, чтобы не уступать баллистике.
+  minAngleHitscan: -30,
   maxAngle: 85,
   minPower: 15,
   maxPower: 100,
@@ -165,6 +166,12 @@ export const AIM = {
   defaultPower: 50,
   angleSpeed: 42,
   powerSpeed: 48,
+  // Плавность сенсорного наведения правым стиком (экспоненциальное ведение, 1/с):
+  // угол — постоянная времени ~111 мс, сила — ~91 мс.
+  stickAimLerp: 9,
+  stickPowerLerp: 11,
+  // Предел угловой скорости доводки стиком (град/с): гасит рывки при резком движении пальца.
+  stickMaxAngleSpeed: 110,
 } as const;
 
 // Дальность под компактную карту 1500 px: при maxSpeed 1000 и gravity 520 полёт
@@ -237,7 +244,8 @@ export const MOVEMENT = {
 // Виртуальные стики (Спринт 2): мёртвые зоны отклонения ручки как доля радиуса хода.
 export const VIRTUAL_STICK = {
   // Прицел (правый стик): внутри мёртвой зоны угол и сила не меняются.
-  deadZone: 0.14,
+  // 0.20 (≈13 CSS px хода) гасит дрожание пальца у центра и микрорывки прицела.
+  deadZone: 0.2,
   // Движение (левый стик): горизонталь влево/вправо срабатывает за пределами мёртвой зоны.
   moveDeadZone: 0.16,
 } as const;
@@ -375,22 +383,23 @@ export const MENU_UI = {
 export const PAUSE_UI = {
   depth: 60,
   shadeAlpha: 0.68,
-  panelWidth: 480,
-  panelHeight: 460,
+  panelWidth: 640,
+  panelHeight: 600,
   panelY: GAME.height / 2,
-  titleY: 152,
-  titleFontSize: 44,
-  infoY: 198,
-  infoFontSize: 15,
-  buttonWidth: 300,
-  buttonHeight: 46,
-  buttonFontSize: 19,
-  resumeY: 250,
+  titleY: 86,
+  titleFontSize: 64,
+  infoY: 146,
+  infoFontSize: 20,
+  buttonWidth: 460,
+  buttonHeight: 84,
+  buttonRadius: 14,
+  buttonFontSize: 32,
+  resumeY: 210,
   restartY: 304,
-  settingsY: 358,
-  exitY: 412,
-  hintY: 486,
-  hintFontSize: 14,
+  settingsY: 398,
+  exitY: 492,
+  hintY: 580,
+  hintFontSize: 20,
 } as const;
 
 // Экран настроек (срез 9): три переключателя в одном месте и кнопка «Назад».
@@ -722,10 +731,11 @@ export const CAMERA_CONTROL = {
   overviewHoldMs: 1000,
   // Экспоненциальное слежение (1/с): за танком, за снарядом и доводка в точке взрыва.
   tankFollowLerpPerSec: 6,
-  projectileFollowLerpPerSec: 7.5,
+  projectileFollowLerpPerSec: 11,
   holdFocusLerpPerSec: 14,
-  // Мёртвая зона слежения за снарядом (мир. px): камера не дёргается на мелких отскоках.
-  projectileDeadZonePx: 64,
+  // Мёртвая зона слежения за снарядом (мир. px): камера не дёргается на мелких отскоках,
+  // но плотнее ведёт снаряд в полёте (меньше отставания и рывков при подлёте к цели).
+  projectileDeadZonePx: 28,
   // Ручная панорама драгом по полю: порог начала жеста (CSS px).
   // panButtonSpeedPxPerSec оставлен для совместимости: экранных стрелок панорамы больше нет.
   panDragThresholdCssPx: 6,

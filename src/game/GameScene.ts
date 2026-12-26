@@ -172,15 +172,19 @@ import {
   stickOffsetFromAim,
 } from './core/virtualSticks';
 import {
+  ELEVATION_DEGREE_SUFFIX,
+  approachExp,
   barrelDirection,
   barrelWorldRotationRad,
   clampElevation,
   computeMuzzlePoint,
   computeTurretPivotPoint,
-  formatElevationLabel,
+  formatElevationValue,
   getElevationLimits,
+  limitRate,
   sideFacing,
   smoothElevationDeg,
+  smoothElevationExpDeg,
   stepElevationByInput,
   turretLocalRotationRad,
 } from './core/tankAim';
@@ -229,9 +233,10 @@ import { create3DButton, createPill, isCoarsePointer } from '../ui/widgets';
 import type { Button3D, Pill } from '../ui/widgets';
 import { CameraController } from './view/CameraController';
 import { keepTanksInView } from './view/cameraLogic';
+import { clampRenderDpr } from './view/renderDpr';
 import { TerrainRenderer } from './view/TerrainRenderer';
 import {
-  clampDevicePixelRatio,
+  BOOSTER_HUD_RESERVE,
   computeCameraViewRect,
   computeHudLayout,
   computeOverlayStageLayout,
@@ -356,6 +361,10 @@ const WEAPON_SELECTOR_ANIM = {
   durationMs: 240,
   backdropAlpha: 0.42,
 } as const;
+
+// Перекраска фоновой подложки мира: допуск смены видимой полосы (мир. px), ниже
+// которого градиент не перерисовывается (микро-зум взрыва/тряска не грузят текстуру каждый кадр).
+const BACKDROP_REDRAW_EPSILON_PX = 3.5;
 
 // Все механики, доступные в локальном PvP (кампанийные уровни не ограничивают режим).
 const PVP_MECHANICS: readonly MechanicFlag[] = [
@@ -712,9 +721,6 @@ const OVERLAY_LAYOUT = {
   menuSecondaryWidth: 300,
   menuSecondaryHeight: 46,
   menuSecondaryRadius: 12,
-  pauseButtonWidth: 300,
-  pauseButtonHeight: 46,
-  pauseButtonRadius: 10,
   settingsRowRadius: 10,
   settingsRowEdgeDepth: 4,
   settingsRowPaddingLeft: 20,
@@ -1140,14 +1146,12 @@ const META_FX = {
 } as const;
 
 // Иконки активных бустеров в верхнем левом углу боевого HUD (ТЗ C.3).
+// Размеры/паддинги синхронизированы с резервом раскладки BOOSTER_HUD_RESERVE.
 const BOOSTER_HUD = {
-  iconSize: 24,
-  minIconSize: 14,
+  ...BOOSTER_HUD_RESERVE,
   gap: 4,
-  padding: 3,
   radius: 10,
   backgroundAlpha: 0.58,
-  rowGapFromUtility: 1.6,
 } as const;
 
 // Визуал HUD-индикатора ветра (ui_ux.md §2): тёмная капсула под плашкой статуса,
@@ -1178,6 +1182,41 @@ const WIND_HUD = {
   textStroke: '#0c101a',
   textStrokeThickness: 3,
   shakeWavesPerCycle: 4,
+} as const;
+
+// Типографика блока «УГОЛ»/«СИЛА» в боевом HUD: тяжёлый Rubik 900/800, тёмная обводка
+// чисел и мягкая тень подписей, чтобы текст выглядел игровым и читался на телефоне.
+const AIM_HUD_TEXT = {
+  valueFontStyle: '900',
+  labelFontStyle: '800',
+  // Лёгкое расширение глифов по горизонтали (центр текста сохраняется).
+  valueScaleX: 1.06,
+  labelScaleX: 1.04,
+  // Трекинг в CSS px при controlScale = 1 (масштабируется в applyAimHudTextStyle).
+  valueLetterSpacing: 0.9,
+  labelLetterSpacing: 0.6,
+  // Тёмная обводка чисел в стиле ветра/огня; толщина зависит от controlScale.
+  valueStroke: '#0c101a',
+  valueStrokeThickness: 3,
+  valueMinStrokeThickness: 1.5,
+  // Мягкая тень подписей вместо толстой обводки, чтобы мелкие глифы не заплывали.
+  labelShadowColor: '#0c101a',
+  labelShadowOffsetY: 1,
+  labelShadowBlur: 2,
+  labelShadowPadding: 2,
+  // На самой узкой пилюле (360×640, ~34 px) расширение отключается, чтобы EN-подписи влезали.
+  wideBoostMinPillWidth: 40,
+  // +1 px к кеглю чисел на сенсорных телефонах, если пилюля это выдерживает (как у топлива).
+  valueBoostSize: 1,
+  valueBoostMaxBaseSize: 16,
+  // Подписи 9 px на пилюлях от 48 px; на 844×280 (~43 px) остаётся 8 px.
+  labelMinSize: 9,
+  labelMinSizePillWidth: 48,
+  // Знак градуса — отдельный текст сразу справа от цифр: зазор в CSS px при controlScale = 1
+  // (0 даёт естественный просвет за счёт боковых пробелов глифов) и страховочный отступ
+  // от правого края пилюли в design px.
+  degreeGap: 0,
+  degreePillInset: 1,
 } as const;
 
 // Визуал виртуальных стиков (Спринт 2): тёмные scrim-базы, светлая ручка, лёгкий акцент луча прицела.
@@ -1704,8 +1743,12 @@ export class GameScene extends Phaser.Scene {
   // Виртуальные стики (Спринт 2): левый — движение, правый — прицел. Мультитач по pointer.id.
   private leftStickPointer: Phaser.Input.Pointer | null = null;
   private rightStickPointer: Phaser.Input.Pointer | null = null;
+  /** Цель активного правого стика: прицел плавно ведётся к ней в handleAimInput. */
+  private rightStickAimTarget: { side: TurnSide; angle: number; power: number } | null = null;
   /** Смещение ручки от центра базы (CSS px) для активного левого стика. */
   private leftStickKnob = { x: 0, y: 0 };
+  /** Сырое ограниченное смещение ручки правого стика под пальцем (CSS px). */
+  private rightStickKnob = { x: 0, y: 0 };
   private leftStickGraphics: Phaser.GameObjects.Graphics | null = null;
   private rightStickGraphics: Phaser.GameObjects.Graphics | null = null;
 
@@ -1752,6 +1795,7 @@ export class GameScene extends Phaser.Scene {
 
   private hpGraphics!: Phaser.GameObjects.Graphics;
   private angleText!: Phaser.GameObjects.Text;
+  private angleDegreeText!: Phaser.GameObjects.Text;
   private powerText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
   private statusResolver: (() => string) | null = null;
@@ -2040,10 +2084,14 @@ export class GameScene extends Phaser.Scene {
     }
     const simDelta = delta * this.sceneTimeScale;
 
+    const projectileInFlight =
+      this.turn.state === TURN_STATE.PROJECTILE_SIM && this.hasActiveAttack();
     this.updateHpLag(simDelta);
     this.acidRenderer.update(simDelta);
     this.vfx.update(simDelta);
-    this.terrainRenderer.update(simDelta);
+    // Пока снаряд/бомбы в полёте, не перерисовываем крупную текстуру рельефа:
+    // подтёки кратеров догонят после приземления, не создавая загрузку GPU в полёте.
+    if (!projectileInFlight) this.terrainRenderer.update(simDelta);
     const dt = Math.min(simDelta / 1000, 0.05);
     this.ambientCritters.update(dt);
     this.updateTankVisuals(dt);
@@ -3194,8 +3242,8 @@ export class GameScene extends Phaser.Scene {
     const backdropBottom = view.bottom + BACKDROP_BLEED;
     if (
       !(
-        Math.abs(backdropTop - this.backdropBandTop) <= 0.5 &&
-        Math.abs(backdropBottom - this.backdropBandBottom) <= 0.5
+        Math.abs(backdropTop - this.backdropBandTop) <= BACKDROP_REDRAW_EPSILON_PX &&
+        Math.abs(backdropBottom - this.backdropBandBottom) <= BACKDROP_REDRAW_EPSILON_PX
       )
     ) {
       this.updateBackdrop({
@@ -3278,7 +3326,7 @@ export class GameScene extends Phaser.Scene {
     this.applyViewportLayout();
   }
 
-  /** Пересчитывает размер canvas (CSS-размер × DPR до 2) и синхронизирует раскладку. */
+  /** Пересчитывает размер canvas (CSS-размер × адаптивный DPR) и синхронизирует раскладку. */
   private refreshViewportSize(): void {
     if (!this.game || !this.scale) return;
     const canvas = this.game.canvas;
@@ -3286,13 +3334,11 @@ export class GameScene extends Phaser.Scene {
     const rect = parent?.getBoundingClientRect();
     const cssWidth = rect && rect.width > 0 ? rect.width : window.innerWidth;
     const cssHeight = rect && rect.height > 0 ? rect.height : window.innerHeight;
-    const dpr = clampDevicePixelRatio(window.devicePixelRatio || 1);
+    const dpr = clampRenderDpr(window.devicePixelRatio || 1, cssWidth, cssHeight);
     const pixelWidth = Math.max(1, Math.round(cssWidth * dpr));
     const pixelHeight = Math.max(1, Math.round(cssHeight * dpr));
     const changed =
-      this.scale.width !== pixelWidth ||
-      this.scale.height !== pixelHeight ||
-      this.viewport?.dpr !== dpr;
+      this.scale.width !== pixelWidth || this.scale.height !== pixelHeight;
     this.scale.zoom = 1 / dpr;
     if (changed) {
       // Scale.NONE: resize меняет буфер canvas и вызывает RESIZE → applyViewportLayout.
@@ -3363,7 +3409,14 @@ export class GameScene extends Phaser.Scene {
       touch: isCoarsePointer(),
       weaponRows: this.getPlayerWeaponRowCount(),
       visibleWorldWidth: metrics?.visibleWorldWidth ?? CAMERA_VIEW.width,
+      boosterCount: this.getHudBoosterCount(),
     });
+  }
+
+  /** Сколько иконок бустеров реально показано в верхнем левом углу HUD (для раскладки топлива). */
+  private getHudBoosterCount(): number {
+    if (this.isPvp || !this.meta) return 0;
+    return this.loadout?.activeBoosters.length ?? 0;
   }
 
   /** Число строк селектора: открытые пушки танка в мете, 3 базовые в legacy. */
@@ -3376,7 +3429,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private hudScaleKey(): string {
-    return `${this.hud.scale.toFixed(3)}|${this.hud.controlScale.toFixed(3)}|${this.hud.chromeIconButtons ? 'icons' : 'text'}`;
+    return `${this.hud.scale.toFixed(3)}|${this.hud.controlScale.toFixed(3)}|${this.hud.chromeIconButtons ? 'icons' : 'text'}|${this.hud.pauseWidth.toFixed(2)}|${this.hud.viewButtonWidth.toFixed(2)}`;
   }
 
   private updateHudForViewport(metrics: ViewportMetrics): void {
@@ -3388,6 +3441,7 @@ export class GameScene extends Phaser.Scene {
       touch: isCoarsePointer(),
       weaponRows: this.getPlayerWeaponRowCount(),
       visibleWorldWidth: metrics.visibleWorldWidth,
+      boosterCount: this.getHudBoosterCount(),
     });
     this.applyHudLayout();
   }
@@ -3418,14 +3472,12 @@ export class GameScene extends Phaser.Scene {
     this.refreshStatus();
     this.windText.setPosition(L.windCenterX, L.windTextY).setFontSize(L.windTextSize);
     this.utilityText.setPosition(L.hpLeftX, L.utilityY).setFontSize(L.utilitySize);
-    this.angleText.setPosition(L.anglePillX, L.aimValueY).setFontSize(L.aimValueSize);
-    this.powerText.setPosition(L.powerPillX, L.aimValueY).setFontSize(L.aimValueSize);
-    this.angleLabelText
-      .setPosition(L.anglePillX, L.aimLabelY)
-      .setFontSize(L.aimLabelSize);
-    this.powerLabelText
-      .setPosition(L.powerPillX, L.aimLabelY)
-      .setFontSize(L.aimLabelSize);
+    this.angleText.setPosition(L.anglePillX, L.aimValueY);
+    this.powerText.setPosition(L.powerPillX, L.aimValueY);
+    this.angleLabelText.setPosition(L.anglePillX, L.aimLabelY);
+    this.powerLabelText.setPosition(L.powerPillX, L.aimLabelY);
+    this.applyAimHudTextStyle();
+    this.layoutAngleDegree();
     this.fuelIcon
       .setPosition(L.fuelIconX, L.fuelIconY)
       .setDisplaySize(L.fuelIconSize, L.fuelIconSize);
@@ -3469,6 +3521,75 @@ export class GameScene extends Phaser.Scene {
     this.applyTextResolutionTo(this.hudRoot, this.desiredHudTextResolution());
   }
 
+  /** Стилизует тексты УГОЛ/СИЛА под текущую раскладку: Rubik 900/800, обводка, тень, трекинг. */
+  private applyAimHudTextStyle(): void {
+    const L = this.hud;
+    // На узкой пилюле (360×640) не расширяем текст, чтобы EN-подписи не выходили за край.
+    const compact = L.aimPillWidth < AIM_HUD_TEXT.wideBoostMinPillWidth;
+    const valueBoost =
+      !compact && L.aimValueSize <= AIM_HUD_TEXT.valueBoostMaxBaseSize
+        ? AIM_HUD_TEXT.valueBoostSize
+        : 0;
+    const labelSize =
+      L.aimPillWidth >= AIM_HUD_TEXT.labelMinSizePillWidth
+        ? Math.max(L.aimLabelSize, AIM_HUD_TEXT.labelMinSize)
+        : L.aimLabelSize;
+    const valueTracking = compact
+      ? 0
+      : Math.round(AIM_HUD_TEXT.valueLetterSpacing * L.controlScale * 10) / 10;
+    const labelTracking = compact
+      ? 0
+      : Math.round(AIM_HUD_TEXT.labelLetterSpacing * L.controlScale * 10) / 10;
+    const valueStrokeThickness = Math.max(
+      AIM_HUD_TEXT.valueMinStrokeThickness,
+      Math.round(AIM_HUD_TEXT.valueStrokeThickness * L.controlScale),
+    );
+    const valueScaleX = compact ? 1 : AIM_HUD_TEXT.valueScaleX;
+    const labelScaleX = compact ? 1 : AIM_HUD_TEXT.labelScaleX;
+
+    for (const text of [this.angleText, this.powerText, this.angleDegreeText]) {
+      text
+        .setFontSize(L.aimValueSize + valueBoost)
+        .setLetterSpacing(valueTracking)
+        .setStroke(AIM_HUD_TEXT.valueStroke, valueStrokeThickness)
+        .setScale(valueScaleX, 1);
+    }
+    for (const text of [this.angleLabelText, this.powerLabelText]) {
+      text
+        .setFontSize(labelSize)
+        .setLetterSpacing(labelTracking)
+        .setShadow(
+          0,
+          AIM_HUD_TEXT.labelShadowOffsetY,
+          AIM_HUD_TEXT.labelShadowColor,
+          AIM_HUD_TEXT.labelShadowBlur,
+        )
+        .setScale(labelScaleX, 1);
+    }
+  }
+
+  /**
+   * Ставит «°» отдельным текстом сразу справа от фактического правого края цифр,
+   * не сдвигая их центр. На сверхузкой пилюле сжимает по X только знак, не цифры.
+   */
+  private layoutAngleDegree(): void {
+    const L = this.hud;
+    if (!L || !this.angleDegreeText) return;
+    const gap = AIM_HUD_TEXT.degreeGap * L.controlScale;
+    const degreeLeft = this.angleText.x + this.angleText.displayWidth / 2 + gap;
+    const pillRight =
+      L.anglePillX + L.aimPillWidth / 2 - AIM_HUD_TEXT.degreePillInset * L.controlScale;
+    const baseScaleX = this.angleText.scaleX;
+    const naturalWidth = this.angleDegreeText.width * baseScaleX;
+    const available = pillRight - degreeLeft;
+    const fit =
+      naturalWidth > 0 && available < naturalWidth
+        ? Math.max(0, available / naturalWidth)
+        : 1;
+    this.angleDegreeText.setScale(baseScaleX * fit, 1);
+    this.angleDegreeText.setPosition(degreeLeft, this.angleText.y);
+  }
+
   private desiredHudTextResolution(): number {
     return Math.max(1, Math.min(2, Math.ceil(this.viewport?.dpr ?? 1)));
   }
@@ -3492,6 +3613,7 @@ export class GameScene extends Phaser.Scene {
       width: L.aimPillWidth,
       height: L.aimPillHeight,
       radius: L.aimPillRadius,
+      fill: UI.fuelPanel,
     });
     const power = createPill(this, {
       x: L.powerPillX,
@@ -3499,6 +3621,7 @@ export class GameScene extends Phaser.Scene {
       width: L.aimPillWidth,
       height: L.aimPillHeight,
       radius: L.aimPillRadius,
+      fill: UI.fuelPanel,
     });
     const fuel = createPill(this, {
       x: L.fuelPillX,
@@ -3698,6 +3821,7 @@ export class GameScene extends Phaser.Scene {
     this.hudPillAngle?.setVisible(!active);
     this.hudPillPower?.setVisible(!active);
     this.angleText?.setVisible(!active);
+    this.angleDegreeText?.setVisible(!active);
     this.powerText?.setVisible(!active);
     this.angleLabelText?.setVisible(!active);
     this.powerLabelText?.setVisible(!active);
@@ -3878,6 +4002,15 @@ export class GameScene extends Phaser.Scene {
     for (const layer of layers) {
       this.applyTextResolutionTo(layer.root, res);
     }
+    this.syncOverlayKeyboardHints();
+  }
+
+  /** Клавиатурные подсказки оверлеев скрываем на сенсорных устройствах. */
+  private syncOverlayKeyboardHints(): void {
+    const visible = !isCoarsePointer();
+    this.menuHintText?.setVisible(visible);
+    this.pauseHintText?.setVisible(visible);
+    this.settingsHintText?.setVisible(visible);
   }
 
   private desiredOverlayTextResolution(
@@ -3986,27 +4119,42 @@ export class GameScene extends Phaser.Scene {
       textStyle(L.utilitySize, UI.textMuted),
     );
 
+    const aimValueStyle = textStyle(L.aimValueSize, UI.textLight, {
+      fontStyle: AIM_HUD_TEXT.valueFontStyle,
+      stroke: AIM_HUD_TEXT.valueStroke,
+      strokeThickness: Math.max(
+        AIM_HUD_TEXT.valueMinStrokeThickness,
+        Math.round(AIM_HUD_TEXT.valueStrokeThickness * L.controlScale),
+      ),
+    });
+    const aimLabelStyle = textStyle(L.aimLabelSize, UI.textMuted, {
+      fontStyle: AIM_HUD_TEXT.labelFontStyle,
+      shadow: {
+        offsetX: 0,
+        offsetY: AIM_HUD_TEXT.labelShadowOffsetY,
+        color: AIM_HUD_TEXT.labelShadowColor,
+        blur: AIM_HUD_TEXT.labelShadowBlur,
+        fill: true,
+      },
+      padding: {
+        x: AIM_HUD_TEXT.labelShadowPadding,
+        y: AIM_HUD_TEXT.labelShadowPadding,
+      },
+    });
     this.angleText = this.add
-      .text(L.anglePillX, L.aimValueY, '', textStyle(L.aimValueSize, UI.textLight))
+      .text(L.anglePillX, L.aimValueY, '', aimValueStyle)
       .setOrigin(0.5, 0.5);
+    this.angleDegreeText = this.add
+      .text(L.anglePillX, L.aimValueY, '', aimValueStyle)
+      .setOrigin(0, 0.5);
     this.powerText = this.add
-      .text(L.powerPillX, L.aimValueY, '', textStyle(L.aimValueSize, UI.textLight))
+      .text(L.powerPillX, L.aimValueY, '', aimValueStyle)
       .setOrigin(0.5, 0.5);
     this.angleLabelText = this.add
-      .text(
-        L.anglePillX,
-        L.aimLabelY,
-        tr('УГОЛ', 'ANGLE'),
-        textStyle(L.aimLabelSize, UI.textMuted),
-      )
+      .text(L.anglePillX, L.aimLabelY, tr('УГОЛ', 'ANGLE'), aimLabelStyle)
       .setOrigin(0.5, 0.5);
     this.powerLabelText = this.add
-      .text(
-        L.powerPillX,
-        L.aimLabelY,
-        tr('СИЛА', 'POWER'),
-        textStyle(L.aimLabelSize, UI.textMuted),
-      )
+      .text(L.powerPillX, L.aimLabelY, tr('СИЛА', 'POWER'), aimLabelStyle)
       .setOrigin(0.5, 0.5);
     this.fuelIcon = SpriteFactory.createFuelIcon(this, L.fuelIconSize);
     this.fuelIcon.setPosition(L.fuelIconX, L.fuelIconY);
@@ -4035,6 +4183,7 @@ export class GameScene extends Phaser.Scene {
       this.windText,
       this.utilityText,
       this.angleText,
+      this.angleDegreeText,
       this.powerText,
       this.angleLabelText,
       this.powerLabelText,
@@ -4150,10 +4299,21 @@ export class GameScene extends Phaser.Scene {
     this.rightStickGraphics = null;
   }
 
-  /** Смещение ручки правого стика по текущему прицелу (угол/сила, в т.ч. после клавиатуры). */
+  /**
+   * Смещение ручки правого стика: пока палец держит стик — сырое ограниченное смещение
+   * под пальцем; в покое — по текущему прицелу (угол/сила, в т.ч. после клавиатуры).
+   */
   private getRightStickKnobOffset(): { x: number; y: number } {
     const L = this.hud;
     if (!L) return { x: 0, y: 0 };
+    if (this.rightStickPointer !== null) {
+      const clamped = clampStickOffset(
+        this.rightStickKnob.x,
+        this.rightStickKnob.y,
+        L.stickKnobTravel,
+      );
+      return { x: clamped.dx, y: clamped.dy };
+    }
     const side = this.getControlledSide();
     const limits = this.getSideAimLimits(side);
     const offset = stickOffsetFromAim(
@@ -5769,6 +5929,7 @@ export class GameScene extends Phaser.Scene {
     this.menuOverlay = this.createMenuOverlay();
     this.pauseOverlay = this.createPauseOverlay();
     this.settingsOverlay = this.createSettingsOverlay();
+    this.syncOverlayKeyboardHints();
   }
 
   private createOverlayLayer(depth: number): OverlayLayer {
@@ -6101,49 +6262,49 @@ export class GameScene extends Phaser.Scene {
       layer,
       cx,
       PAUSE_UI.resumeY,
-      OVERLAY_LAYOUT.pauseButtonWidth,
-      OVERLAY_LAYOUT.pauseButtonHeight,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
       tr('ПРОДОЛЖИТЬ', 'RESUME'),
       true,
       () => this.resumeFromPause(),
       PAUSE_UI.buttonFontSize,
-      OVERLAY_LAYOUT.pauseButtonRadius,
+      PAUSE_UI.buttonRadius,
     );
     this.pauseRestartButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.restartY,
-      OVERLAY_LAYOUT.pauseButtonWidth,
-      OVERLAY_LAYOUT.pauseButtonHeight,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
       tr('ЗАНОВО', 'RESTART'),
       false,
       () => this.restartFromPause(),
       PAUSE_UI.buttonFontSize,
-      OVERLAY_LAYOUT.pauseButtonRadius,
+      PAUSE_UI.buttonRadius,
     );
     this.pauseSettingsButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.settingsY,
-      OVERLAY_LAYOUT.pauseButtonWidth,
-      OVERLAY_LAYOUT.pauseButtonHeight,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
       tr('НАСТРОЙКИ', 'SETTINGS'),
       false,
       () => this.openSettingsFromPause(),
       PAUSE_UI.buttonFontSize,
-      OVERLAY_LAYOUT.pauseButtonRadius,
+      PAUSE_UI.buttonRadius,
     );
     this.pauseExitButton = this.addOverlayButton(
       layer,
       cx,
       PAUSE_UI.exitY,
-      OVERLAY_LAYOUT.pauseButtonWidth,
-      OVERLAY_LAYOUT.pauseButtonHeight,
+      PAUSE_UI.buttonWidth,
+      PAUSE_UI.buttonHeight,
       tr('ВЫХОД', 'EXIT'),
       false,
       () => this.exitToMenuFromPause(),
       PAUSE_UI.buttonFontSize,
-      OVERLAY_LAYOUT.pauseButtonRadius,
+      PAUSE_UI.buttonRadius,
     );
     this.pauseHintText = this.addOverlayText(
       layer,
@@ -6398,6 +6559,7 @@ export class GameScene extends Phaser.Scene {
     this.settingsTitleText?.setText(tr('НАСТРОЙКИ', 'SETTINGS'));
     this.settingsBackButton?.setLabel(tr('НАЗАД', 'BACK'));
     this.settingsHintText?.setText(tr('Esc — назад', 'Esc — back'));
+    this.syncOverlayKeyboardHints();
     this.updateSettingsHud();
     this.updateLevelInfoTexts();
 
@@ -7181,7 +7343,10 @@ export class GameScene extends Phaser.Scene {
     this.updateStickVisuals();
   }
 
-  /** Правый стик: направление → угол (с клампом оружия), длина → сила; прицел сохраняется после отпускания. */
+  /**
+   * Правый стик: направление → цель угла (с клампом оружия), длина → цель силы;
+   * ручка под пальцем повторяет сырое смещение, а прицел плавно ведётся к цели в handleAimInput.
+   */
   private updateRightStickFromPointer(pointer: Phaser.Input.Pointer): void {
     const L = this.hud;
     if (!L) return;
@@ -7191,7 +7356,7 @@ export class GameScene extends Phaser.Scene {
       css.y - L.rightStickY,
       L.stickKnobTravel,
     );
-    // Ручка визуально всегда отражает фактический прицел (после клампа угла/силы и в мёртвой зоне).
+    this.rightStickKnob = { x: clamped.dx, y: clamped.dy };
     // В туториале стик доступен на шаге наведения; уже зажатый палец доигрывает прицел и на шаге огня.
     const tutorialAllowsAim =
       this.tutorialState === null ||
@@ -7212,14 +7377,52 @@ export class GameScene extends Phaser.Scene {
       if (aim) {
         // Активное прицеливание после осмотра карты мягко возвращает камеру к танку.
         this.cameraController?.onAimStart();
-        this.setSideAngle(side, aim.angle);
-        this.setSidePower(side, aim.power);
+        // Цель обновляется сразу, а угол/сила плавно догоняют её в handleAimInput.
+        this.rightStickAimTarget = { side, angle: aim.angle, power: aim.power };
       }
     }
     this.updateStickVisuals();
     if (this.tutorialState && this.tutorialState.step === TUTORIAL_STEP.AIM) {
       this.handleTutorialAimInput('stick');
     }
+  }
+
+  /**
+   * Покадровое плавное ведение прицела к цели активного правого стика: угол —
+   * экспоненциально с пределом угловой скорости, сила — экспоненциально; оба в лимитах оружия.
+   */
+  private applyRightStickAim(dt: number): boolean {
+    if (!this.isPlayerControl()) return false;
+    const target = this.rightStickAimTarget;
+    if (!target) return false;
+    const side = this.getControlledSide();
+    if (target.side !== side) {
+      this.rightStickAimTarget = null;
+      return false;
+    }
+    const limits = this.getSideAimLimits(side);
+    const currentAngle = clampElevation(this.getSideAngle(side), limits);
+    const currentPower = Phaser.Math.Clamp(
+      this.getSidePower(side),
+      AIM.minPower,
+      AIM.maxPower,
+    );
+    const desiredAngle = smoothElevationExpDeg(
+      currentAngle,
+      target.angle,
+      AIM.stickAimLerp,
+      dt,
+      limits,
+    );
+    const angle = limitRate(currentAngle, desiredAngle, AIM.stickMaxAngleSpeed, dt);
+    const power = Phaser.Math.Clamp(
+      approachExp(currentPower, target.power, AIM.stickPowerLerp, dt),
+      AIM.minPower,
+      AIM.maxPower,
+    );
+    this.setSideAngle(side, angle);
+    this.setSidePower(side, power);
+    return true;
   }
 
   /** Отпускает левый стик: движение немедленно прекращается, ручка возвращается в центр. */
@@ -7233,10 +7436,12 @@ export class GameScene extends Phaser.Scene {
     if (wasActive) this.updateStickVisuals();
   }
 
-  /** Отпускает правый стик: прицел сохраняется, ручка остаётся на текущем угле/силе. */
+  /** Отпускает правый стик: прицел фиксируется на текущем угле/силе, ручка возвращается к прицелу. */
   private releaseRightStick(): void {
     const wasActive = this.rightStickPointer !== null;
     this.rightStickPointer = null;
+    this.rightStickAimTarget = null;
+    this.rightStickKnob = { x: 0, y: 0 };
     if (wasActive) this.updateStickVisuals();
   }
 
@@ -7773,7 +7978,8 @@ export class GameScene extends Phaser.Scene {
       tutorialStep === TUTORIAL_STEP.FIRE ||
       tutorialStep === TUTORIAL_STEP.COMPLETED
     ) {
-      // На шаге выстрела прицел зафиксирован (наводим только стиком/клавиатурой на шаге aim).
+      // На шаге выстрела прицел зафиксирован клавиатурой; уже зажатый стик плавно доигрывает цель.
+      if (tutorialStep === TUTORIAL_STEP.FIRE) this.applyRightStickAim(dt);
       return;
     }
 
@@ -7788,6 +7994,8 @@ export class GameScene extends Phaser.Scene {
     let power = this.getSidePower(side);
     // Горизонталь зеркалируется по facing: у P2 «влево» (к врагу) поднимает ствол.
     const axis = (right ? 1 : 0) - (left ? 1 : 0);
+    // Активный правый стик плавно ведёт прицел к цели; клавиатура при одновременном вводе приоритетнее.
+    if (axis === 0 && !up && !down && this.applyRightStickAim(dt)) return;
     if (axis !== 0) {
       angle = stepElevationByInput(angle, axis, sideFacing(side), dt, limits);
     } else {
@@ -7808,8 +8016,10 @@ export class GameScene extends Phaser.Scene {
     const side = this.getControlledSide();
     const angle = this.getSideDisplayElevation(side);
     const power = this.getSidePower(side);
-    this.angleText.setText(formatElevationLabel(angle));
+    this.angleText.setText(formatElevationValue(angle));
+    this.angleDegreeText.setText(ELEVATION_DEGREE_SUFFIX);
     this.powerText.setText(`${Math.round(power)}`);
+    this.layoutAngleDegree();
     this.drawPowerScaleHud();
     // Ручка правого стика в покое отражает текущий угол/силу (в т.ч. после клавиатуры).
     this.updateRightStickVisual();
@@ -8873,11 +9083,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateProjectiles(dt: number): void {
-    if (this.projectiles.length === 0) return;
-    const snapshot = [...this.projectiles];
-    for (const projectile of snapshot) {
-      if (!this.projectiles.includes(projectile)) continue;
+    // Без копии массива каждый кадр: если текущий снаряд убран (взрыв/мина/промах),
+    // следующий сдвигается на его место и обрабатывается без пропуска.
+    let index = 0;
+    while (index < this.projectiles.length) {
+      const projectile = this.projectiles[index];
       this.updateSingleProjectile(projectile, dt);
+      if (this.projectiles[index] === projectile) index += 1;
     }
   }
 
@@ -13460,14 +13672,14 @@ export class GameScene extends Phaser.Scene {
 
   /** Каждый кадр перерисовывает треугольники и подписи P1/P2 над живыми танками. */
   private drawPvpTankMarkers(): void {
-    const g = this.pvpMarkersGraphics;
-    if (!g) return;
-    g.clear();
     if (!this.isPvp) {
       this.pvpMarkerP1Text?.setVisible(false);
       this.pvpMarkerP2Text?.setVisible(false);
       return;
     }
+    const g = this.pvpMarkersGraphics;
+    if (!g) return;
+    g.clear();
     const half = PVP_HUD_FX.markerTriangleHalf;
     const height = PVP_HUD_FX.markerTriangleHeight;
     for (const side of ['player', 'enemy'] as const) {

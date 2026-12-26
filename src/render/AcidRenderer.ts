@@ -7,6 +7,7 @@ import type Phaser from 'phaser';
 import { GAME, VERTICAL_BLEED, WORLD_WIDTH } from '../game/constants';
 import type { BiomeLiquidPalette } from '../game/biomesConfig';
 import { DEPTH, THEME } from '../ui/theme';
+import { RedrawThrottle } from './redrawThrottle';
 
 /** Параметры отрисовки и анимации кислоты. */
 const ACID_ART = {
@@ -50,6 +51,9 @@ const ACID_ART = {
   deepDepthOffset: 0.5,
   // Ограничение шага времени, чтобы после сворачивания вкладки волна не прыгала.
   maxDtMs: 100,
+  // Троттлинг перерисовки CanvasTexture: ~30 Гц вместо каждого кадра (на 60/120 Гц).
+  // Время wave/пузырьков идёт по elapsedMs каждый кадр, поэтому скорость волны не меняется.
+  redrawIntervalMs: 33,
 } as const;
 
 const TAU = Math.PI * 2;
@@ -117,6 +121,7 @@ export class AcidRenderer {
   private readonly bubbles: AcidBubble[];
   private readonly colors: AcidColors;
   private readonly belowBody: Phaser.GameObjects.Graphics;
+  private readonly redrawThrottle = new RedrawThrottle(ACID_ART.redrawIntervalMs);
   private raisePx = 0;
   private elapsedMs = 0;
   private destroyed = false;
@@ -227,10 +232,12 @@ export class AcidRenderer {
     g.fillRect(0, imageBottom - 1, this.width, deepBottom - imageBottom + 1);
   }
 
-  /** Продвигает анимацию волны/пузырьков на dtMs и перерисовывает полосу. */
+  /** Продвигает анимацию волны/пузырьков на dtMs и перерисовывает полосу (~30 Гц). */
   update(dtMs: number): void {
     if (this.destroyed || !Number.isFinite(dtMs) || dtMs <= 0) return;
-    this.elapsedMs += Math.min(dtMs, ACID_ART.maxDtMs);
+    const stepMs = Math.min(dtMs, ACID_ART.maxDtMs);
+    this.elapsedMs += stepMs;
+    if (this.redrawThrottle.push(stepMs) <= 0) return;
     this.draw();
     this.texture.refresh();
   }

@@ -161,9 +161,9 @@ test('applyAimError: нулевая ошибка, амплитуды, округ
   assert.equal(highAngle.angle, AI.maxAngle);
   assert.equal(highAngle.power, AI.maxPower);
 
-  // Clamp хитскана: AIM.minAngleHitscan..AIM.maxAngle (отрицательный угол разрешён).
+  // Clamp хитскана: AIM.minAngleHitscan..AIM.maxAngle (отрицательный угол до -30°).
   const hitscanWeapon = { category: 'hitscan' };
-  const hitscanLow = applyAimError(-20, 50, aggressor, 0, { weapon: hitscanWeapon, random: () => 0 });
+  const hitscanLow = applyAimError(-45, 50, aggressor, 0, { weapon: hitscanWeapon, random: () => 0 });
   assert.equal(hitscanLow.angle, AIM.minAngleHitscan);
   assert.ok(hitscanLow.angle < 0);
   const hitscanHigh = applyAimError(84, 50, aggressor, 0, { weapon: hitscanWeapon, random: () => 1 });

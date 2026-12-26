@@ -128,10 +128,10 @@ test('aimFromStick: направление → угол с клампом, дл�
   assert.equal(aimFromStick(radius * dz, 0, opts), null);
   assert.equal(aimFromStick(0, -radius * dz, opts), null);
 
-  // Полное отклонение вправо: направление 0°, но minAngle=5° зажимает угол.
+  // Полное отклонение вправо: направление 0°, внутри диапазона -30..85 — угол 0°.
   const right = aimFromStick(radius * 2, 0, opts);
   assert.ok(right);
-  assertClose(right.angle, AIM.minAngle);
+  assertClose(right.angle, 0);
   assert.equal(right.power, AIM.maxPower);
   assertClose(right.magnitude, 1);
 
@@ -145,10 +145,15 @@ test('aimFromStick: направление → угол с клампом, дл�
   const up = aimFromStick(0, -radius * 2, opts);
   assert.ok(up);
   assertClose(up.angle, AIM.maxAngle);
-  // Вниз-вправо -30° зажимается minAngle (5°) для баллистики.
-  const down = aimFromStick(radius, radius * 0.577, opts);
+  // Вниз-вправо ровно -30° — допустимая нижняя граница прицела.
+  const down30 = aimFromStick(radius * 2, radius * 2 * Math.tan(Math.PI / 6), opts);
+  assert.ok(down30);
+  assertClose(down30.angle, -30, 1e-6, 'вниз-вправо -30°');
+  // Вниз-вправо круче -30° зажимается minAngle (-30°) для баллистики.
+  const down = aimFromStick(radius, radius * 2, opts);
   assert.ok(down);
   assertClose(down.angle, AIM.minAngle, 1e-6, 'вниз-вправо клампится в minAngle');
+  assert.ok(down.angle < 0 && AIM.minAngle === -30);
 
   // Половина хода после мёртвой зоны → средняя сила (округление).
   const halfRadius = radius * (dz + (1 - dz) * 0.5);
@@ -163,7 +168,7 @@ test('aimFromStick: направление → угол с клампом, дл�
   assert.ok(tiny);
   assert.equal(tiny.power, AIM.minPower);
 
-  // Хитскан (дробовик): отрицательный minAngle позволяет целиться чуть вниз.
+  // Хитскан (дробовик): тот же отрицательный minAngle -30° позволяет целиться вниз.
   const hitscanOpts = { ...opts, minAngle: AIM.minAngleHitscan };
   const below = aimFromStick(radius * 2, radius * 0.4, hitscanOpts);
   assert.ok(below);
@@ -191,6 +196,24 @@ test('aimFromStick: направление → угол с клампом, дл�
   assert.ok(broken);
   assert.ok(Number.isFinite(broken.angle) && Number.isFinite(broken.power));
   assert.equal(aimFromStick(Number.NaN, 1, opts), null);
+});
+
+test('aimFromStick: увеличенная мёртвая зона 0.2 гасит дрожание пальца у центра', () => {
+  const radius = AIM_OPTS.maxRadius;
+  assert.ok(VIRTUAL_STICK.deadZone >= 0.2 && VIRTUAL_STICK.deadZone <= 0.22);
+  // Небольшой перекос пальца внутри мёртвой зоны не меняет прицел.
+  for (const [dx, dy] of [
+    [radius * 0.18, 0],
+    [0, -radius * 0.18],
+    [radius * 0.12, radius * 0.12],
+  ]) {
+    assert.equal(aimFromStick(dx, dy, AIM_OPTS), null);
+  }
+  // За пределами мёртвой зоны прицел снова реагирует.
+  const out = aimFromStick(radius * 0.24, 0, AIM_OPTS);
+  assert.ok(out);
+  assertClose(out.angle, 0, 1e-6, 'вправо → угол на горизонте 0°');
+  assert.ok(out.power > AIM.minPower && out.power < AIM.maxPower);
 });
 
 test('stickOffsetFromAim: ручка отражает текущий прицел и обратим для допустимых значений', () => {
@@ -237,12 +260,21 @@ test('stickOffsetFromAim: ручка отражает текущий прице�
   assertClose(hitscanState.angle, -10, 1e-6);
   assert.equal(hitscanState.power, 70);
 
+  // Баллистика вниз на -30°: ручка ниже горизонтали, round-trip сохраняет угол и силу.
+  const deepDown = stickOffsetFromAim(-30, 70, opts);
+  assert.ok(deepDown.dx > 0 && deepDown.dy > 0, '-30° — ручка вправо-вниз');
+  const deepDownState = aimFromStick(deepDown.dx, deepDown.dy, opts);
+  assert.ok(deepDownState);
+  assertClose(deepDownState.angle, -30, 1e-6, 'round-trip -30°');
+  assert.equal(deepDownState.power, 70);
+
   // Угол/сила вне диапазона и мусор зажимаются, ручка не улетает за базу.
   const clamped = stickOffsetFromAim(999, 999, opts);
   assertClose(Math.hypot(clamped.dx, clamped.dy), radius, 1e-6);
   const low = stickOffsetFromAim(-999, -999, opts);
   assert.ok(Math.hypot(low.dx, low.dy) <= radius * VIRTUAL_STICK.deadZone + 1e-6);
-  assert.ok(low.dy < 0, 'minAngle=5° — ручка чуть выше горизонтали');
+  assert.ok(low.dx > 0 && low.dy > 0, 'minAngle=-30° — ручка ниже горизонтали вправо');
+  assert.ok(low.dy > 0, 'отрицательный минимум больше не держит ручку выше горизонтали');
   const garbage = stickOffsetFromAim(Number.NaN, Number.NaN, opts);
   assert.ok(Number.isFinite(garbage.dx) && Number.isFinite(garbage.dy));
   const zeroRadius = stickOffsetFromAim(50, 50, { ...opts, maxRadius: 0 });
@@ -260,13 +292,13 @@ test('aimFromStick/stickOffsetFromAim: P2 (facing −1) зеркален P1, р�
   assert.ok(p1UpRight);
   assertClose(p1UpRight.angle, p2UpLeft.angle, 1e-9, 'зеркальность P1/P2');
 
-  // P2: влево (к врагу) → минимум, вправо (от врага) → максимум, вверх → максимум.
+  // P2: влево (к врагу) → 0° на горизонте, вправо (от врага) → максимум, вверх → максимум.
   const p2Left = aimFromStick(-radius * 2, 0, { ...AIM_OPTS, facing: -1 });
   assert.ok(p2Left);
-  assertClose(p2Left.angle, AIM.minAngle, 1e-9, 'P2 влево → min');
+  assertClose(p2Left.angle, 0, 1e-9, 'P2 влево → 0');
   const p1Right = aimFromStick(radius * 2, 0, AIM_OPTS);
   assert.ok(p1Right);
-  assertClose(p1Right.angle, AIM.minAngle, 1e-9, 'P1 вправо → min');
+  assertClose(p1Right.angle, 0, 1e-9, 'P1 вправо → 0');
   const p2Right = aimFromStick(radius * 2, 0, { ...AIM_OPTS, facing: -1 });
   assert.ok(p2Right);
   assertClose(p2Right.angle, AIM.maxAngle, 1e-9, 'P2 вправо → max');
@@ -279,6 +311,14 @@ test('aimFromStick/stickOffsetFromAim: P2 (facing −1) зеркален P1, р�
   const p2Down = aimFromStick(0, radius * 2, { ...AIM_OPTS, facing: -1 });
   assert.ok(p2Down);
   assertClose(p2Down.angle, AIM.minAngle, 1e-9, 'P2 вниз → min');
+  // P2 вниз-влево (к врагу ниже горизонта) на -30°.
+  const p2Down30 = aimFromStick(
+    -radius * 2,
+    radius * 2 * Math.tan(Math.PI / 6),
+    { ...AIM_OPTS, facing: -1 },
+  );
+  assert.ok(p2Down30);
+  assertClose(p2Down30.angle, -30, 1e-6, 'P2 вниз-влево -30°');
 
   // Зеркальность для произвольных направлений: dx у P2 противоположен dx у P1.
   for (const [dx, dy] of [
@@ -296,7 +336,7 @@ test('aimFromStick/stickOffsetFromAim: P2 (facing −1) зеркален P1, р�
     assertClose(p2.y, p1.y, 1e-9);
   }
 
-  // Хитскан P2: чуть вниз-влево (к врагу ниже горизонта) даёт отрицательный угол, кламп -15.
+  // Хитскан P2: чуть вниз-влево (к врагу ниже горизонта) даёт отрицательный угол, кламп -30°.
   const p2Hitscan = aimFromStick(-radius, radius * 0.2, {
     ...AIM_OPTS,
     minAngle: AIM.minAngleHitscan,

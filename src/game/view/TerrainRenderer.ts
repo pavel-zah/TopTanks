@@ -9,6 +9,7 @@ import type { DirtyCells, TerrainCell, TerrainMask } from '../core/terrainMask';
 import { DEPTH, THEME } from '../../ui/theme';
 import type { BiomeTerrainPalette } from '../biomesConfig';
 import type { ExplosionElement } from '../core/combatJuice';
+import { RedrawThrottle } from '../../render/redrawThrottle';
 import {
   buildDripPoints,
   createCraterDripPlan,
@@ -106,6 +107,9 @@ const TERRAIN_ART = {
   craterBumpScaleMin: 0.84,
   craterBumpScaleMax: 1.16,
   craterRegionExtra: 2,
+  // Троттлинг обновления декалей-подтёков (~30 Гц): крупная текстура рельефа
+  // не загружается в GPU чаще, чем нужно для дискретных шагов анимации.
+  decalUpdateIntervalMs: 33,
 } as const;
 
 // Веса скользящего среднего по колонкам (радиус 2 -> окно 5 колонок = 20 px).
@@ -179,6 +183,7 @@ export class TerrainRenderer {
   private readonly rockPattern: CanvasPattern | null;
   private readonly colors: TerrainColors;
   private readonly decals: TerrainDecal[] = [];
+  private readonly decalThrottle = new RedrawThrottle(TERRAIN_ART.decalUpdateIntervalMs);
   private destroyed = false;
 
   constructor(
@@ -206,8 +211,8 @@ export class TerrainRenderer {
     this.groundPattern = this.context.createPattern(this.createGroundPattern(), 'repeat');
     this.rockPattern = this.context.createPattern(this.createRockPattern(), 'repeat');
 
-    // Тёмная земляная подложка за рельефом: кратеры (destination-out) открывают её,
-    // а ниже дна мира она продолжает грунт до GAME.height + VERTICAL_BLEED.ground.
+    // Тёмная подложка только в глубокой зоне (от rockTopY и ниже): кратеры выше
+    // каменного пояса (destination-out) остаются прозрачными и открывают фон/небо.
     this.underlayImage = this.createUnderlayTexture();
 
     this.image = scene.add
@@ -243,16 +248,21 @@ export class TerrainRenderer {
 
   /**
    * Продвигает анимации подтёков (drips) и обновляет CanvasTexture только на смене
-   * шага (10–15 обновлений на кратер). Во время hitstop/паузы не вызывается — замирает.
+   * шага (10–15 обновлений на кратер), не чаще ~30 Гц (decalUpdateIntervalMs).
+   * Во время hitstop/паузы/полёта снаряда не вызывается — замирает.
    */
   update(deltaMs: number): void {
-    if (this.destroyed || this.decals.length === 0) return;
-    if (!(deltaMs > 0) || !Number.isFinite(deltaMs)) return;
+    if (this.destroyed || this.decals.length === 0) {
+      this.decalThrottle.reset();
+      return;
+    }
+    const stepMs = this.decalThrottle.push(deltaMs);
+    if (stepMs <= 0) return;
     let textureDirty = false;
     for (const decal of this.decals) {
       if (!decal.animating) continue;
       const duration = decal.plan.durationMs;
-      const nextElapsed = Math.min(duration, decal.elapsedMs + deltaMs);
+      const nextElapsed = Math.min(duration, decal.elapsedMs + stepMs);
       const frame = dripFrameAt(decal.plan, nextElapsed);
       const frameChanged = frame.step !== decal.frame || frame.complete;
       decal.elapsedMs = nextElapsed;
@@ -284,8 +294,9 @@ export class TerrainRenderer {
   }
 
   /**
-   * Статичная непрозрачная подложка (DEPTH.TERRAIN - 0.5): тёмный грунт от сглаженного
-   * силуэта поверхности вниз плюс сплошная полоса от rockTopY до GAME.height + запас.
+   * Статичная непрозрачная подложка (DEPTH.TERRAIN - 0.5): сплошная тёмная полоса
+   * от rockTopY до GAME.height + запас. Выше неё подложки нет, поэтому вырезы
+   * кратеров в грунте прозрачны и показывают небо/фон.
    */
   private createUnderlayTexture(): Phaser.GameObjects.Image {
     const key = TERRAIN_RENDER.underlayTextureKey;
@@ -305,11 +316,8 @@ export class TerrainRenderer {
     gradient.addColorStop(1, mixHex(earth, '#000000', 0.82));
     ctx.fillStyle = gradient;
 
-    const surface = this.computeSurface();
-    for (const run of surface.runs) {
-      this.traceGroundPath(ctx, surface.heights, run.start, run.end, fullHeight);
-      ctx.fill();
-    }
+    // Только глубокая подложка: без заливки по силуэту поверхности, чтобы
+    // destination-out кратеров выше rockTopY не показывал тёмные пятна.
     const bandTop = Math.min(mask.rockTopY, fullHeight);
     ctx.fillRect(0, bandTop, mask.width, Math.max(0, fullHeight - bandTop));
     texture.refresh();

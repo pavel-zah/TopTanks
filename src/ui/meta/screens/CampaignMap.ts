@@ -48,17 +48,54 @@ import {
 
 // --- Геометрия карты (px внутри скролл-контейнера) ---------------------------
 
-const MAP_PADDING_TOP = 116;
-const MAP_PADDING_BOTTOM = 190;
-const MAP_ROW_SPACING = 108;
+interface MapGeometry {
+  paddingTop: number;
+  paddingBottom: number;
+  rowSpacing: number;
+  anchorRatio: number;
+  height: number;
+}
+
 const MAP_X_AMPLITUDE_RATIO = 0.3;
 const MAP_X_WAVE_FREQUENCY = 0.95;
 const MAP_NODE_EDGE_MARGIN = 34;
 const MAP_SIDE_GAP = 12;
 const MAP_TANK_WIDTH = 82;
 const MAP_TANK_BOTTOM_OFFSET = 2;
-const MAP_HEIGHT =
-  MAP_PADDING_TOP + (CAMPAIGN_TOTAL_LEVELS - 1) * MAP_ROW_SPACING + MAP_PADDING_BOTTOM;
+
+function createMapGeometry(
+  paddingTop: number,
+  paddingBottom: number,
+  rowSpacing: number,
+  anchorRatio: number,
+): MapGeometry {
+  return {
+    paddingTop,
+    paddingBottom,
+    rowSpacing,
+    anchorRatio,
+    height: paddingTop + (CAMPAIGN_TOTAL_LEVELS - 1) * rowSpacing + paddingBottom,
+  };
+}
+
+// Десктоп и портрет: прежняя геометрия (116 + 29*108 + 190 = 3438px).
+const MAP_GEOMETRY_DESKTOP = createMapGeometry(116, 190, 108, 0.55);
+// Компактный ландшафт (max-height: 480px): 100 + 29*76 + 96 = 2400px.
+const MAP_GEOMETRY_COMPACT = createMapGeometry(100, 96, 76, 0.45);
+// Очень низкий ландшафт (max-height: 350px, landscape): 47 + 29*67 + 76 = 2066px.
+const MAP_GEOMETRY_TIGHT = createMapGeometry(47, 76, 67, 0.45);
+
+function resolveMapGeometry(): MapGeometry {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(max-height: 350px) and (orientation: landscape)').matches) {
+      return MAP_GEOMETRY_TIGHT;
+    }
+    if (window.matchMedia('(max-height: 480px)').matches) {
+      return MAP_GEOMETRY_COMPACT;
+    }
+  }
+  return MAP_GEOMETRY_DESKTOP;
+}
 
 const TRAVEL_DURATION_MS = 1100;
 const TRAVEL_HOLD_MS = 220;
@@ -1175,54 +1212,71 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-screen {
     --tt-map-rail-left: clamp(122px, 17vw, 146px);
     --tt-map-rail-right: clamp(126px, 18vw, 154px);
+    --tt-map-top-size: clamp(46px, min(12.6vh, 5.8vw), 52px);
     gap: 5px;
   }
-  .tt-map-topbar { gap: 6px; min-height: 46px; }
+  .tt-map-topbar { gap: 6px; min-height: var(--tt-map-top-size); }
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 6px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn,
   .tt-map-fullscreen.tt-btn {
-    width: 46px;
-    min-height: 46px;
-    height: 46px;
+    width: var(--tt-map-top-size);
+    min-height: var(--tt-map-top-size);
+    height: var(--tt-map-top-size);
     border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
   .tt-map-sound .tt-btn__icon svg,
-  .tt-map-fullscreen .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-fullscreen .tt-btn__icon svg {
+    width: calc(var(--tt-map-top-size) * 0.53);
+    height: calc(var(--tt-map-top-size) * 0.53);
+  }
   .tt-xp-badge {
-    min-height: 46px;
+    min-height: var(--tt-map-top-size);
     padding: 4px 12px 4px 5px;
     gap: 6px;
   }
-  .tt-xp-badge__star { width: 32px; height: 32px; }
-  .tt-xp-badge__level { font-size: 16px; }
-  .tt-xp-badge .tt-progress { width: 76px; height: 10px; border-radius: 5px; }
+  .tt-xp-badge__star {
+    width: calc(var(--tt-map-top-size) * 0.7);
+    height: calc(var(--tt-map-top-size) * 0.7);
+  }
+  .tt-xp-badge__level { font-size: clamp(16px, calc(var(--tt-map-top-size) * 0.36), 18px); }
+  .tt-xp-badge .tt-progress {
+    width: clamp(76px, calc(var(--tt-map-top-size) * 1.75), 88px);
+    height: 10px;
+    border-radius: 5px;
+  }
   .tt-xp-badge .tt-dot { width: 18px; height: 18px; top: -5px; right: 0; }
 
   .tt-map-currency .tt-currency-pill {
-    min-height: 42px;
+    min-height: calc(var(--tt-map-top-size) - 4px);
     padding: 3px 14px 3px 6px;
     gap: 6px;
-    font-size: 20px;
+    font-size: clamp(20px, calc(var(--tt-map-top-size) * 0.43), 22px);
   }
   .tt-map-currency .tt-currency-pill__icon,
-  .tt-map-currency .tt-currency-pill__icon svg { width: 26px; height: 26px; }
+  .tt-map-currency .tt-currency-pill__icon svg {
+    width: calc(var(--tt-map-top-size) * 0.57);
+    height: calc(var(--tt-map-top-size) * 0.57);
+  }
   .tt-map-plus {
-    width: 30px;
-    height: 30px;
+    width: clamp(30px, calc(var(--tt-map-top-size) * 0.66), 34px);
+    height: clamp(30px, calc(var(--tt-map-top-size) * 0.66), 34px);
     margin-left: 3px;
     border-radius: 8px;
   }
-  .tt-map-plus svg { width: 15px; height: 15px; }
+  .tt-map-plus svg {
+    width: clamp(15px, calc(var(--tt-map-top-size) * 0.34), 18px);
+    height: clamp(15px, calc(var(--tt-map-top-size) * 0.34), 18px);
+  }
 
   /* Боковые рельсы: равномерное распределение кнопок по высоте сцены,
      минимальный зазор между соседями гарантирован flex-gap. */
   .tt-map-left,
   .tt-map-right {
-    gap: clamp(6px, 2vh, 12px);
-    padding: clamp(3px, 1.4vh, 7px) 0;
+    gap: clamp(5px, 1.8vh, 10px);
+    padding: clamp(2px, 1vh, 6px) 0;
     justify-content: space-between;
   }
   .tt-map-rail-group { display: contents; }
@@ -1232,7 +1286,7 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-play-wrap { flex: 0 0 auto; }
   .tt-map-side-btn,
   .tt-map-chest,
-  .tt-map-hangar-btn { --tt-prop-art-size: clamp(52px, 14vh, 64px); }
+  .tt-map-hangar-btn { --tt-prop-art-size: clamp(56px, 19vh, 82px); }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
   .tt-map-hangar-btn .tt-dot { width: 16px; height: 16px; top: -2px; right: 0; }
@@ -1277,48 +1331,57 @@ const CAMPAIGN_MAP_CSS = `
     letter-spacing: 0;
   }
 
-  .tt-map-node { width: 54px; height: 48px; }
-  .tt-map-node__num { font-size: 24px; }
-  .tt-map-node.is-current { width: 60px; height: 52px; }
-  .tt-map-node.is-current .tt-map-node__num { bottom: 4px; font-size: 18px; }
-  .tt-map-node__flag {
-    top: -15px;
-    width: 26px;
-    height: 26px;
-    margin-left: -13px;
+  .tt-map-node { width: 46px; height: 42px; border-radius: 10px; }
+  /* Невидимая зона нажатия: на 844x280 визуальный узел 44x38, хит-зона 50x44. */
+  .tt-map-node::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
   }
-  .tt-map-node__flag svg { width: 26px; height: 26px; }
-  .tt-map-node__badge { width: 24px; height: 24px; border-radius: 6px; }
-  .tt-map-node__badge svg { width: 14px; height: 14px; }
-  .tt-map-node__badge--boss { top: -9px; right: -9px; }
-  .tt-map-node__badge--gift { right: -9px; bottom: -9px; }
+  .tt-map-node__num { font-size: 20px; }
+  .tt-map-node.is-current { width: 50px; height: 46px; }
+  .tt-map-node.is-current .tt-map-node__num { bottom: 3px; font-size: 16px; }
+  .tt-map-node__flag {
+    top: -11px;
+    width: 22px;
+    height: 22px;
+    margin-left: -11px;
+  }
+  .tt-map-node__flag svg { width: 22px; height: 22px; }
+  .tt-map-node__badge { width: 20px; height: 20px; border-radius: 6px; }
+  .tt-map-node__badge svg { width: 12px; height: 12px; }
+  .tt-map-node__badge--boss { top: -7px; right: -7px; }
+  .tt-map-node__badge--gift { right: -7px; bottom: -7px; }
   .tt-map-node.is-current .tt-map-node__badge--boss {
     top: auto;
     right: auto;
-    left: -9px;
-    bottom: -9px;
+    left: -7px;
+    bottom: -7px;
   }
   .tt-map-node.is-current .tt-map-node__badge--gift {
-    right: -9px;
-    bottom: -9px;
+    right: -7px;
+    bottom: -7px;
   }
-  .tt-map-tank > svg { width: 72px; }
-  .tt-map-tank__ring { width: 60px; height: 20px; margin-left: -30px; border-radius: 8px; }
-  .tt-map-tank__arrow { width: 24px; margin-bottom: -5px; }
+  .tt-map-tank > svg { width: 56px; }
+  .tt-map-tank__ring { width: 48px; height: 16px; margin-left: -24px; border-radius: 7px; }
+  .tt-map-tank__arrow { width: 18px; margin-bottom: -4px; }
 
   .tt-map-play-wrap { gap: 4px; }
   .tt-map-streak { padding: 3px 10px; font-size: 16px; }
   .tt-map-streak__icon svg { width: 18px; height: 18px; }
   .tt-map-streak__mult { font-size: 16px; }
   .tt-map-play.tt-btn {
-    min-height: clamp(56px, 16vh, 64px);
+    min-height: clamp(64px, 21vh, 88px);
     padding: 6px 4px;
     border-radius: 12px;
     gap: 3px;
-    font-size: clamp(36px, 11vh, 44px);
+    font-size: clamp(40px, 12vh, 56px);
     letter-spacing: 0.01em;
   }
-  .tt-map-play .tt-btn__icon svg { width: 28px; height: 28px; }
+  .tt-map-play .tt-btn__icon svg {
+    width: clamp(28px, 8vh, 40px);
+    height: clamp(28px, 8vh, 40px);
+  }
   .tt-map-play.is-complete {
     gap: 0;
     padding: 6px 4px;
@@ -1329,33 +1392,34 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-teasers {
     left: calc(var(--tt-map-rail-left) + 8px);
     right: calc(var(--tt-map-rail-right) + 8px);
-    bottom: 5px;
-    gap: 6px;
+    bottom: 4px;
+    gap: 4px;
   }
   .tt-map-teaser,
   .tt-map-duel-btn {
-    gap: 6px;
-    min-height: 44px;
-    padding: 4px 7px 4px 6px;
-    border-radius: 10px;
+    flex: 0 1 auto;
+    gap: 5px;
+    min-height: 36px;
+    padding: 3px 6px 3px 5px;
+    border-radius: 8px;
     box-shadow: 0 3px 10px rgba(2, 6, 23, 0.45);
   }
-  .tt-map-teaser__lock { width: 30px; height: 30px; border-radius: 8px; }
-  .tt-map-teaser__lock svg { width: 17px; height: 17px; }
-  .tt-map-duel-btn__icon svg { width: 19px; height: 19px; }
-  .tt-map-teaser__info { gap: 2px; }
+  .tt-map-teaser__lock { width: 26px; height: 26px; border-radius: 7px; }
+  .tt-map-teaser__lock svg { width: 15px; height: 15px; }
+  .tt-map-duel-btn__icon svg { width: 16px; height: 16px; }
+  .tt-map-teaser__info { gap: 1px; }
   .tt-map-teaser__kicker { display: none; }
   .tt-map-duel-btn .tt-map-teaser__top { display: none; }
-  .tt-map-teaser__count { font-size: clamp(12px, 3.6vh, 16px); line-height: 1; }
+  .tt-map-teaser__count { font-size: clamp(11px, 2.9vh, 12px); line-height: 1; }
   .tt-map-teaser__title {
-    font-size: clamp(11px, 3vh, 13px);
+    font-size: clamp(11px, 3vh, 12px);
     letter-spacing: 0.01em;
     line-height: 1.1;
     white-space: nowrap;
     overflow: visible;
     text-overflow: clip;
   }
-  .tt-map-teaser .tt-progress { height: 6px; margin-top: 0; border-radius: 4px; }
+  .tt-map-teaser .tt-progress { height: 4px; margin-top: 0; border-radius: 3px; }
 
   .tt-map-hint {
     top: 4px;
@@ -1371,15 +1435,15 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-duel-btn {
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 6px 6px 5px;
+    gap: 3px;
+    padding: 3px 5px 4px;
     min-height: 0;
   }
-  .tt-map-teaser__lock { width: 30px; height: 30px; }
-  .tt-map-teaser__lock svg { width: 17px; height: 17px; }
-  .tt-map-duel-btn__icon svg { width: 18px; height: 18px; }
+  .tt-map-teaser__lock { width: 24px; height: 24px; }
+  .tt-map-teaser__lock svg { width: 14px; height: 14px; }
+  .tt-map-duel-btn__icon svg { width: 15px; height: 15px; }
   .tt-map-teaser__info { align-items: center; width: 100%; }
-  .tt-map-teaser__top { justify-content: center; gap: 4px; }
+  .tt-map-teaser__top { justify-content: center; gap: 3px; }
   .tt-map-teaser__title { text-align: center; }
 
   /* Узкий компактный ландшафт (640x360): шапка с кнопкой fullscreen не должна
@@ -1401,56 +1465,57 @@ const CAMPAIGN_MAP_CSS = `
 
 /* Очень низкий ландшафт (844x280 и ниже): ужимаем шапку, рельсы и тизеры. */
 @media (max-height: 350px) and (orientation: landscape) {
-  .tt-map-topbar { gap: 5px; min-height: 40px; }
+  .tt-map-screen { gap: 3px; }
+  .tt-map-topbar { gap: 5px; min-height: 42px; }
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 5px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn,
   .tt-map-fullscreen.tt-btn {
-    width: 40px;
-    min-height: 40px;
-    height: 40px;
+    width: 42px;
+    min-height: 42px;
+    height: 42px;
     border-radius: 10px;
   }
   .tt-map-settings .tt-btn__icon svg,
   .tt-map-sound .tt-btn__icon svg,
-  .tt-map-fullscreen .tt-btn__icon svg { width: 22px; height: 22px; }
+  .tt-map-fullscreen .tt-btn__icon svg { width: 28px; height: 28px; }
   .tt-xp-badge {
-    min-height: 40px;
+    min-height: 42px;
     padding: 3px 10px 3px 4px;
     gap: 5px;
     border-radius: 10px;
   }
-  .tt-xp-badge__star { width: 28px; height: 28px; }
-  .tt-xp-badge__level { font-size: 14px; }
-  .tt-xp-badge .tt-progress { width: 64px; height: 8px; border-radius: 4px; }
+  .tt-xp-badge__star { width: 30px; height: 30px; }
+  .tt-xp-badge__level { font-size: 15px; }
+  .tt-xp-badge .tt-progress { width: 68px; height: 9px; border-radius: 5px; }
   .tt-xp-badge .tt-dot { width: 16px; height: 16px; top: -4px; right: 0; }
 
   .tt-map-currency .tt-currency-pill {
-    min-height: 38px;
-    padding: 2px 10px 2px 5px;
+    min-height: 40px;
+    padding: 2px 11px 2px 6px;
     gap: 5px;
-    font-size: 18px;
+    font-size: 19px;
     border-radius: 10px;
   }
   .tt-map-currency .tt-currency-pill__icon,
-  .tt-map-currency .tt-currency-pill__icon svg { width: 22px; height: 22px; }
+  .tt-map-currency .tt-currency-pill__icon svg { width: 24px; height: 24px; }
   .tt-map-plus {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     margin-left: 2px;
     border-radius: 8px;
   }
-  .tt-map-plus svg { width: 14px; height: 14px; }
+  .tt-map-plus svg { width: 16px; height: 16px; }
 
   .tt-map-left,
   .tt-map-right {
-    gap: clamp(6px, 2vh, 12px);
-    padding: 2px 0;
+    gap: 4px;
+    padding: 1px 0;
   }
   .tt-map-side-btn,
   .tt-map-chest,
-  .tt-map-hangar-btn { --tt-prop-art-size: 52px; }
+  .tt-map-hangar-btn { --tt-prop-art-size: 56px; }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
   .tt-map-hangar-btn .tt-dot { width: 14px; height: 14px; top: -2px; right: 0; }
@@ -1458,27 +1523,27 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-chest .floating-prop-btn__plate,
   .tt-map-hangar-btn .floating-prop-btn__plate {
     margin-top: -10px;
-    padding: 2px 4px;
+    padding: 1px 4px 2px;
     border-radius: 8px;
   }
-  .tt-map-missions .floating-prop-btn__plate { gap: 3px; padding: 2px 4px; }
-  .tt-map-chest .floating-prop-btn__plate { gap: 3px; padding: 2px 4px; }
+  .tt-map-missions .floating-prop-btn__plate { gap: 3px; padding: 1px 4px 2px; }
+  .tt-map-chest .floating-prop-btn__plate { gap: 3px; padding: 1px 4px 2px; }
   .tt-map-tile__label,
   .tt-map-tile__label--big,
   .tt-map-hangar-btn .tt-map-tile__label--big,
   .tt-map-chest__count,
   .tt-map-chest__label,
-  .tt-map-tile__count { font-size: 11px; line-height: 1.05; }
+  .tt-map-tile__count { font-size: 12px; line-height: 1.05; }
   .tt-map-tile__count { min-width: 0; padding: 0 3px; }
   .tt-map-reward__bar { bottom: 11%; height: 8px; border-radius: 5px; }
 
   .tt-map-play.tt-btn {
-    min-height: 56px;
+    min-height: 68px;
     padding: 4px;
     gap: 2px;
-    font-size: 36px;
+    font-size: 48px;
   }
-  .tt-map-play .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-play .tt-btn__icon svg { width: 30px; height: 30px; }
   .tt-map-play.is-complete {
     padding: 4px;
     font-size: clamp(16px, 2.4vw, 20px);
@@ -1488,27 +1553,139 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-streak__icon svg { width: 15px; height: 15px; }
   .tt-map-streak__mult { font-size: 13px; }
 
-  .tt-map-teasers { gap: 5px; bottom: 4px; }
+  /* Правый рельс с бейджем серии выше левого: при нижнем safe-area сцена
+     ниже, поэтому плавно ужимаем арт и play, чтобы play-wrap не уходил в
+     safe-bottom. При --tt-safe-bottom: 0 значения прежние: 56 / 68 / 48. */
+  .tt-map-right .tt-map-chest,
+  .tt-map-right .tt-map-hangar-btn {
+    --tt-prop-art-size: clamp(48px, calc(56px - var(--tt-safe-bottom, 0px) * 0.4), 56px);
+  }
+  .tt-map-right .tt-map-play.tt-btn {
+    min-height: clamp(48px, calc(68px - var(--tt-safe-bottom, 0px) * 0.5), 68px);
+  }
+  .tt-map-right .tt-map-play.tt-btn:not(.is-complete) {
+    font-size: clamp(40px, calc(48px - var(--tt-safe-bottom, 0px) * 0.3), 48px);
+  }
+
+  .tt-map-node { width: 44px; height: 38px; border-radius: 9px; }
+  .tt-map-node__num { font-size: 18px; }
+  .tt-map-node.is-current { width: 46px; height: 40px; }
+  .tt-map-node.is-current .tt-map-node__num { bottom: 3px; font-size: 15px; }
+  .tt-map-node__flag { top: -10px; width: 20px; height: 20px; margin-left: -10px; }
+  .tt-map-node__flag svg { width: 20px; height: 20px; }
+  .tt-map-node__badge { width: 18px; height: 18px; border-radius: 5px; }
+  .tt-map-node__badge svg { width: 11px; height: 11px; }
+  .tt-map-node__badge--boss { top: -6px; right: -6px; }
+  .tt-map-node__badge--gift { right: -6px; bottom: -6px; }
+  .tt-map-node.is-current .tt-map-node__badge--boss {
+    top: auto;
+    right: auto;
+    left: -6px;
+    bottom: -6px;
+  }
+  .tt-map-node.is-current .tt-map-node__badge--gift {
+    right: -6px;
+    bottom: -6px;
+  }
+  .tt-map-tank > svg { width: 48px; }
+  .tt-map-tank__ring { width: 44px; height: 15px; margin-left: -22px; border-radius: 6px; }
+  .tt-map-tank__arrow { width: 16px; margin-bottom: -4px; }
+
+  .tt-map-teasers { gap: 4px; bottom: 4px; }
   .tt-map-teaser,
   .tt-map-duel-btn {
-    gap: 5px;
-    min-height: 40px;
-    padding: 3px 6px 3px 5px;
+    gap: 4px;
+    min-height: 32px;
+    padding: 2px 6px 2px 4px;
     border-radius: 8px;
   }
-  .tt-map-teaser__lock { width: 28px; height: 28px; border-radius: 6px; }
-  .tt-map-teaser__lock svg { width: 16px; height: 16px; }
-  .tt-map-duel-btn__icon svg { width: 18px; height: 18px; }
+  .tt-map-teaser__lock { width: 24px; height: 24px; border-radius: 6px; }
+  .tt-map-teaser__lock svg { width: 14px; height: 14px; }
+  .tt-map-duel-btn__icon svg { width: 15px; height: 15px; }
   .tt-map-teaser__info { gap: 1px; }
-  .tt-map-teaser__count { font-size: 12px; }
-  .tt-map-teaser__title { font-size: clamp(11px, 3vh, 12px); }
-  .tt-map-teaser .tt-progress { height: 5px; border-radius: 3px; }
+  .tt-map-teaser__count { font-size: 11px; }
+  .tt-map-teaser__title { font-size: 11px; }
+  .tt-map-teaser .tt-progress { height: 4px; border-radius: 3px; }
 
   .tt-map-hint {
     top: 3px;
     padding: 6px 12px;
     font-size: 14px;
   }
+}
+
+/* --- Главное меню на компактном ландшафте: карта на всю ширину экрана ------
+   Верхнеуровневый экран кампании (не модалка) растягивается от края до края,
+   компенсируя padding #ui-root и safe-area. Интерактивные элементы внутри
+   снова получают горизонтальные safe-area отступы. */
+@media (max-height: 480px) {
+  #meta-screen-root > .tt-map-screen {
+    --tt-map-rail-left: clamp(104px, 13vw, 118px);
+    --tt-map-rail-right: clamp(108px, 14vw, 122px);
+    --tt-map-safe-left: var(--tt-safe-left, 0px);
+    --tt-map-safe-right: var(--tt-safe-right, 0px);
+    --tt-map-rail-inset: 4px;
+    --tt-map-side-pad: 6px;
+    width: calc(
+      100% + var(--tt-root-pad-x, 10px) + var(--tt-root-pad-x, 10px)
+      + var(--tt-map-safe-left) + var(--tt-map-safe-right)
+    );
+    margin-left: calc(0px - var(--tt-root-pad-x, 10px) - var(--tt-map-safe-left));
+    margin-right: calc(0px - var(--tt-root-pad-x, 10px) - var(--tt-map-safe-right));
+    border-radius: 0;
+    box-shadow: none;
+  }
+  #meta-screen-root > .tt-map-screen .tt-map-topbar {
+    padding-left: calc(var(--tt-map-safe-left) + var(--tt-map-side-pad));
+    padding-right: calc(var(--tt-map-safe-right) + var(--tt-map-side-pad));
+  }
+  #meta-screen-root > .tt-map-screen .tt-map-left {
+    left: calc(var(--tt-map-safe-left) + var(--tt-map-rail-inset));
+  }
+  #meta-screen-root > .tt-map-screen .tt-map-right {
+    right: calc(var(--tt-map-safe-right) + var(--tt-map-rail-inset));
+  }
+  #meta-screen-root > .tt-map-screen .tt-map-teasers {
+    left: calc(
+      var(--tt-map-safe-left) + var(--tt-map-rail-inset)
+      + var(--tt-map-rail-left) + 8px
+    );
+    right: calc(
+      var(--tt-map-safe-right) + var(--tt-map-rail-inset)
+      + var(--tt-map-rail-right) + 8px
+    );
+  }
+  #meta-screen-root > .tt-map-screen .tt-map-hint {
+    left: calc(
+      var(--tt-map-safe-left) + var(--tt-map-rail-inset)
+      + var(--tt-map-rail-left) + 8px
+    );
+    right: calc(
+      var(--tt-map-safe-right) + var(--tt-map-rail-inset)
+      + var(--tt-map-rail-right) + 8px
+    );
+    max-width: calc(
+      100% - var(--tt-map-safe-left) - var(--tt-map-safe-right)
+      - var(--tt-map-rail-left) - var(--tt-map-rail-right)
+      - var(--tt-map-rail-inset) - var(--tt-map-rail-inset) - 16px
+    );
+  }
+}
+
+/* Крупный мобильный ландшафт (844×390, 600×480): больше воздуха между
+   кнопками. Маленькие 844×280, 640×360 и 568×320 не затрагиваются. */
+@media (orientation: landscape) and (min-width: 600px) and (min-height: 375px) and (max-height: 480px) {
+  .tt-map-topbar { gap: 8px; }
+  .tt-map-topbar__left,
+  .tt-map-topbar__right { gap: 8px; }
+  .tt-map-left,
+  .tt-map-right { padding: 6px 0 4px; gap: 8px; }
+  .tt-map-side-btn,
+  .tt-map-chest,
+  .tt-map-hangar-btn { --tt-prop-art-size: clamp(56px, 17vh, 78px); }
+  .tt-map-play.tt-btn { min-height: clamp(64px, 19vh, 84px); }
+  .tt-map-play-wrap { gap: 8px; }
+  .tt-map-teasers { bottom: 8px; gap: 12px; }
 }
 
 /* --- Узкий портрет (включая 360px): компактная верхняя панель -------------- */
@@ -1712,10 +1889,24 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-screen {
     --tt-map-rail-left: clamp(184px, 14vw, 216px);
     --tt-map-rail-right: clamp(188px, 15vw, 224px);
+    gap: 16px;
     border-radius: 12px;
   }
+  .tt-map-topbar { gap: 14px; }
+  .tt-map-topbar__left,
+  .tt-map-topbar__right { gap: 14px; }
   .tt-map-left,
-  .tt-map-right { gap: 12px; padding: 8px 0 4px; }
+  .tt-map-right {
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0 8px;
+  }
+  .tt-map-rail-group { display: contents; }
+  .tt-map-side-btn,
+  .tt-map-chest,
+  .tt-map-hangar-btn,
+  .tt-map-play-wrap { flex: 0 0 auto; }
+  .tt-map-play-wrap { gap: 12px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn,
   .tt-map-fullscreen.tt-btn {
@@ -1743,7 +1934,7 @@ const CAMPAIGN_MAP_CSS = `
   }
   .tt-map-currency .tt-currency-pill__icon,
   .tt-map-currency .tt-currency-pill__icon svg { width: 38px; height: 38px; }
-  .tt-map-plus { width: 42px; height: 42px; margin-left: 4px; }
+  .tt-map-plus { width: 42px; height: 42px; margin-left: 8px; }
   .tt-map-plus svg { width: 20px; height: 20px; }
 
   .tt-map-side-btn { --tt-prop-art-size: 120px; }
@@ -1782,7 +1973,12 @@ const CAMPAIGN_MAP_CSS = `
     font-size: clamp(24px, 2.35vw, 31px);
     letter-spacing: 0;
   }
-  .tt-map-teasers { gap: 12px; }
+  .tt-map-teasers {
+    left: calc(var(--tt-map-rail-left) + 18px);
+    right: calc(var(--tt-map-rail-right) + 18px);
+    bottom: 14px;
+    gap: 18px;
+  }
   .tt-map-teaser,
   .tt-map-duel-btn { max-width: 320px; padding: 12px 14px 12px 12px; gap: 12px; min-height: 84px; }
   .tt-map-teaser__lock { width: 52px; height: 52px; }
@@ -1790,7 +1986,7 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-duel-btn__icon svg { width: 30px; height: 30px; }
   .tt-map-teaser__count { font-size: 32px; }
   .tt-map-teaser__kicker { font-size: 18px; }
-  .tt-map-teaser__title { font-size: 22px; }
+  .tt-map-teaser__title { font-size: clamp(18px, 1.5vw, 22px); }
   .tt-map-teaser .tt-progress { height: 10px; }
 }
 
@@ -2152,7 +2348,12 @@ function resolveCampaignView(progress: GameProgress): CampaignView {
   return { currentLevel, allCompleted };
 }
 
-function computePoints(width: number, leftReserve: number, rightReserve: number): MapPoint[] {
+function computePoints(
+  width: number,
+  leftReserve: number,
+  rightReserve: number,
+  geometry: MapGeometry,
+): MapPoint[] {
   const safeWidth = width > 0 ? width : 360;
   const fallbackReserve = safeWidth * 0.2;
   const usableLeft = clamp(
@@ -2171,7 +2372,7 @@ function computePoints(width: number, leftReserve: number, rightReserve: number)
   const points: MapPoint[] = [];
   for (let index = 0; index < CAMPAIGN_TOTAL_LEVELS; index += 1) {
     const x = centerX + amplitude * Math.sin(index * MAP_X_WAVE_FREQUENCY);
-    const y = MAP_PADDING_TOP + index * MAP_ROW_SPACING;
+    const y = geometry.paddingTop + index * geometry.rowSpacing;
     points.push({
       x: clamp(x, MAP_NODE_EDGE_MARGIN, safeWidth - MAP_NODE_EDGE_MARGIN),
       y,
@@ -2299,7 +2500,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let lastSoundMuted = ctx.store.getState().settings.soundMuted;
   let view: CampaignView = resolveCampaignView(lastProgress);
   let mapSignature = '';
-  let points: MapPoint[] = computePoints(320, 70, 70);
+  let mapGeometry: MapGeometry = resolveMapGeometry();
+  let points: MapPoint[] = computePoints(320, 70, 70, mapGeometry);
   let nodeButtons: HTMLButtonElement[] = [];
   let tankMarker: HTMLElement | null = null;
   let hintTimer: number | null = null;
@@ -2307,6 +2509,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let travelRaf: number | null = null;
   let travelToken = 0;
   let resizeObserver: ResizeObserver | null = null;
+  let lastViewportHeight = 0;
 
   // --- Верхняя панель: настройки, звезда/XP, валюты -------------------------
 
@@ -2752,7 +2955,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   });
   const canvas = el('div', {
     className: 'tt-map-canvas',
-    style: { height: `${MAP_HEIGHT}px` },
+    style: { height: `${mapGeometry.height}px` },
   });
 
   const roadSvg = document.createElementNS(SVG_NS, 'svg');
@@ -3304,15 +3507,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   }
 
   function layoutNodes(): void {
+    mapGeometry = resolveMapGeometry();
     const measuredWidth = viewport.clientWidth;
     const width = measuredWidth > 0 ? measuredWidth : 360;
-    const leftReserve = leftRail.offsetWidth + MAP_SIDE_GAP;
-    const rightReserve = rightRail.offsetWidth + MAP_SIDE_GAP;
-    points = computePoints(width, leftReserve, rightReserve);
+    lastViewportHeight = viewport.clientHeight;
+    const leftReserve = leftRail.offsetLeft + leftRail.offsetWidth + MAP_SIDE_GAP;
+    const rightReserve = Math.max(0, width - rightRail.offsetLeft) + MAP_SIDE_GAP;
+    points = computePoints(width, leftReserve, rightReserve, mapGeometry);
 
-    roadSvg.setAttribute('viewBox', `0 0 ${width} ${MAP_HEIGHT}`);
+    canvas.style.height = `${mapGeometry.height}px`;
+    roadSvg.setAttribute('viewBox', `0 0 ${width} ${mapGeometry.height}`);
     roadSvg.setAttribute('width', String(width));
-    roadSvg.setAttribute('height', String(MAP_HEIGHT));
+    roadSvg.setAttribute('height', String(mapGeometry.height));
     const pathData = buildSmoothPath(points);
     roadShadow.setAttribute('d', pathData);
     roadEdge.setAttribute('d', pathData);
@@ -3419,9 +3625,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       if (!point) {
         return;
       }
-      const viewportHeight = viewport.clientHeight || MAP_ROW_SPACING * 3;
-      const maxScroll = Math.max(0, MAP_HEIGHT - viewportHeight);
-      viewport.scrollTop = clamp(point.y - viewportHeight * 0.55, 0, maxScroll);
+      const viewportHeight = viewport.clientHeight || mapGeometry.rowSpacing * 3;
+      const maxScroll = Math.max(0, mapGeometry.height - viewportHeight);
+      viewport.scrollTop = clamp(
+        point.y - viewportHeight * mapGeometry.anchorRatio,
+        0,
+        maxScroll,
+      );
     });
   }
 
@@ -3462,17 +3672,25 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   applyScreen(lastProgress, initialTravelFrom);
 
-  const handleWindowResize = (): void => {
-    if (!destroyed) {
-      layoutNodes();
+  const handleLayoutChange = (): void => {
+    if (destroyed) {
+      return;
+    }
+    const previousGeometry = mapGeometry;
+    const previousViewportHeight = lastViewportHeight;
+    layoutNodes();
+    if (mapGeometry !== previousGeometry || lastViewportHeight !== previousViewportHeight) {
+      scheduleScrollToCurrent();
     }
   };
+  const handleWindowResize = (): void => {
+    handleLayoutChange();
+  };
   window.addEventListener('resize', handleWindowResize);
+  window.visualViewport?.addEventListener('resize', handleWindowResize);
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
-      if (!destroyed) {
-        layoutNodes();
-      }
+      handleLayoutChange();
     });
     resizeObserver.observe(viewport);
   }
@@ -3535,6 +3753,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       }
       cancelTankTravel();
       window.removeEventListener('resize', handleWindowResize);
+      window.visualViewport?.removeEventListener('resize', handleWindowResize);
       if (resizeObserver) {
         resizeObserver.disconnect();
         resizeObserver = null;

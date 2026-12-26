@@ -310,7 +310,7 @@ function roadWheels(xs: readonly number[], cy: number, r: number, p: TankPalette
         })
         .join('');
       return `
-    <g>
+    <g class="tt-rig__wheel" style="transform-origin:${cx}px ${cy}px">
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${u}-wheel)" stroke="${p.trackDark}" stroke-width="1"/>
       <circle cx="${cx}" cy="${cy}" r="${rim}" fill="none" stroke="${p.metal}" stroke-width="${rimStroke}" opacity="0.8"/>
       <circle cx="${cx}" cy="${cy}" r="${inner}" fill="${p.metalDark}" opacity="0.9"/>
@@ -381,7 +381,7 @@ function avanguardData(p: TankPalette, u: string): RawTankData {
   return {
     defs: baseDefs(p, u),
     geometry: {
-      pivot: { x: 104, y: 31.5 },
+      pivot: { x: 104, y: 29.8 },
       shadow: { x: 80, y: 90 },
       muzzle: { x: 158, y: 29.8 },
       barrelOverTurret: false,
@@ -423,9 +423,10 @@ function avanguardData(p: TankPalette, u: string): RawTankData {
   <path d="M72 45.4 V64 M96 43.4 V64" stroke="${p.deep}" stroke-width="1.2" opacity="0.35"/>
   <rect x="76" y="51.6" width="15" height="8.4" rx="2" fill="${p.deep}" opacity="0.22"/>
   <path d="M78 53.4 H89" stroke="${p.highlight}" stroke-width="1" opacity="0.55"/>
-  <circle cx="30" cy="52" r="1.1" fill="${p.deep}" opacity="0.5"/>`,
+  <circle cx="30" cy="52" r="1.1" fill="${p.deep}" opacity="0.5"/>
+  <!-- контактная тень башни остаётся на корпусе при повороте башни (yaw) -->
+  <ellipse cx="82" cy="42.6" rx="28" ry="4.6" fill="${p.deep}" opacity="0.4"/>`,
       turretBack: `
-  <ellipse cx="82" cy="42.6" rx="28" ry="4.6" fill="${p.deep}" opacity="0.4"/>
   ${backSilhouette(turretMain, p)}`,
       barrel: `
   <!-- длинный ствол с эжектором и дульным тормозом -->
@@ -482,7 +483,7 @@ function cryoData(p: TankPalette, u: string): RawTankData {
     </linearGradient>
   </defs>`,
     geometry: {
-      pivot: { x: 103.5, y: 30.1 },
+      pivot: { x: 103.5, y: 28.7 },
       shadow: { x: 82, y: 90 },
       muzzle: { x: 157.8, y: 28.7 },
       barrelOverTurret: false,
@@ -525,10 +526,11 @@ function cryoData(p: TankPalette, u: string): RawTankData {
   <g transform="translate(80 56.6)" fill="none" stroke="${p.highlight}" stroke-width="1.7" stroke-linecap="round" opacity="0.92">
     <path d="M-6 0H6M0 -6V6M-4.2 -4.2L4.2 4.2M4.2 -4.2L-4.2 4.2"/>
     <circle cx="0" cy="0" r="2.1" fill="${p.highlight}" stroke="none"/>
-  </g>`,
+  </g>
+  <!-- контактная тень башни остаётся на корпусе при повороте башни (yaw) -->
+  <ellipse cx="86" cy="43.4" rx="27" ry="4.5" fill="${p.deep}" opacity="0.4"/>`,
       turretBack: `
   <ellipse cx="84" cy="27" rx="27" ry="10" fill="${p.glow}" opacity="0.16"/>
-  <ellipse cx="86" cy="43.4" rx="27" ry="4.5" fill="${p.deep}" opacity="0.4"/>
   ${backSilhouette(turretMain, p)}`,
       barrel: `
   <!-- сдвоенная футуристичная пушка -->
@@ -654,9 +656,10 @@ function infernoData(p: TankPalette, u: string): RawTankData {
   <path d="M25 38.4 C27 40.6 28.6 42 28.6 44.2 C28.6 46.2 27 47.6 25 47.6 C23 47.6 21.4 46.2 21.4 44.2 C21.4 42.8 22.4 41.6 23.2 40.4 C23.6 41.6 24 42 24.4 42.6 C24.6 41 24.6 39.8 25 38.4 Z" fill="#fff7ed" opacity="0.88"/>
   <!-- шланг к башне (конец уходит под башню и не отрывается при yaw) -->
   <path d="M42 39 C49 33 56 35 64 39 C69 41.5 74 38 80 36" fill="none" stroke="${p.metalDark}" stroke-width="3.4" stroke-linecap="round"/>
-  <path d="M42 39 C49 33 56 35 64 39 C69 41.5 74 38 80 36" fill="none" stroke="${p.metal}" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>`,
+  <path d="M42 39 C49 33 56 35 64 39 C69 41.5 74 38 80 36" fill="none" stroke="${p.metal}" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
+  <!-- контактная тень башни остаётся на корпусе при повороте башни (yaw) -->
+  <ellipse cx="90" cy="44.4" rx="27" ry="4.6" fill="${p.deep}" opacity="0.4"/>`,
       turretBack: `
-  <ellipse cx="90" cy="44.4" rx="27" ry="4.6" fill="${p.deep}" opacity="0.4"/>
   ${backSilhouette(turretMain, p)}`,
       barrel: `
   <!-- широкое сопло огнемёта -->
@@ -752,9 +755,10 @@ function titanData(p: TankPalette, u: string): RawTankData {
   <!-- декор корпуса: броневая полоса и заклёпки -->
   <path d="M26 52.4 H128" fill="none" stroke="url(#${u}-bronze)" stroke-width="3.4" stroke-linecap="round" opacity="0.88"/>
   ${rivetRow([32, 48, 64, 80, 96, 112, 124], 48.4, p, 1.2)}
-  <path d="M50 55.4 V62 M82 55.4 V62 M114 55.4 V62" stroke="${p.deep}" stroke-width="1.2" opacity="0.35"/>`,
+  <path d="M50 55.4 V62 M82 55.4 V62 M114 55.4 V62" stroke="${p.deep}" stroke-width="1.2" opacity="0.35"/>
+  <!-- контактная тень башни остаётся на корпусе при повороте башни (yaw) -->
+  <ellipse cx="84" cy="43.4" rx="32" ry="4.8" fill="${p.deep}" opacity="0.42"/>`,
       turretBack: `
-  <ellipse cx="84" cy="43.4" rx="32" ry="4.8" fill="${p.deep}" opacity="0.42"/>
   ${backSilhouette(turretMain, p)}`,
       barrel: `
   <!-- короткий толстый мортирный ствол -->
@@ -868,9 +872,10 @@ function grozaData(p: TankPalette, u: string): RawTankData {
   <path d="M54 63 L82 50.6 L87 50.8 L59 63.4 Z" fill="${p.accentDark}" opacity="0.9"/>
   <path d="M38 56l7-3M46 58l7-3" fill="none" stroke="${p.deep}" stroke-width="1.6" stroke-linecap="round" opacity="0.4"/>
   <path d="M98 52.4 L99.6 55.8 L103.4 56.2 L100.6 58.8 L101.4 62.6 L98 60.8 L94.6 62.6 L95.4 58.8 L92.6 56.2 L96.4 55.8 Z" fill="${p.highlight}" opacity="0.9" stroke="${p.deep}" stroke-width="0.6" stroke-opacity="0.35"/>
-  <path d="M112 58.6l12-2.6" fill="none" stroke="${p.accent}" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>`,
+  <path d="M112 58.6l12-2.6" fill="none" stroke="${p.accent}" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+  <!-- контактная тень башни остаётся на корпусе при повороте башни (yaw) -->
+  <ellipse cx="88" cy="45" rx="27" ry="4.6" fill="${p.deep}" opacity="0.4"/>`,
       turretBack: `
-  <ellipse cx="88" cy="45" rx="27" ry="4.6" fill="${p.deep}" opacity="0.4"/>
   ${backSilhouette(turretMain, p)}`,
       turretFront: `
   <!-- низкая башня-основание под пусковую установку -->
