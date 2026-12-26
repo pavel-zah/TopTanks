@@ -56,6 +56,8 @@ export interface PillOptions {
   radius?: number;
   /** Прозрачность всей подложки (0..1); по умолчанию 1. */
   alpha?: number;
+  /** CSS-цвет подложки; по умолчанию THEME.colors.ui.pill. */
+  fill?: string;
   /** Оставлен для совместимости API: подложка рисуется без рамки и блика. */
   borderAlpha?: number;
 }
@@ -246,13 +248,14 @@ function drawPillBackground(
   width: number,
   height: number,
   radius: number,
+  fill: { color: number; alpha: number } = PILL_FILL,
 ): void {
   const left = -width / 2;
   const top = -height / 2;
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
 
   g.clear();
-  g.fillStyle(PILL_FILL.color, PILL_FILL.alpha);
+  g.fillStyle(fill.color, fill.alpha);
   g.fillRoundedRect(left, top, width, height, r);
 }
 
@@ -438,9 +441,10 @@ export function createPill(scene: Phaser.Scene, opts: PillOptions): Pill {
 
   let width = opts.width;
   let height = opts.height;
+  const fill = opts.fill ? parseRgba(opts.fill) : PILL_FILL;
 
   const redraw = (): void => {
-    drawPillBackground(background, width, height, opts.radius ?? PILL.defaultRadius);
+    drawPillBackground(background, width, height, opts.radius ?? PILL.defaultRadius, fill);
     root.setSize(width, height);
   };
 

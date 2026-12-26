@@ -2,7 +2,7 @@
 // внутри мира WORLD_WIDTH×GAME.height), боевой HUD по CSS-якорям с учётом safe-area и сцена оверлеев.
 // Модуль не зависит от Phaser/DOM, чтобы его можно было проверить в node --test.
 
-import { CAMERA_VIEW, GAME, WORLD_WIDTH } from '../constants.ts';
+import { CAMERA_VIEW, GAME, MOVEMENT, WORLD_WIDTH } from '../constants.ts';
 
 /** Отступы safe-area в CSS-пикселях (на десктопе — нули). */
 export interface SafeAreaInsets {
@@ -142,12 +142,33 @@ export interface HudLayout {
   fuelY: number;
   fuelPillWidth: number;
   fuelHeight: number;
-  /** На узком экране топливо поднято над группой кнопок вместо нижнего ряда. */
+  /** Совместимость с прежним API: топливо больше не над группой, а в верхней правой зоне. */
   fuelAboveGroup: boolean;
+  /** На очень узком экране панель топлива уходит под панель удара (не помещается справа от танка). */
+  fuelBelowStrike: boolean;
+  fuelPillRadius: number;
+  fuelLabelX: number;
   fuelLabelY: number;
   fuelLabelSize: number;
-  fuelBarMarginX: number;
+  /** Компактный режим на очень узком портрете: подпись скрыта, число и шкала остаются. */
+  fuelCompact: boolean;
+  fuelValueX: number;
+  fuelValueY: number;
+  fuelValueSize: number;
+  fuelIconX: number;
+  fuelIconY: number;
+  fuelIconSize: number;
+  fuelIconTileX: number;
+  fuelIconTileY: number;
+  fuelIconTileSize: number;
+  fuelIconTileRadius: number;
+  fuelBarX: number;
+  fuelBarY: number;
+  fuelBarWidth: number;
   fuelBarHeight: number;
+  fuelBarRadius: number;
+  /** Горизонтальный отступ шкалы от края панели (совместимость с прежним полем). */
+  fuelBarMarginX: number;
   // Кнопка выбора оружия (Dark Scrim + стрелки + квадратная иконка) и кнопка «ОГОНЬ!».
   weaponToggleX: number;
   weaponToggleY: number;
@@ -172,6 +193,24 @@ export interface HudLayout {
   fireHeight: number;
   fireRadius: number;
   fireFontSize: number;
+  // HUD режима ручного наведения вертикального удара: счётчик точек и кнопки ОТМЕНА/СБРОС.
+  strikePanelX: number;
+  strikePanelY: number;
+  strikePanelWidth: number;
+  strikePanelHeight: number;
+  strikePanelRadius: number;
+  strikeCounterX: number;
+  strikeCounterY: number;
+  strikeCounterSize: number;
+  strikeButtonWidth: number;
+  strikeButtonHeight: number;
+  strikeButtonRadius: number;
+  strikeButtonFontSize: number;
+  strikeButtonGap: number;
+  strikeUndoX: number;
+  strikeUndoY: number;
+  strikeClearX: number;
+  strikeClearY: number;
   // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ».
   selectorX: number;
   /** Центр панели за правым краем экрана (закрытое состояние). */
@@ -299,23 +338,32 @@ const HUD_DESIGN = {
   stickKnobTravel: 63,
   stickHitPadding: 8,
   stickMargin: 18,
-  // Топливо между левым стиком и группой кнопок; группа прижата слева к правому стику.
-  bottomRowBottomOffset: 39,
-  fuelWidth: 200,
-  fuelHeight: 28,
-  fuelSideGap: 10,
-  fuelLabelOffsetY: -29,
-  fuelLabelSize: 10,
-  fuelBarMarginX: 10,
-  fuelBarHeight: 10,
-  minFuelWidth: 96,
+  // Топливо: тёмная панель в верхней правой зоне, правее максимальной экранной позиции танка
+  // игрока при движении по полю и фокусе камеры на активном танке.
+  fuelWidth: 280,
+  fuelEdgeInset: 6,
+  fuelTankGap: 4,
+  fuelTopGap: 8,
+  fuelStackGap: 8,
+  fuelPillRadius: 9,
+  fuelPaddingX: 6,
+  fuelPaddingY: 6,
+  fuelIconTileSize: 38,
+  fuelIconTileRadius: 8,
+  fuelIconScale: 0.78,
+  fuelIconGap: 8,
+  fuelValueSize: 24,
+  fuelLabelSize: 14,
+  fuelBarGap: 5,
+  fuelBarHeight: 12,
+  fuelBarRadius: 6,
+  // Минимальная ширина правой колонки (CSS px), чтобы подпись и число поместились рядом.
+  fuelCompactThreshold: 120,
+  // Оценка ширины 3-значного числа в долях от кегля для проверки минимальной ширины.
+  fuelCompactValueWidthRatio: 1.8,
   groupGapToRightStick: 10,
-  fuelGapToGroup: 8,
   // Минимальный зазор между левой зоной захвата стика и группой кнопок при расчёте нижнего масштаба.
   bottomRowMinGap: 4,
-  // Fallback топлива над группой кнопок на узких экранах.
-  fuelAboveGroupGap: 8,
-  fuelAboveGroupPadding: 8,
   // Кнопка выбора оружия: Dark Scrim высотой 80 (как «ОГОНЬ!»), иконка 58×58 по центру.
   weaponToggleIconSize: 58,
   weaponToggleIconRadius: 8,
@@ -336,6 +384,23 @@ const HUD_DESIGN = {
   fireRadius: 10,
   fireFontSize: 34,
   toggleFireGap: 10,
+  // Счётчик ручного вертикального удара под верхним HUD: тёмная панель, крупная строка и две кнопки.
+  strikeGapBelowTopHud: 8,
+  strikePanelMaxWidth: 340,
+  strikePanelMarginX: 12,
+  strikePanelPaddingX: 10,
+  strikePanelPaddingY: 8,
+  strikePanelRadius: 10,
+  strikeCounterSize: 16,
+  strikeCounterGap: 6,
+  strikeButtonWidth: 96,
+  strikeButtonWidthTouch: 104,
+  strikeButtonHeight: 36,
+  strikeButtonHeightTouch: 44,
+  strikeButtonMinHeight: 32,
+  strikeButtonRadius: 8,
+  strikeButtonFontSize: 13,
+  strikeButtonGap: 8,
   // Нижний отступ группы «переключатель оружия + ОГОНЬ!» от safe-area: 42 = 14 × 3.
   bottomMargin: 42,
   // Выезжающая справа панель «ВЫБЕРИТЕ ОРУЖИЕ» (CSS px, не масштабируется controlScale).
@@ -380,6 +445,16 @@ const BOTTOM_ROW_REQUIRED_DESIGN_WIDTH =
   HUD_DESIGN.bottomRowMinGap;
 
 const EMPTY_SAFE_AREA: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+// Максимальный вылет танка игрока вправо от root.x в мировых px: корпус/тень ±43,
+// ствол 52 px плюс сдвиг пивота башни от наклона корпуса до 35° (30·sin35° ≈ 17) → ~70 + запас.
+const TANK_FUEL_RIGHT_REACH = 72;
+const CAMERA_MAX_WORLD_LEFT = Math.max(0, WORLD_WIDTH - CAMERA_VIEW.width);
+// Доля ширины экрана, правее которой танк игрока не появляется при движении по полю
+// движения и фокусе камеры на активном танке (clampCameraFocus/keepTanksInView).
+const TANK_SCREEN_RIGHT_RATIO =
+  (MOVEMENT.maxX + TANK_FUEL_RIGHT_REACH - CAMERA_MAX_WORLD_LEFT) /
+  CAMERA_VIEW.width;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -619,7 +694,19 @@ export function computeHudLayout(input: {
   const viewButtonRadius = Math.min(10 * chromeControlScale, 14, viewButtonHeight / 2);
   const viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, chromeControlScale);
 
-  // --- Нижняя панель: стики сдвинуты внутрь, топливо и группа кнопок между ними ---
+  // Нижняя граница верхнего HUD: под ней начинаются панель удара и топливный виджет.
+  const topHudBottom = Math.max(
+    hpBarY + hpBarHeight,
+    hpLabelY + hpLabelSize * 1.4,
+    utilityY + utilitySize * 1.4,
+    centerPillY + centerPillHeight / 2,
+    windBarY + windBarHeight,
+    timerY + timerHeight,
+    pauseY + pauseHeight / 2,
+    viewButtonY + viewButtonHeight / 2,
+  );
+
+  // --- Нижняя панель: стики сдвинуты внутрь, группа кнопок между ними ---
   const c = controlScale;
   const stickBaseRadius = HUD_DESIGN.stickBaseRadius * c;
   const stickKnobRadius = HUD_DESIGN.stickKnobRadius * c;
@@ -633,7 +720,6 @@ export function computeHudLayout(input: {
     cssWidth - safe.right - stickMargin - stickShiftX - stickBaseRadius;
   const stickY =
     cssHeight - safe.bottom - stickMargin - stickShiftY - stickBaseRadius;
-  const leftStickBaseRight = leftStickX + stickBaseRadius;
   const rightStickBaseLeft = rightStickX - stickBaseRadius;
 
   // --- Кнопка выбора оружия и «ОГОНЬ!» (прижаты к правому стику) ---
@@ -662,48 +748,6 @@ export function computeHudLayout(input: {
   const weaponToggleY = groupBottom - weaponToggleHeight / 2;
   const fireX = groupLeft + weaponToggleWidth + toggleFireGap + fireWidth / 2;
   const fireY = groupBottom - fireHeight / 2;
-
-  // Топливо в нижнем ряду ужимается до minFuelWidth, а если места меньше — поднимается над группой.
-  const fuelHeight = HUD_DESIGN.fuelHeight * c;
-  const fuelDesiredWidth = HUD_DESIGN.fuelWidth * c;
-  const minFuelWidth = HUD_DESIGN.minFuelWidth * c;
-  const fuelGapToGroup = HUD_DESIGN.fuelGapToGroup * c;
-  const fuelRowStartX = leftStickBaseRight + HUD_DESIGN.fuelSideGap * c;
-  const fuelRoom = groupLeft - fuelGapToGroup - fuelRowStartX;
-  const fuelAboveGroup = fuelRoom < minFuelWidth;
-  let fuelPillWidth: number;
-  let fuelStartX: number;
-  let fuelPillX: number;
-  let fuelY: number;
-  if (fuelAboveGroup) {
-    const fuelEdgeInset = HUD_DESIGN.fuelAboveGroupPadding * c;
-    const maxFuelWidth = Math.max(1, innerW - fuelEdgeInset * 2);
-    fuelPillWidth = Math.min(fuelDesiredWidth, maxFuelWidth);
-    const halfWidth = fuelPillWidth / 2;
-    const minCenterX = Math.max(
-      safe.left + fuelEdgeInset + halfWidth,
-      leftStickX + stickHitRadius + fuelGapToGroup + halfWidth,
-    );
-    const maxCenterX = Math.min(
-      cssWidth - safe.right - fuelEdgeInset - halfWidth,
-      rightStickX - stickHitRadius - fuelGapToGroup - halfWidth,
-    );
-    fuelPillX =
-      minCenterX <= maxCenterX
-        ? clamp(groupCenterX, minCenterX, maxCenterX)
-        : safe.left + innerW / 2;
-    fuelStartX = fuelPillX - halfWidth;
-    fuelY = groupTop - HUD_DESIGN.fuelAboveGroupGap * c - fuelHeight / 2;
-  } else {
-    fuelPillWidth = Math.min(fuelDesiredWidth, fuelRoom);
-    fuelStartX = fuelRowStartX;
-    fuelPillX = fuelStartX + fuelPillWidth / 2;
-    fuelY = cssHeight - safe.bottom - HUD_DESIGN.bottomRowBottomOffset * c;
-  }
-  const fuelLabelY = fuelY + HUD_DESIGN.fuelLabelOffsetY * c;
-  const fuelLabelSize = fontSize(HUD_DESIGN.fuelLabelSize, c);
-  const fuelBarMarginX = HUD_DESIGN.fuelBarMarginX * c;
-  const fuelBarHeight = Math.max(3, HUD_DESIGN.fuelBarHeight * c);
 
   const toggleIconOffsetX =
     weaponToggleWidth / 2 - togglePadRight - toggleIconSize / 2;
@@ -813,6 +857,134 @@ export function computeHudLayout(input: {
   const selectorStatusSize = fontSize(HUD_DESIGN.selectorStatusSize * rowScale, 1);
   const selectorStatusInset = HUD_DESIGN.selectorStatusInset;
 
+  // --- HUD ручного наведения вертикального удара (под верхним HUD, по центру safe-area) ---
+  const strikePanelWidth = Math.max(
+    1,
+    Math.min(
+      HUD_DESIGN.strikePanelMaxWidth,
+      innerW - HUD_DESIGN.strikePanelMarginX * 2,
+    ),
+  );
+  const strikePadX = HUD_DESIGN.strikePanelPaddingX;
+  const strikePadY = HUD_DESIGN.strikePanelPaddingY;
+  const strikeButtonGap = HUD_DESIGN.strikeButtonGap;
+  const strikeCounterSize = clamp(
+    Math.round(HUD_DESIGN.strikeCounterSize * Math.max(scale, input.touch ? 0.86 : 0.9)),
+    14,
+    20,
+  );
+  const strikeCounterHeight = Math.max(18, Math.round(strikeCounterSize * 1.35));
+  const strikeButtonHeight = input.touch
+    ? HUD_DESIGN.strikeButtonHeightTouch
+    : clamp(
+        Math.round(HUD_DESIGN.strikeButtonHeight * scale),
+        HUD_DESIGN.strikeButtonMinHeight,
+        44,
+      );
+  const strikeButtonFontSize = clamp(
+    Math.round(HUD_DESIGN.strikeButtonFontSize * Math.max(1, strikeButtonHeight / 40)),
+    11,
+    input.touch ? 15 : 14,
+  );
+  let strikeButtonWidth = input.touch
+    ? HUD_DESIGN.strikeButtonWidthTouch
+    : clamp(Math.round(HUD_DESIGN.strikeButtonWidth * scale), 82, 112);
+  const strikeMaxButtonByWidth = Math.floor(
+    (strikePanelWidth - strikePadX * 2 - strikeButtonGap) / 2,
+  );
+  if (strikeMaxButtonByWidth >= 44 && strikeButtonWidth > strikeMaxButtonByWidth) {
+    strikeButtonWidth = strikeMaxButtonByWidth;
+  }
+  const strikePanelHeight =
+    strikePadY * 2 + strikeCounterHeight + HUD_DESIGN.strikeCounterGap + strikeButtonHeight;
+  const strikePanelX = centerX;
+  const strikePanelTop = topHudBottom + HUD_DESIGN.strikeGapBelowTopHud;
+  const strikePanelY = strikePanelTop + strikePanelHeight / 2;
+  const strikeCounterX = strikePanelX;
+  const strikeCounterY = strikePanelTop + strikePadY + strikeCounterHeight / 2;
+  const strikeButtonRowY =
+    strikePanelTop + strikePanelHeight - strikePadY - strikeButtonHeight / 2;
+  const strikeButtonsTotal = strikeButtonWidth * 2 + strikeButtonGap;
+  const strikeUndoX = strikePanelX - strikeButtonsTotal / 2 + strikeButtonWidth / 2;
+  const strikeClearX = strikeUndoX + strikeButtonWidth + strikeButtonGap;
+  const strikeUndoY = strikeButtonRowY;
+  const strikeClearY = strikeButtonRowY;
+
+  // --- Топливо: верхняя правая полоса, свободная от танка игрока и элементов HUD ---
+  const fuelPaddingX = clamp(HUD_DESIGN.fuelPaddingX * c, 5, 10);
+  const fuelPaddingY = clamp(HUD_DESIGN.fuelPaddingY * c, 6, 8);
+  const fuelIconGap = clamp(HUD_DESIGN.fuelIconGap * c, 4, 10);
+  const fuelIconTileSize = clamp(HUD_DESIGN.fuelIconTileSize * c, 28, 38);
+  const fuelIconSize = Math.round(fuelIconTileSize * HUD_DESIGN.fuelIconScale);
+  const fuelIconTileRadius = clamp(HUD_DESIGN.fuelIconTileRadius * c, 5, 8);
+  const fuelValueSize = clamp(Math.round(HUD_DESIGN.fuelValueSize * c), 16, 28);
+  const fuelLabelSize = clamp(Math.round(HUD_DESIGN.fuelLabelSize * c), 12, 14);
+  const fuelBarGap = clamp(HUD_DESIGN.fuelBarGap * c, 4, 6);
+  const fuelBarHeight = clamp(HUD_DESIGN.fuelBarHeight * c, 12, 16);
+  const fuelPanelHeight =
+    fuelPaddingY * 2 + fuelIconTileSize + fuelBarGap + fuelBarHeight;
+  const fuelPillRadius = clamp(HUD_DESIGN.fuelPillRadius * c, 8, 10);
+  const fuelEdgeInset = Math.max(4, HUD_DESIGN.fuelEdgeInset * c);
+  const fuelTankGap = HUD_DESIGN.fuelTankGap * c;
+  const fuelRightEdge = cssWidth - safe.right - fuelEdgeInset;
+  const fuelTankBoundary = cssWidth * TANK_SCREEN_RIGHT_RATIO + fuelTankGap;
+  const fuelStripRoom = Math.max(0, fuelRightEdge - fuelTankBoundary);
+  const fuelCompactMinWidth =
+    fuelPaddingX * 2 +
+    fuelIconTileSize +
+    fuelIconGap +
+    fuelValueSize * HUD_DESIGN.fuelCompactValueWidthRatio;
+  const fuelTopAtTopHud = topHudBottom + HUD_DESIGN.fuelTopGap;
+  const fuelFitsTopRight =
+    fuelStripRoom >= fuelCompactMinWidth &&
+    fuelTopAtTopHud + fuelPanelHeight <=
+      stickY - stickHitRadius - fuelTankGap;
+  let fuelPillWidth: number;
+  let fuelPillX: number;
+  let fuelTop: number;
+  if (fuelFitsTopRight) {
+    fuelPillWidth = Math.min(HUD_DESIGN.fuelWidth * c, fuelStripRoom);
+    fuelPillX = fuelRightEdge - fuelPillWidth / 2;
+    fuelTop = fuelTopAtTopHud;
+  } else {
+    // Очень узкий портрет: справа от танка места нет — ставим компакт под панелью удара.
+    const fallbackLeft = safe.left + fuelEdgeInset;
+    const fallbackRight = cssWidth - safe.right - fuelEdgeInset;
+    fuelPillWidth = Math.min(
+      HUD_DESIGN.fuelWidth * c,
+      Math.max(1, fallbackRight - fallbackLeft),
+    );
+    fuelPillX = safe.left + innerW / 2;
+    fuelTop =
+      strikePanelY + strikePanelHeight / 2 + HUD_DESIGN.fuelStackGap * c;
+  }
+  const fuelBelowStrike = !fuelFitsTopRight;
+  const fuelY = fuelTop + fuelPanelHeight / 2;
+  const fuelStartX = fuelPillX - fuelPillWidth / 2;
+  const fuelContentLeft = fuelStartX + fuelPaddingX;
+  const fuelContentRight = fuelStartX + fuelPillWidth - fuelPaddingX;
+  const fuelTopRowCenterY = fuelTop + fuelPaddingY + fuelIconTileSize / 2;
+  const fuelIconX = fuelContentLeft + fuelIconTileSize / 2;
+  const fuelIconY = fuelTopRowCenterY;
+  const fuelIconTileX = fuelIconX;
+  const fuelIconTileY = fuelIconY;
+  const fuelRightColLeft = fuelContentLeft + fuelIconTileSize + fuelIconGap;
+  const fuelRightColWidth = Math.max(0, fuelContentRight - fuelRightColLeft);
+  const fuelCompact = fuelRightColWidth < HUD_DESIGN.fuelCompactThreshold;
+  const fuelLabelX = fuelRightColLeft;
+  const fuelLabelY = fuelTopRowCenterY;
+  const fuelValueX = fuelContentRight;
+  const fuelValueY = fuelTopRowCenterY;
+  const fuelBarX = fuelContentLeft;
+  const fuelBarWidth = Math.max(1, fuelPillWidth - fuelPaddingX * 2);
+  const fuelBarY =
+    fuelTop + fuelPaddingY + fuelIconTileSize + fuelBarGap + fuelBarHeight / 2;
+  const fuelBarRadius = Math.min(
+    fuelBarHeight / 2,
+    Math.max(3, HUD_DESIGN.fuelBarRadius * c),
+  );
+  const fuelBarMarginX = fuelPaddingX;
+
   return {
     cssWidth,
     cssHeight,
@@ -899,12 +1071,30 @@ export function computeHudLayout(input: {
     fuelPillX,
     fuelY,
     fuelPillWidth,
-    fuelHeight,
-    fuelAboveGroup,
+    fuelHeight: fuelPanelHeight,
+    fuelAboveGroup: false,
+    fuelBelowStrike,
+    fuelPillRadius,
+    fuelLabelX,
     fuelLabelY,
     fuelLabelSize,
-    fuelBarMarginX,
+    fuelCompact,
+    fuelValueX,
+    fuelValueY,
+    fuelValueSize,
+    fuelIconX,
+    fuelIconY,
+    fuelIconSize,
+    fuelIconTileX,
+    fuelIconTileY,
+    fuelIconTileSize,
+    fuelIconTileRadius,
+    fuelBarX,
+    fuelBarY,
+    fuelBarWidth,
     fuelBarHeight,
+    fuelBarRadius,
+    fuelBarMarginX,
     weaponToggleX,
     weaponToggleY,
     weaponToggleWidth,
@@ -928,6 +1118,23 @@ export function computeHudLayout(input: {
     fireHeight,
     fireRadius: HUD_DESIGN.fireRadius * c,
     fireFontSize: fontSize(HUD_DESIGN.fireFontSize, c),
+    strikePanelX,
+    strikePanelY,
+    strikePanelWidth,
+    strikePanelHeight,
+    strikePanelRadius: HUD_DESIGN.strikePanelRadius,
+    strikeCounterX,
+    strikeCounterY,
+    strikeCounterSize,
+    strikeButtonWidth,
+    strikeButtonHeight,
+    strikeButtonRadius: HUD_DESIGN.strikeButtonRadius,
+    strikeButtonFontSize,
+    strikeButtonGap,
+    strikeUndoX,
+    strikeUndoY,
+    strikeClearX,
+    strikeClearY,
     selectorX,
     selectorClosedX,
     selectorY,

@@ -1248,7 +1248,7 @@ export const mount: ScreenMount = (
       persist();
       updateSettingsBadge();
     });
-    settingsModal = createModal({
+    const modal = createModal({
       title: tr('Настройки боя', 'Battle settings'),
       content,
       className: 'tt-pvp-modal',
@@ -1259,6 +1259,9 @@ export const mount: ScreenMount = (
         updateSettingsBadge();
       },
     });
+    // Локальный класс подложки: отключает общий backdrop-filter только у PvP-модалки.
+    modal.element.classList.add('tt-pvp-backdrop');
+    settingsModal = modal;
     settingsButton.setAttribute('aria-expanded', 'true');
   }
 

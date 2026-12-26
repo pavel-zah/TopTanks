@@ -54,6 +54,7 @@ const SIZE = {
   grenade: { w: 18, h: 18 },
   weaponIcon: { w: 40, h: 40 },
   weaponSwitchIcon: { w: 24, h: 24 },
+  fuelIcon: { w: 24, h: 24 },
   pickupIcon: { w: 32, h: 32 },
   shadow: { w: 86, h: 18 },
   tutorialFinger: { w: 64, h: 64 },
@@ -141,6 +142,7 @@ const KEY = {
   iconShotgun: 'spr-icon-shotgun',
   iconFallback: 'spr-icon-fallback',
   iconWeaponSwitch: 'spr-icon-weapon-switch',
+  iconFuel: 'spr-icon-fuel',
   boosterFallback: 'spr-booster-fallback',
   pickupMedkit: 'spr-pickup-medkit',
   pickupWeapon: 'spr-pickup-weapon',
@@ -1113,6 +1115,11 @@ function buildAssets(): readonly SvgAsset[] {
     { key: KEY.iconFallback, ...SIZE.weaponIcon, svg: fallbackIconSvg() },
     { key: KEY.iconWeaponSwitch, ...SIZE.weaponSwitchIcon, svg: weaponSwitchIconSvg() },
     {
+      key: KEY.iconFuel,
+      ...SIZE.fuelIcon,
+      svg: iconSvgDoc('canister', SIZE.fuelIcon.w, SIZE.fuelIcon.h, 'spr-icon-fuel'),
+    },
+    {
       key: KEY.boosterFallback,
       ...SIZE.weaponIcon,
       svg: iconSvgDoc('booster', SIZE.weaponIcon.w, SIZE.weaponIcon.h, 'spr-booster-fallback'),
@@ -1279,6 +1286,18 @@ export class SpriteFactory {
     const display = size > 0 ? size : WEAPON_ICON_SIZE;
     return scene.add
       .image(0, 0, boosterIconKey(boosterId))
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(display, display);
+  }
+
+  /** Иконка канистры с молнией (топливо) для боевого HUD; квадратная, по умолчанию 24px. */
+  static createFuelIcon(
+    scene: Phaser.Scene,
+    size: number = SIZE.fuelIcon.w,
+  ): Phaser.GameObjects.Image {
+    const display = size > 0 ? size : SIZE.fuelIcon.w;
+    return scene.add
+      .image(0, 0, KEY.iconFuel)
       .setOrigin(0.5, 0.5)
       .setDisplaySize(display, display);
   }

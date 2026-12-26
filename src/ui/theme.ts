@@ -84,6 +84,12 @@ export const THEME = {
       hpLag: '#ffffff',
       pill: 'rgba(12, 16, 26, 0.58)',
       pillSolid: '#0c101a',
+      // Панель топлива в боевом HUD: плотнее обычных таблеток, в стиле блока оружия.
+      fuelPanel: 'rgba(12, 16, 28, 0.78)',
+      fuelTrack: '#0a101c',
+      fuelHigh: '#4ade80',
+      fuelMid: '#fbbf24',
+      fuelLow: '#ef4444',
       panel: '#141b28',
       panelLight: '#263041',
       panelEdge: '#080c14',

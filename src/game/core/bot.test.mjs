@@ -1005,3 +1005,129 @@ test('planBotMove: границы, нулевой топлив, воздух и 
   planBotMove(base);
   assert.deepEqual(aggressor, profileBefore);
 });
+
+test('planBotMove: бот вне поля планирует только внутрь и не длиннее maxDistance', () => {
+  const terrain = new TerrainMask();
+  const surfaceYAt = (x) => terrain.surfaceYAt(x);
+  const leftOutsideX = MOVEMENT.minX - 90;
+  const rightOutsideX = MOVEMENT.maxX + 90;
+  const lootBase = {
+    profile: lootHunter,
+    playerX: 800,
+    playerY: terrain.surfaceYAt(800),
+    surfaceYAt,
+  };
+
+  // Снаружи слева, ящик ещё дальше наружу: план не уводит бота левее.
+  const lootOutward = planBotMove({
+    ...lootBase,
+    botX: leftOutsideX,
+    botY: terrain.surfaceYAt(leftOutsideX),
+    crates: [{ x: 20, alive: true, landed: true }],
+  });
+  assert.equal(lootOutward.reason, 'loot');
+  assert.equal(lootOutward.targetX, leftOutsideX);
+  assert.equal(lootOutward.distance, 0);
+
+  // Мало топлива: ровно maxDistance внутрь, без рывка до minX.
+  const lootPartial = planBotMove({
+    ...lootBase,
+    botX: leftOutsideX,
+    botY: terrain.surfaceYAt(leftOutsideX),
+    crates: [{ x: 600, alive: true, landed: true }],
+    maxDistance: 40,
+  });
+  assert.equal(lootPartial.reason, 'loot');
+  assert.equal(lootPartial.targetX, leftOutsideX + 40);
+  assert.ok(lootPartial.targetX < MOVEMENT.minX, 'ещё не дошёл до поля');
+  assert.equal(lootPartial.distance, 40);
+
+  // Полный запас: движение внутрь в поле на весь maxDistance, без рывка.
+  const lootBoundary = planBotMove({
+    ...lootBase,
+    botX: leftOutsideX,
+    botY: terrain.surfaceYAt(leftOutsideX),
+    crates: [{ x: 600, alive: true, landed: true }],
+  });
+  assert.equal(lootBoundary.reason, 'loot');
+  assert.equal(lootBoundary.targetX, leftOutsideX + AI_BEHAVIOR.defaultMoveDistance);
+  assert.ok(lootBoundary.targetX >= MOVEMENT.minX);
+  assert.equal(lootBoundary.distance, AI_BEHAVIOR.defaultMoveDistance);
+
+  // Агрессор снаружи слева: игрок внутри — шаг внутрь не длиннее топлива.
+  const aggressorPartial = planBotMove({
+    profile: aggressor,
+    botX: leftOutsideX,
+    botY: terrain.surfaceYAt(leftOutsideX),
+    playerX: 800,
+    playerY: terrain.surfaceYAt(800),
+    surfaceYAt,
+    maxDistance: 30,
+  });
+  assert.equal(aggressorPartial.reason, 'aggressor');
+  assert.equal(aggressorPartial.targetX, leftOutsideX + 30);
+  assert.equal(aggressorPartial.distance, 30);
+
+  // Игрок ещё дальше наружу — бот не планирует движение наружу.
+  const aggressorOutward = planBotMove({
+    profile: aggressor,
+    botX: leftOutsideX,
+    botY: terrain.surfaceYAt(leftOutsideX),
+    playerX: 20,
+    playerY: terrain.surfaceYAt(20),
+    surfaceYAt,
+    maxDistance: 150,
+  });
+  assert.equal(aggressorOutward.reason, 'hold');
+  assert.equal(aggressorOutward.targetX, leftOutsideX);
+  assert.equal(aggressorOutward.distance, 0);
+
+  // Зеркально снаружи справа.
+  const rightPartial = planBotMove({
+    profile: aggressor,
+    botX: rightOutsideX,
+    botY: terrain.surfaceYAt(rightOutsideX),
+    playerX: 500,
+    playerY: terrain.surfaceYAt(500),
+    surfaceYAt,
+    maxDistance: 50,
+  });
+  assert.equal(rightPartial.reason, 'aggressor');
+  assert.equal(rightPartial.targetX, rightOutsideX - 50);
+  assert.ok(rightPartial.targetX > MOVEMENT.maxX, 'ещё не дошёл до поля');
+  assert.equal(rightPartial.distance, 50);
+
+  const rightLootOutward = planBotMove({
+    ...lootBase,
+    botX: rightOutsideX,
+    botY: terrain.surfaceYAt(rightOutsideX),
+    crates: [{ x: WORLD_WIDTH - 20, alive: true, landed: true }],
+  });
+  assert.equal(rightLootOutward.reason, 'loot');
+  assert.equal(rightLootOutward.targetX, rightOutsideX);
+  assert.equal(rightLootOutward.distance, 0);
+
+  const rightBoundary = planBotMove({
+    ...lootBase,
+    botX: rightOutsideX,
+    botY: terrain.surfaceYAt(rightOutsideX),
+    crates: [{ x: 600, alive: true, landed: true }],
+  });
+  assert.equal(rightBoundary.reason, 'loot');
+  assert.equal(rightBoundary.targetX, rightOutsideX - AI_BEHAVIOR.defaultMoveDistance);
+  assert.ok(rightBoundary.targetX <= MOVEMENT.maxX);
+  assert.equal(rightBoundary.distance, AI_BEHAVIOR.defaultMoveDistance);
+
+  // Снайпер снаружи не ломается: план не длиннее топлива и не наружу.
+  const sniperOutside = planBotMove({
+    profile: sniper,
+    botX: leftOutsideX,
+    botY: terrain.surfaceYAt(leftOutsideX),
+    playerX: 150,
+    playerY: terrain.surfaceYAt(150),
+    surfaceYAt,
+  });
+  assert.ok(sniperOutside.distance <= AI_BEHAVIOR.defaultMoveDistance);
+  assert.ok(sniperOutside.targetX >= leftOutsideX, 'не уходит наружу дальше текущей позиции');
+  assert.ok(sniperOutside.targetX <= leftOutsideX + AI_BEHAVIOR.defaultMoveDistance);
+});

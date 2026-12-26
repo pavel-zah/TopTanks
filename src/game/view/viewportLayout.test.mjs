@@ -1,7 +1,10 @@
 // Юнит-тесты адаптивной раскладки боя (node --test, без Phaser/DOM).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAMERA_VIEW, GAME, MOVEMENT, TANK, WORLD_WIDTH } from '../constants.ts';
+import { CAMERA_VIEW, GAME, MOVEMENT, TANK, TERRAIN, WORLD_WIDTH } from '../constants.ts';
+import { TerrainMask } from '../core/terrainMask.ts';
+import { generatePvpTerrain } from '../TerrainGenerator.ts';
+import { keepTanksInView } from './cameraLogic.ts';
 import {
   clampCameraLeft,
   clampDevicePixelRatio,
@@ -28,6 +31,15 @@ function rectIntersectsCircle(cx, cy, radius, left, top, right, bottom) {
   const dx = cx - nearestX;
   const dy = cy - nearestY;
   return dx * dx + dy * dy < radius * radius - 1e-6;
+}
+
+function worldRectToScreenRect(metrics, worldLeft, worldTop, worldRight, worldBottom) {
+  return {
+    left: (worldLeft - metrics.worldLeft) / metrics.worldUnitsPerCssX,
+    right: (worldRight - metrics.worldLeft) / metrics.worldUnitsPerCssX,
+    top: (worldTop - metrics.worldTop) / metrics.worldUnitsPerCssY,
+    bottom: (worldBottom - metrics.worldTop) / metrics.worldUnitsPerCssY,
+  };
 }
 
 test('clampDevicePixelRatio: ограничивает DPR сверху двойкой и не ломается на мусоре', () => {
@@ -215,17 +227,26 @@ test('viewport: computeViewportMetricsFromPixels совпадает с расч�
 const HUD_CASES = [
   { name: 'Full HD', w: 1920, h: 1080, touch: false, safe: {} },
   { name: 'HD', w: 1280, h: 720, touch: false, safe: {} },
+  { name: 'HD+ 1366×768', w: 1366, h: 768, touch: false, safe: {} },
   { name: '4:3', w: 1024, h: 768, touch: false, safe: {} },
   { name: 'Портрет планшета', w: 900, h: 1200, touch: true, safe: {} },
   {
-    name: 'Телефон landscape с вырезом',
+    name: 'Телефон landscape 844×390 с вырезом',
     w: 844,
     h: 390,
     touch: true,
     safe: { left: 44, right: 44, bottom: 21 },
   },
-  { name: 'Узкий телефон', w: 667, h: 375, touch: true, safe: {} },
-  { name: 'Мини-телефон портрет', w: 360, h: 640, touch: true, safe: {} },
+  { name: 'Узкий телефон 667×375', w: 667, h: 375, touch: true, safe: {} },
+  { name: 'Телефон landscape 800×360', w: 800, h: 360, touch: true, safe: {} },
+  {
+    name: 'Телефон landscape 932×430 с вырезом',
+    w: 932,
+    h: 430,
+    touch: true,
+    safe: { left: 44, right: 44, bottom: 21 },
+  },
+  { name: 'Мини-телефон портрет 360×640', w: 360, h: 640, touch: true, safe: {} },
 ];
 
 test('HUD: при любом размере все элементы в пределах safe-area, без выхода за экран', () => {
@@ -346,7 +367,7 @@ test('HUD: при любом размере все элементы в пред�
       withinX(L.powerScaleX + L.powerScaleWidth / 2, L.powerScaleWidth / 2, 'power scale');
       withinY(L.powerScaleY, L.powerScaleHeight / 2 + L.powerScaleTickOverhang, 'power scale');
 
-      // Топливо между левым стиком и группой кнопок выбора оружия / «ОГОНЬ!».
+      // Топливо: верхняя правая полоса, свободная от танка игрока и элементов HUD.
       const groupLeft = Math.min(
         L.weaponToggleX - L.weaponToggleWidth / 2,
         L.fireX - L.fireWidth / 2,
@@ -363,72 +384,157 @@ test('HUD: при любом размере все элементы в пред�
         L.weaponToggleY + L.weaponToggleHeight / 2,
         L.fireY + L.fireHeight / 2,
       );
-      assert.ok(L.fuelStartX >= L.leftStickX + L.stickBaseRadius - 0.5, `${label}: топливо правее левого стика`);
-      withinX(L.fuelPillX, L.fuelPillWidth / 2, 'fuel pill');
-      withinY(L.fuelY, L.fuelHeight / 2, 'fuel pill');
-      assert.ok(L.fuelPillWidth > 0 && L.fuelPillWidth <= 200 * L.controlScale + 0.5, `${label}: ширина топлива`);
-      assert.ok(L.fuelLabelY < L.fuelY, `${label}: подпись топлива над полосой`);
       const fuelLeft = L.fuelPillX - L.fuelPillWidth / 2;
       const fuelRight = L.fuelPillX + L.fuelPillWidth / 2;
       const fuelTop = L.fuelY - L.fuelHeight / 2;
       const fuelBottom = L.fuelY + L.fuelHeight / 2;
-      if (L.fuelAboveGroup) {
+      const fuelRect = {
+        left: fuelLeft,
+        right: fuelRight,
+        top: fuelTop,
+        bottom: fuelBottom,
+      };
+      const strikeRect = {
+        left: L.strikePanelX - L.strikePanelWidth / 2,
+        right: L.strikePanelX + L.strikePanelWidth / 2,
+        top: L.strikePanelY - L.strikePanelHeight / 2,
+        bottom: L.strikePanelY + L.strikePanelHeight / 2,
+      };
+      const overlapsRect = (a, b) =>
+        a.left < b.right - 0.5 &&
+        a.right > b.left + 0.5 &&
+        a.top < b.bottom - 0.5 &&
+        a.bottom > b.top + 0.5;
+      assert.equal(L.fuelAboveGroup, false, `${label}: топливо не над группой`);
+      assert.equal(typeof L.fuelBelowStrike, 'boolean', `${label}: режим топлива`);
+      withinX(L.fuelPillX, L.fuelPillWidth / 2, 'fuel pill');
+      withinY(L.fuelY, L.fuelHeight / 2, 'fuel pill');
+      assert.ok(
+        L.fuelPillWidth > 0 && L.fuelPillWidth <= 280 * L.controlScale + 0.5,
+        `${label}: ширина топлива`,
+      );
+      assert.ok(fuelTop >= topHudBottom + 0.5, `${label}: топливо ниже верхнего HUD`);
+      assert.ok(!overlapsRect(fuelRect, strikeRect), `${label}: топливо не перекрывает панель удара`);
+      assert.ok(
+        !overlapsRect(fuelRect, {
+          left: groupLeft,
+          right: groupRight,
+          top: groupTop,
+          bottom: groupBottom,
+        }),
+        `${label}: топливо не перекрывает группу`,
+      );
+      if (L.fuelBelowStrike) {
         assert.ok(
-          fuelBottom <= groupTop - 0.5,
-          `${label}: поднятое топливо выше группы кнопок`,
-        );
-        assert.ok(
-          !rectIntersectsCircle(
-            L.leftStickX,
-            L.leftStickY,
-            L.stickHitRadius,
-            fuelLeft,
-            fuelTop,
-            fuelRight,
-            fuelBottom,
-          ),
-          `${label}: топливо не в зоне левого стика`,
-        );
-        assert.ok(
-          !rectIntersectsCircle(
-            L.rightStickX,
-            L.rightStickY,
-            L.stickHitRadius,
-            fuelLeft,
-            fuelTop,
-            fuelRight,
-            fuelBottom,
-          ),
-          `${label}: топливо не в зоне правого стика`,
+          fuelTop >= strikeRect.bottom - 0.5,
+          `${label}: на узком экране топливо под панелью удара`,
         );
       } else {
+        const tankBoundary =
+          c.w *
+          ((MOVEMENT.maxX + 72 - (WORLD_WIDTH - CAMERA_VIEW.width)) /
+            CAMERA_VIEW.width);
         assert.ok(
-          L.fuelPillWidth >= 96 * L.controlScale - 0.5,
-          `${label}: топливо в ряду не уже minFuelWidth`,
-        );
-        assert.ok(
-          fuelRight <= groupLeft - 0.5,
-          `${label}: топливо не перекрывает кнопку выбора оружия`,
-        );
-        assert.ok(
-          !rectIntersectsCircle(
-            L.leftStickX,
-            L.leftStickY,
-            L.stickHitRadius,
-            fuelLeft,
-            fuelTop,
-            fuelRight,
-            fuelBottom,
-          ),
-          `${label}: топливо не в зоне левого стика`,
-        );
-        assertClose(
-          fuelLeft,
-          L.fuelStartX,
-          1e-6,
-          `${label}: подпись у левого края топлива`,
+          fuelLeft >= tankBoundary - 0.5,
+          `${label}: топливо в правой свободной от танка полосе`,
         );
       }
+      assert.ok(L.fuelLabelY < L.fuelY, `${label}: подпись/число выше шкалы`);
+      assert.ok(
+        L.fuelPillRadius >= 8 - 1e-6 && L.fuelPillRadius <= 10 + 1e-6,
+        `${label}: скругление панели 8–10 CSS px`,
+      );
+      assert.ok(
+        L.fuelBarHeight >= 12 - 1e-6 && L.fuelBarHeight <= 16 + 1e-6,
+        `${label}: высота шкалы 12–16 CSS px`,
+      );
+      assert.ok(
+        L.fuelLabelSize >= 12 && L.fuelLabelSize <= 14,
+        `${label}: подпись топлива 12–14 CSS px`,
+      );
+      assert.ok(
+        L.fuelValueSize >= 16 && L.fuelValueSize <= 28,
+        `${label}: число топлива 16–28 CSS px`,
+      );
+      assert.ok(
+        L.fuelIconSize >= 22 && L.fuelIconSize <= 34,
+        `${label}: иконка топлива 22–34 CSS px`,
+      );
+      assert.ok(
+        L.fuelIconSize <= L.fuelIconTileSize && L.fuelIconTileRadius > 0,
+        `${label}: иконка в тёмной плитке`,
+      );
+      assert.equal(typeof L.fuelCompact, 'boolean', `${label}: флаг компактного режима`);
+      const tileLeft = L.fuelIconTileX - L.fuelIconTileSize / 2;
+      const tileTop = L.fuelIconTileY - L.fuelIconTileSize / 2;
+      assert.ok(
+        tileLeft >= fuelLeft - 0.5 &&
+          tileLeft + L.fuelIconTileSize <= fuelRight + 0.5 &&
+          tileTop >= fuelTop - 0.5 &&
+          tileTop + L.fuelIconTileSize <= fuelBottom + 0.5,
+        `${label}: плитка иконки внутри панели`,
+      );
+      assert.ok(
+        L.fuelLabelX >= tileLeft + L.fuelIconTileSize - 0.5 &&
+          L.fuelValueX <= fuelRight - L.fuelBarMarginX + 0.5,
+        `${label}: подпись и число в правой колонке`,
+      );
+      assertClose(
+        L.fuelBarX,
+        fuelLeft + L.fuelBarMarginX,
+        1e-6,
+        `${label}: шкала с отступом от края панели`,
+      );
+      assert.ok(
+        L.fuelBarWidth > 1 &&
+          L.fuelBarX + L.fuelBarWidth <= fuelRight - L.fuelBarMarginX + 0.5 &&
+          L.fuelBarY - L.fuelBarHeight / 2 >= fuelTop - 0.5 &&
+          L.fuelBarY + L.fuelBarHeight / 2 <= fuelBottom + 0.5,
+        `${label}: шкала внутри панели`,
+      );
+      assert.ok(L.fuelBarRadius > 0 && L.fuelBarRadius <= L.fuelBarHeight / 2 + 0.5);
+      assert.ok(
+        !rectIntersectsCircle(
+          L.leftStickX,
+          L.leftStickY,
+          L.stickHitRadius,
+          fuelLeft,
+          fuelTop,
+          fuelRight,
+          fuelBottom,
+        ),
+        `${label}: топливо не в зоне левого стика`,
+      );
+      assert.ok(
+        !rectIntersectsCircle(
+          L.rightStickX,
+          L.rightStickY,
+          L.stickHitRadius,
+          fuelLeft,
+          fuelTop,
+          fuelRight,
+          fuelBottom,
+        ),
+        `${label}: топливо не в зоне правого стика`,
+      );
+      assert.ok(
+        !overlapsRect(fuelRect, {
+          left: pillsLeft,
+          right: pillsRight,
+          top: pillsTop,
+          bottom: pillsBottom,
+        }),
+        `${label}: топливо не перекрывает УГОЛ/СИЛУ`,
+      );
+      assert.ok(
+        !overlapsRect(fuelRect, {
+          left: L.powerScaleX,
+          right: L.powerScaleX + L.powerScaleWidth,
+          top: powerScaleTop,
+          bottom: powerScaleBottom,
+        }),
+        `${label}: топливо не перекрывает шкалу силы`,
+      );
       assert.ok(
         groupLeft >= L.leftStickX + L.stickBaseRadius - 0.5,
         `${label}: группа правее левого стика`,
@@ -447,10 +553,6 @@ test('HUD: при любом размере все элементы в пред�
       assert.ok(
         groupRight <= L.rightStickX - L.stickBaseRadius - 0.5,
         `${label}: группа левее правого стика`,
-      );
-      assert.ok(
-        L.leftStickX + L.stickHitRadius <= L.fuelStartX + 0.5,
-        `${label}: зона левого стика не заходит на топливо`,
       );
       assert.ok(
         groupRight <= L.rightStickX - L.stickHitRadius + 0.5,
@@ -839,67 +941,223 @@ test('HUD: «ОГОНЬ!» +25–30% и переключатель оружия 
   }
 });
 
-test('HUD: топливо в нижнем ряду или над группой кнопок на узких экранах', () => {
-  const aboveGroupCases = new Set([
-    '4:3',
-    'Портрет планшета',
-    'Узкий телефон',
-    'Мини-телефон портрет',
-  ]);
-  let rowCases = 0;
-  let aboveCases = 0;
+test('HUD: топливо в верхней правой полосе, свободной от танка; на узком портрете — компакт под панелью удара', () => {
+  const fullLabelCases = new Set(['Full HD', 'HD', 'HD+ 1366×768']);
+  const fallbackCases = new Set(['Мини-телефон портрет 360×640']);
+  const tankRightRatio =
+    (MOVEMENT.maxX + 72 - (WORLD_WIDTH - CAMERA_VIEW.width)) / CAMERA_VIEW.width;
   for (const c of HUD_CASES) {
+    const safe = normalizeSafeArea(c.safe);
     const L = computeHudLayout({
       cssWidth: c.w,
       cssHeight: c.h,
-      safe: c.safe,
+      safe,
       touch: c.touch,
       weaponRows: 3,
     });
-    const expectAbove = aboveGroupCases.has(c.name);
+    assert.equal(L.fuelAboveGroup, false, `${c.name}: топливо не над группой`);
+    const fuelLeft = L.fuelPillX - L.fuelPillWidth / 2;
+    const fuelRight = L.fuelPillX + L.fuelPillWidth / 2;
+    const fuelTop = L.fuelY - L.fuelHeight / 2;
+    const fuelBottom = L.fuelY + L.fuelHeight / 2;
+    const strikeBottom = L.strikePanelY + L.strikePanelHeight / 2;
+    const topHudBottom = Math.max(
+      L.hpBarY + L.hpBarHeight,
+      L.hpLabelY + L.hpLabelSize * 1.4,
+      L.utilityY + L.utilitySize * 1.4,
+      L.centerPillY + L.centerPillHeight / 2,
+      L.windBarY + L.windBarHeight,
+      L.timerY + L.timerHeight,
+      L.pauseY + L.pauseHeight / 2,
+      L.viewButtonY + L.viewButtonHeight / 2,
+    );
+    assert.ok(fuelTop >= topHudBottom + 0.5, `${c.name}: топливо ниже верхнего HUD`);
+    assert.ok(
+      L.fuelPillWidth > 0 && L.fuelPillWidth <= 280 * L.controlScale + 0.5,
+      `${c.name}: ширина не больше 280 design px`,
+    );
+    assert.ok(
+      !rectIntersectsCircle(
+        L.leftStickX,
+        L.leftStickY,
+        L.stickHitRadius,
+        fuelLeft,
+        fuelTop,
+        fuelRight,
+        fuelBottom,
+      ),
+      `${c.name}: топливо не пересекает левый стик`,
+    );
+    assert.ok(
+      !rectIntersectsCircle(
+        L.rightStickX,
+        L.rightStickY,
+        L.stickHitRadius,
+        fuelLeft,
+        fuelTop,
+        fuelRight,
+        fuelBottom,
+      ),
+      `${c.name}: топливо не пересекает правый стик`,
+    );
     assert.equal(
-      L.fuelAboveGroup,
-      expectAbove,
-      `${c.name}: ожидаемый режим размещения топлива`,
+      L.fuelCompact,
+      !fullLabelCases.has(c.name),
+      `${c.name}: компактный режим без подписи на узких экранах`,
     );
-    const groupLeft = Math.min(
-      L.weaponToggleX - L.weaponToggleWidth / 2,
-      L.fireX - L.fireWidth / 2,
-    );
-    const groupRight = Math.max(
-      L.weaponToggleX + L.weaponToggleWidth / 2,
-      L.fireX + L.fireWidth / 2,
-    );
-    const groupTop = Math.min(
-      L.weaponToggleY - L.weaponToggleHeight / 2,
-      L.fireY - L.fireHeight / 2,
-    );
-    if (L.fuelAboveGroup) {
-      aboveCases += 1;
-      assert.ok(
-        L.fuelPillX >= groupLeft - 0.5 && L.fuelPillX <= groupRight + 0.5,
-        `${c.name}: поднятое топливо по центру группы`,
-      );
-      assert.ok(
-        L.fuelY + L.fuelHeight / 2 <= groupTop - 0.5,
-        `${c.name}: поднятое топливо выше группы`,
-      );
-      const gap = groupTop - (L.fuelY + L.fuelHeight / 2);
-      assert.ok(gap > 0 && gap <= 12 * L.controlScale, `${c.name}: зазор над группой`);
+    if (fallbackCases.has(c.name)) {
+      assert.equal(L.fuelBelowStrike, true, `${c.name}: узкий портрет — под панелью удара`);
+      assert.ok(fuelTop >= strikeBottom - 0.5, `${c.name}: топливо ниже панели удара`);
     } else {
-      rowCases += 1;
+      assert.equal(L.fuelBelowStrike, false, `${c.name}: штатная верхняя правая полоса`);
       assert.ok(
-        L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft - 0.5,
-        `${c.name}: топливо в ряду левее группы`,
+        fuelLeft >= c.w * tankRightRatio - 0.5,
+        `${c.name}: топливо правее максимальной экранной позиции танка`,
       );
       assert.ok(
-        L.fuelPillX - L.fuelPillWidth / 2 >=
-          L.leftStickX + L.stickBaseRadius - 0.5,
-        `${c.name}: топливо в ряду правее левого стика`,
+        fuelRight <= c.w - safe.right + 0.5 &&
+          fuelRight >= c.w - safe.right - 12,
+        `${c.name}: топливо прижато к правому safe-краю`,
       );
+      assert.ok(fuelTop <= topHudBottom + 12, `${c.name}: топливо в верхней полосе`);
+    }
+    assert.ok(L.fuelBarWidth > 1, `${c.name}: шкала топлива не исчезает`);
+    assert.ok(L.fuelValueSize >= 16, `${c.name}: число топлива читаемо`);
+    assert.ok(L.fuelLabelSize >= 12, `${c.name}: подпись топлива читаема`);
+    assert.ok(L.fuelIconSize >= 22, `${c.name}: иконка топлива читаема`);
+  }
+});
+
+test('HUD: топливо не пересекает танк игрока на всём поле движения (рельеф, камера, наклон/ствол)', () => {
+  const cases = [
+    { name: 'HD 1280×720', w: 1280, h: 720, touch: false, safe: {} },
+    { name: 'HD+ 1366×768', w: 1366, h: 768, touch: false, safe: {} },
+    { name: 'Full HD 1920×1080', w: 1920, h: 1080, touch: false, safe: {} },
+    { name: '4:3 1024×768', w: 1024, h: 768, touch: false, safe: {} },
+    { name: 'Портрет 900×1200', w: 900, h: 1200, touch: true, safe: {} },
+    {
+      name: '844×390 с вырезом',
+      w: 844,
+      h: 390,
+      touch: true,
+      safe: { left: 44, right: 44, bottom: 21 },
+    },
+    { name: '667×375', w: 667, h: 375, touch: true, safe: {} },
+    { name: '800×360', w: 800, h: 360, touch: true, safe: {} },
+    {
+      name: '932×430 с вырезом',
+      w: 932,
+      h: 430,
+      touch: true,
+      safe: { left: 44, right: 44, bottom: 21 },
+    },
+    { name: 'Портрет 360×640', w: 360, h: 640, touch: true, safe: {} },
+  ];
+  // Дефолтная карта (кампания) + детерминированные PvP-пресеты с реальным рельефом.
+  const terrains = [{ name: 'default', mask: new TerrainMask() }];
+  for (const preset of ['hills', 'canyon', 'platforms']) {
+    for (const seed of [7, 42, 1337]) {
+      let state = seed >>> 0;
+      const rng = () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 4294967296;
+      };
+      terrains.push({
+        name: `${preset}#${seed}`,
+        mask: generatePvpTerrain(preset, rng).mask,
+      });
     }
   }
-  assert.ok(rowCases > 0 && aboveCases > 0, 'проверены оба режима топлива');
+  const enemyPositions = [
+    0,
+    MOVEMENT.minX,
+    700,
+    TANK.enemyX,
+    MOVEMENT.maxX,
+    WORLD_WIDTH,
+  ];
+  const tankLift = 95;
+  const tankDrop = 30;
+
+  for (const c of cases) {
+    const safe = normalizeSafeArea(c.safe);
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const fuel = {
+      left: L.fuelPillX - L.fuelPillWidth / 2,
+      right: L.fuelPillX + L.fuelPillWidth / 2,
+      top: L.fuelY - L.fuelHeight / 2,
+      bottom: L.fuelY + L.fuelHeight / 2,
+    };
+    for (const terrain of terrains) {
+      for (
+        let tankX = MOVEMENT.minX;
+        tankX <= MOVEMENT.maxX + 1e-6;
+        tankX += 10
+      ) {
+        const surfaceY = terrain.mask.surfaceYAt(tankX);
+        if (
+          !Number.isFinite(surfaceY) ||
+          surfaceY <= 0 ||
+          surfaceY >= TERRAIN.acidTopY
+        ) {
+          continue;
+        }
+        for (const enemyX of enemyPositions) {
+          const focusX = keepTanksInView(tankX, tankX, enemyX);
+          const metrics = computeViewportMetrics(c.w, c.h, 1, focusX);
+          // Консервативный bbox: корпус/тень/башня/ствол с наклоном до 35° и запасом.
+          const tank = worldRectToScreenRect(
+            metrics,
+            tankX - 60,
+            surfaceY - tankLift,
+            tankX + 72,
+            surfaceY + tankDrop,
+          );
+          const overlaps =
+            fuel.left < tank.right - 0.5 &&
+            fuel.right > tank.left + 0.5 &&
+            fuel.top < tank.bottom - 0.5 &&
+            fuel.bottom > tank.top + 0.5;
+          assert.ok(
+            !overlaps,
+            `${c.name}/${terrain.name}: танк x=${tankX}, y=${surfaceY}, enemy=${enemyX}, ` +
+              `focus=${focusX.toFixed(1)} пересёк топливо ` +
+              `(fuel ${fuel.left.toFixed(1)}..${fuel.right.toFixed(1)} × ` +
+              `${fuel.top.toFixed(1)}..${fuel.bottom.toFixed(1)}, ` +
+              `tank ${tank.left.toFixed(1)}..${tank.right.toFixed(1)} × ` +
+              `${tank.top.toFixed(1)}..${tank.bottom.toFixed(1)})`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test('HUD: топливо выше кромки кислоты на всех разрешениях', () => {
+  for (const c of HUD_CASES) {
+    const safe = normalizeSafeArea(c.safe);
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const metrics = computeViewportMetrics(c.w, c.h, 1, TANK.playerX);
+    const acidTopCss = (TERRAIN.acidTopY - metrics.worldTop) / metrics.worldUnitsPerCssY;
+    const fuelBottom = L.fuelY + L.fuelHeight / 2;
+    assert.ok(
+      fuelBottom <= acidTopCss - 0.5,
+      `${c.name}: топливо выше кромки кислоты (${fuelBottom.toFixed(1)} <= ${acidTopCss.toFixed(1)})`,
+    );
+    assert.ok(acidTopCss - fuelBottom >= 24, `${c.name}: запас до кислоты не меньше 24px`);
+  }
 });
 
 test('HUD: группа «переключатель + ОГОНЬ!» отступает от safe-area на 42 design px и не пересекается с другими элементами', () => {
@@ -979,18 +1237,132 @@ test('HUD: группа «переключатель + ОГОНЬ!» отсту�
       `${c.name}: группа ниже верхнего HUD`,
     );
 
-    // Группа не пересекает топливо (в нижнем ряду или поднятое над группой).
-    if (L.fuelAboveGroup) {
-      assert.ok(
-        L.fuelY + L.fuelHeight / 2 <= groupTop - 0.5,
-        `${c.name}: поднятое топливо выше группы`,
-      );
-    } else {
-      assert.ok(
-        L.fuelPillX + L.fuelPillWidth / 2 <= groupLeft - 0.5,
-        `${c.name}: топливо в ряду левее группы`,
-      );
+    // Группа не пересекает топливо (теперь оно в верхней правой полосе).
+    assert.equal(L.fuelAboveGroup, false, `${c.name}: топливо не над группой`);
+    const fuel = {
+      left: L.fuelPillX - L.fuelPillWidth / 2,
+      right: L.fuelPillX + L.fuelPillWidth / 2,
+      top: L.fuelY - L.fuelHeight / 2,
+      bottom: L.fuelY + L.fuelHeight / 2,
+    };
+    const group = {
+      left: groupLeft,
+      right: groupRight,
+      top: groupTop,
+      bottom: groupBottom,
+    };
+    const overlapsFuel =
+      group.left < fuel.right - 0.5 &&
+      group.right > fuel.left + 0.5 &&
+      group.top < fuel.bottom - 0.5 &&
+      group.bottom > fuel.top + 0.5;
+    assert.ok(!overlapsFuel, `${c.name}: группа не перекрывает топливо`);
+  }
+});
+
+test('HUD: панель режима наведения удара под верхним HUD, в safe-area и без пересечений с топливом/группой', () => {
+  for (const c of HUD_CASES) {
+    const safe = normalizeSafeArea(c.safe);
+    const L = computeHudLayout({
+      cssWidth: c.w,
+      cssHeight: c.h,
+      safe,
+      touch: c.touch,
+      weaponRows: 3,
+    });
+    const panel = {
+      left: L.strikePanelX - L.strikePanelWidth / 2,
+      right: L.strikePanelX + L.strikePanelWidth / 2,
+      top: L.strikePanelY - L.strikePanelHeight / 2,
+      bottom: L.strikePanelY + L.strikePanelHeight / 2,
+    };
+    const label = c.name;
+    assert.ok(Number.isFinite(panel.left) && Number.isFinite(panel.top), `${label}: панель конечна`);
+    assert.ok(panel.left >= safe.left - 0.5, `${label}: панель слева в safe-area`);
+    assert.ok(panel.right <= c.w - safe.right + 0.5, `${label}: панель справа в safe-area`);
+    assert.ok(panel.top >= safe.top - 0.5, `${label}: панель сверху в safe-area`);
+    assert.ok(panel.bottom <= c.h - safe.bottom + 0.5, `${label}: панель снизу в safe-area`);
+
+    const topHudBottom = Math.max(
+      L.hpBarY + L.hpBarHeight,
+      L.hpLabelY + L.hpLabelSize * 1.4,
+      L.utilityY + L.utilitySize * 1.4,
+      L.centerPillY + L.centerPillHeight / 2,
+      L.windBarY + L.windBarHeight,
+      L.timerY + L.timerHeight,
+      L.pauseY + L.pauseHeight / 2,
+      L.viewButtonY + L.viewButtonHeight / 2,
+    );
+    assert.ok(panel.top >= topHudBottom + 0.5, `${label}: панель ниже верхнего HUD/ветра/паузы/обзора`);
+
+    const overlaps = (a, b) =>
+      a.left < b.right - 0.5 &&
+      a.right > b.left + 0.5 &&
+      a.top < b.bottom - 0.5 &&
+      a.bottom > b.top + 0.5;
+    const fuel = {
+      left: L.fuelPillX - L.fuelPillWidth / 2,
+      right: L.fuelPillX + L.fuelPillWidth / 2,
+      top: L.fuelY - L.fuelHeight / 2,
+      bottom: L.fuelY + L.fuelHeight / 2,
+    };
+    const fire = {
+      left: L.fireX - L.fireWidth / 2,
+      right: L.fireX + L.fireWidth / 2,
+      top: L.fireY - L.fireHeight / 2,
+      bottom: L.fireY + L.fireHeight / 2,
+    };
+    const toggle = {
+      left: L.weaponToggleX - L.weaponToggleWidth / 2,
+      right: L.weaponToggleX + L.weaponToggleWidth / 2,
+      top: L.weaponToggleY - L.weaponToggleHeight / 2,
+      bottom: L.weaponToggleY + L.weaponToggleHeight / 2,
+    };
+    assert.ok(!overlaps(panel, fuel), `${label}: панель не перекрывает топливо`);
+    assert.ok(!overlaps(panel, fire), `${label}: панель не перекрывает ОГОНЬ`);
+    assert.ok(!overlaps(panel, toggle), `${label}: панель не перекрывает переключатель оружия`);
+    const horizontallyApart = panel.right <= fuel.left - 0.5 || fuel.right <= panel.left - 0.5;
+    const verticallyApart = panel.bottom <= fuel.top - 0.5 || fuel.bottom <= panel.top - 0.5;
+    assert.ok(
+      horizontallyApart || verticallyApart,
+      `${label}: панель удара и топливо разнесены по горизонтали или вертикали`,
+    );
+
+    const undo = {
+      left: L.strikeUndoX - L.strikeButtonWidth / 2,
+      right: L.strikeUndoX + L.strikeButtonWidth / 2,
+      top: L.strikeUndoY - L.strikeButtonHeight / 2,
+      bottom: L.strikeUndoY + L.strikeButtonHeight / 2,
+    };
+    const clear = {
+      left: L.strikeClearX - L.strikeButtonWidth / 2,
+      right: L.strikeClearX + L.strikeButtonWidth / 2,
+      top: L.strikeClearY - L.strikeButtonHeight / 2,
+      bottom: L.strikeClearY + L.strikeButtonHeight / 2,
+    };
+    for (const [name, rect] of [
+      ['ОТМЕНА', undo],
+      ['СБРОС', clear],
+    ]) {
+      assert.ok(rect.left >= panel.left - 0.5, `${label}: ${name} внутри панели слева`);
+      assert.ok(rect.right <= panel.right + 0.5, `${label}: ${name} внутри панели справа`);
+      assert.ok(rect.top >= panel.top - 0.5, `${label}: ${name} внутри панели сверху`);
+      assert.ok(rect.bottom <= panel.bottom + 0.5, `${label}: ${name} внутри панели снизу`);
+      assert.ok(rect.top >= panel.top + 0.5, `${label}: ${name} не на строке счётчика`);
     }
+    assert.ok(!overlaps(undo, clear), `${label}: кнопки не пересекаются`);
+    assert.ok(L.strikeButtonWidth > 40, `${label}: кнопка достаточно широкая`);
+    if (c.touch) {
+      assert.ok(L.strikeButtonHeight >= 40, `${label}: touch-зона кнопки >= 40 CSS px`);
+    }
+    assert.ok(
+      L.strikeCounterX >= panel.left &&
+        L.strikeCounterX <= panel.right &&
+        L.strikeCounterY >= panel.top &&
+        L.strikeCounterY <= undo.top,
+      `${label}: счётчик в верхней части панели`,
+    );
+    assert.ok(L.strikeCounterSize >= 14 && L.strikeCounterSize <= 20, `${label}: шрифт счётчика читаем`);
   }
 });
 

@@ -3,13 +3,27 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BARREL, CRATE, FALL_DAMAGE, GAME, KNOCKBACK, TERRAIN } from '../constants.ts';
-import { BATTLE_WEAPONS, WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
 import {
+  BARREL,
+  CRATE,
+  FALL_DAMAGE,
+  GAME,
+  KNOCKBACK,
+  TANK,
+  TERRAIN,
+  WORLD_WIDTH,
+} from '../constants.ts';
+import { BATTLE_WEAPONS, WEAPONS, getWeaponConfig } from '../configs/weapons.ts';
+import { PVP_TUNING } from '../pvpConfig.ts';
+import { generatePvpTerrain } from '../TerrainGenerator.ts';
+import { TerrainMask } from './terrainMask.ts';
+import {
+  accumulateKnockbackVelocity,
   collectBarrelChain,
   computeFallDamage,
   computeKnockbackVelocity,
   findBarrelsInBlast,
+  getKnockbackLimits,
   isRingOut,
 } from './damage.ts';
 
@@ -22,6 +36,134 @@ function assertClose(actual, expected, epsilon = 1e-9, label = '') {
 
 function assertZeroVelocity(velocity, label) {
   assert.deepEqual(velocity, { vx: 0, vy: 0 }, label);
+}
+
+/** Эффективное затухание с учётом minSafeDistance и защиты малых радиусов. */
+function knockbackFalloff(distance, radius) {
+  const safeDistance = Math.min(
+    KNOCKBACK.minSafeDistance,
+    radius * KNOCKBACK.minSafeDistanceRadiusRatio,
+  );
+  return Math.max(0, 1 - Math.max(distance, safeDistance) / radius);
+}
+
+/** Ожидаемый импульс по формуле с раздельными лимитами и общим лимитом модуля. */
+function expectedKnockback(dx, dy, force, radius, limits = getKnockbackLimits(force, false)) {
+  const distance = Math.hypot(dx, dy);
+  const falloff = knockbackFalloff(distance, radius);
+  const radial = force * KNOCKBACK.velocityScale * falloff;
+  const lift = (KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * falloff;
+  const dirX = distance > 0 ? dx / distance : 0;
+  const dirY = distance > 0 ? dy / distance : -1;
+  let vx = dirX * radial;
+  let vy = dirY * radial - lift;
+  vx = Math.min(Math.max(vx, -limits.maxVx), limits.maxVx);
+  if (vy < -limits.maxUpSpeed) vy = -limits.maxUpSpeed;
+  const magnitude = Math.hypot(vx, vy);
+  if (magnitude > limits.maxSpeed && magnitude > 0) {
+    const scale = limits.maxSpeed / magnitude;
+    vx *= scale;
+    vy *= scale;
+  }
+  return { vx: vx === 0 ? 0 : vx, vy: vy === 0 ? 0 : vy };
+}
+
+/** Детерминированный PRNG (mulberry32) для генерации PvP-карт в тестах. */
+function mulberry32(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Кэширует высоты колонок реального TerrainMask (поведение surfaceYAt то же). */
+function makeSurfaceSampler(mask) {
+  const heights = Array.from({ length: mask.columns }, (_, col) =>
+    mask.surfaceYAt(col * mask.cellSize + mask.cellSize / 2),
+  );
+  return (x) => {
+    const col = Math.min(
+      Math.max(Math.floor(x / mask.cellSize), 0),
+      mask.columns - 1,
+    );
+    return heights[col];
+  };
+}
+
+/**
+ * Полёт с тем же шагом, что в updateAirborneTank:
+ * гравитация → x += vx·dt → y += vy·dt, затем ring-out/край/приземление.
+ */
+function simulateTankFlight(surfaceAt, startX, vx, vy, dt) {
+  let x = startX;
+  let y = surfaceAt(startX);
+  let currentVy = vy;
+  for (let frame = 1; frame <= 2000; frame += 1) {
+    currentVy += KNOCKBACK.gravity * dt;
+    x += vx * dt;
+    y += currentVy * dt;
+    if (x < 0 || x > WORLD_WIDTH) {
+      return { kind: 'WORLD_EDGE', x, y, frame };
+    }
+    if (isRingOut(y, TERRAIN.acidTopY)) {
+      return { kind: 'ACID', x, y, frame };
+    }
+    const surfaceY = surfaceAt(x);
+    if (y >= surfaceY) {
+      return { kind: 'LAND', x, y: surfaceY, frame };
+    }
+  }
+  return { kind: 'HANG', x, y, frame: 2000 };
+}
+
+/**
+ * Перебирает допустимые граничные импульсы (vx и максимальный подъём при лимите
+ * модуля) и возвращает самый опасный по запасу до края мира. Для не-LAND
+ * возвращает отрицательный запас (WORLD_EDGE приоритетнее ACID).
+ */
+function worstImpulseFlight(surfaceAt, limits, startX, direction, dt) {
+  let worst = null;
+  const samples = [];
+  for (let vx = 0; vx <= limits.maxVx; vx += 5) samples.push(vx);
+  if (samples[samples.length - 1] !== limits.maxVx) samples.push(limits.maxVx);
+  for (const vx of samples) {
+    const maxUp = Math.min(
+      limits.maxUpSpeed,
+      Math.sqrt(Math.max(0, limits.maxSpeed * limits.maxSpeed - vx * vx)),
+    );
+    for (const up of [maxUp, maxUp * 0.8]) {
+      const flight = simulateTankFlight(surfaceAt, startX, direction * vx, -up, dt);
+      let margin;
+      if (flight.kind === 'LAND') {
+        margin = Math.min(flight.x, WORLD_WIDTH - flight.x);
+      } else {
+        margin = flight.kind === 'WORLD_EDGE' ? -2 : -1;
+      }
+      if (!worst || margin < worst.margin) {
+        worst = { ...flight, margin, vx, up };
+      }
+    }
+  }
+  return worst;
+}
+
+function limitSet(limits) {
+  return {
+    normal: {
+      maxVx: limits.maxVx,
+      maxUpSpeed: limits.maxUpSpeed,
+      maxSpeed: limits.maxSpeed,
+    },
+    air: {
+      maxVx: limits.airMaxVx,
+      maxUpSpeed: limits.airMaxUpSpeed,
+      maxSpeed: limits.airMaxSpeed,
+    },
+  };
 }
 
 function weaponById(id) {
@@ -83,22 +225,26 @@ test('computeKnockbackVelocity: направление по X — от эпиц�
 });
 
 test('computeKnockbackVelocity: при нулевом расстоянии — строго вверх', () => {
-  const velocity = computeKnockbackVelocity(250, 250, 250, 250, 320, 100);
+  const force = 320;
+  const radius = 100;
+  const limits = getKnockbackLimits(force, false);
+  const velocity = computeKnockbackVelocity(250, 250, 250, 250, force, radius);
   assert.equal(velocity.vx, 0);
   assert.ok(velocity.vy < 0, 'vy направлен вверх');
-  const expected = Math.min(
-    320 * KNOCKBACK.velocityScale +
-      KNOCKBACK.minLift +
-      320 * KNOCKBACK.liftForceScale,
-    KNOCKBACK.maxSpeed,
-  );
+  const falloff = knockbackFalloff(0, radius);
+  const rawVertical =
+    force * KNOCKBACK.velocityScale * falloff +
+    (KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * falloff;
+  const expected = Math.min(rawVertical, limits.maxUpSpeed, limits.maxSpeed);
   assertClose(Math.abs(velocity.vy), expected, 1e-9, 'вертикальный импульс в центре');
+  assert.ok(Math.abs(velocity.vy) <= limits.maxUpSpeed + 1e-9);
 });
 
 test('computeKnockbackVelocity: вертикальный подброс зависит от направления и силы', () => {
   const sameHeight = computeKnockbackVelocity(0, 0, 50, 0, 320, 100);
   const above = computeKnockbackVelocity(0, 0, 0, -50, 320, 100);
   const below = computeKnockbackVelocity(0, 0, 0, 50, 320, 100);
+  const limits = getKnockbackLimits(320, false);
 
   assert.ok(sameHeight.vy < 0, 'на уровне — вверх');
   assert.ok(above.vy < 0, 'выше эпицентра — вверх');
@@ -110,16 +256,47 @@ test('computeKnockbackVelocity: вертикальный подброс зави
   const lift = (KNOCKBACK.minLift + 320 * KNOCKBACK.liftForceScale) * falloff;
   assertClose(sameHeight.vx, radial, 1e-9, 'vx на середине радиуса');
   assertClose(sameHeight.vy, -lift, 1e-9, 'vy на середине радиуса — только подброс');
-  assertClose(above.vy, -(radial + lift), 1e-9, 'выше эпицентра складывается с радиальным');
+  assertClose(
+    above.vy,
+    Math.max(-(radial + lift), -limits.maxUpSpeed),
+    1e-9,
+    'выше эпицентра радиальный импульс складывается с подбросом до лимита',
+  );
+  assert.equal(above.vy, -limits.maxUpSpeed, 'суммарный подъём упирается в maxUpSpeed');
   assertClose(below.vy, radial - lift, 1e-9, 'ниже эпицентра подброс вычитается');
 });
 
-test('computeKnockbackVelocity: линейное затухание радиального импульса и подброса', () => {
+test('computeKnockbackVelocity: затухание от minSafeDistance, малые радиусы и граница радиуса', () => {
   const radius = 100;
   const force = 320;
-  const points = [0, 10, 25, 50, 75, 90, 100];
-  let previousMagnitude = Number.POSITIVE_INFINITY;
+  const safe = Math.min(
+    KNOCKBACK.minSafeDistance,
+    radius * KNOCKBACK.minSafeDistanceRadiusRatio,
+  );
+  assert.ok(KNOCKBACK.minSafeDistance > 0);
 
+  // Внутри minSafeDistance затухание не растёт: точки 10 и safe дают одинаковый импульс.
+  const at10 = computeKnockbackVelocity(0, 0, 10, 0, force, radius);
+  const atSafe = computeKnockbackVelocity(0, 0, safe, 0, force, radius);
+  assertClose(at10.vx, atSafe.vx, 1e-9, 'vx внутри safe-зоны постоянен');
+  assertClose(at10.vy, atSafe.vy, 1e-9, 'vy внутри safe-зоны постоянен');
+  const safeFalloff = 1 - safe / radius;
+  assertClose(
+    atSafe.vx,
+    force * KNOCKBACK.velocityScale * safeFalloff,
+    1e-9,
+    'vx на границе safe-зоны',
+  );
+  assertClose(
+    atSafe.vy,
+    -(KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * safeFalloff,
+    1e-9,
+    'vy на границе safe-зоны',
+  );
+
+  // Дальше safe-зоны затухание линейное (до общих лимитов импульс не дожимает).
+  const points = [safe, 50, 75, 90, 99];
+  let previousMagnitude = Number.POSITIVE_INFINITY;
   for (const distance of points) {
     const velocity = computeKnockbackVelocity(0, 0, distance, 0, force, radius);
     const magnitude = Math.hypot(velocity.vx, velocity.vy);
@@ -129,19 +306,16 @@ test('computeKnockbackVelocity: линейное затухание радиал
     );
     previousMagnitude = magnitude;
 
-    if (distance > 0 && distance < radius) {
-      const falloff = 1 - distance / radius;
-      const expectedRadial = force * KNOCKBACK.velocityScale * falloff;
-      const expectedLift = (KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * falloff;
-      assertClose(velocity.vx, expectedRadial, 1e-9, `vx на расстоянии ${distance}`);
-      assertClose(velocity.vy, -expectedLift, 1e-9, `vy на расстоянии ${distance}`);
-    }
+    const falloff = 1 - distance / radius;
+    const expectedRadial = force * KNOCKBACK.velocityScale * falloff;
+    const expectedLift = (KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * falloff;
+    assertClose(velocity.vx, expectedRadial, 1e-9, `vx на расстоянии ${distance}`);
+    assertClose(velocity.vy, -expectedLift, 1e-9, `vy на расстоянии ${distance}`);
   }
 
-  const nearCenter = computeKnockbackVelocity(0, 0, 1, 0, force, radius);
   const middle = computeKnockbackVelocity(0, 0, 50, 0, force, radius);
   const nearEdge = computeKnockbackVelocity(0, 0, 99, 0, force, radius);
-  assert.ok(nearCenter.vx > middle.vx, 'центр сильнее середины');
+  assert.ok(atSafe.vx > middle.vx, 'граница safe-зоны сильнее середины');
   assert.ok(middle.vx > nearEdge.vx, 'середина сильнее края');
   assert.ok(nearEdge.vx > 0, 'у края импульс ещё положительный');
   assert.ok(nearEdge.vy < 0, 'у края подброс ещё положительный (вверх)');
@@ -149,6 +323,21 @@ test('computeKnockbackVelocity: линейное затухание радиал
     computeKnockbackVelocity(0, 0, radius, 0, force, radius),
     'на границе импульс 0',
   );
+
+  // Малый радиус: safe-дистанция ограничена долей радиуса, импульс не вырождается в 0.
+  const smallRadius = 20;
+  const smallFalloff = knockbackFalloff(0, smallRadius);
+  assertClose(
+    smallFalloff,
+    1 - KNOCKBACK.minSafeDistanceRadiusRatio,
+    1e-9,
+    'малый радиус: safe = доля радиуса',
+  );
+  const small = computeKnockbackVelocity(0, 0, 0, 0, 300, smallRadius);
+  const smallLimits = getKnockbackLimits(300, false);
+  assert.ok(small.vy < 0 && Number.isFinite(small.vy));
+  assert.ok(Math.abs(small.vy) <= smallLimits.maxUpSpeed + 1e-9);
+  assert.deepEqual(small, expectedKnockback(0, 0, 300, smallRadius));
 });
 
 test('computeKnockbackVelocity: обязательный вертикальный подброс и его затухание', () => {
@@ -189,10 +378,11 @@ test('computeKnockbackVelocity: сила масштабируется knockbackF
   assert.equal(grenade.knockbackForce, 780);
   assert.equal(shotgun.knockbackForce, 240);
 
-  // Одинаковая геометрия и радиус, чтобы сравнить только knockbackForce.
-  const radius = 100;
+  // Одинаковая геометрия и радиус в области без насыщения лимитов, чтобы сравнить
+  // именно масштабирование по knockbackForce.
+  const radius = 400;
   const forceOf = (force) => {
-    const velocity = computeKnockbackVelocity(0, 0, 20, 0, force, radius);
+    const velocity = computeKnockbackVelocity(0, 0, 300, 0, force, radius);
     assert.ok(Math.hypot(velocity.vx, velocity.vy) > 0);
     return velocity.vx;
   };
@@ -203,6 +393,16 @@ test('computeKnockbackVelocity: сила масштабируется knockbackF
   assert.ok(bazookaVx > grenadeVx && grenadeVx > shotgunVx);
   assertClose(bazookaVx / shotgunVx, 800 / 240, 1e-9, 'отношение сил базука/дробовик');
   assertClose(grenadeVx / shotgunVx, 780 / 240, 1e-9, 'отношение сил граната/дробовик');
+
+  // В близком взрыве сильные пушки упираются в раздельные лимиты своего калибра.
+  const closeBazooka = computeKnockbackVelocity(0, 0, 20, 0, bazooka.knockbackForce, 100);
+  const closeGrenade = computeKnockbackVelocity(0, 0, 20, 0, grenade.knockbackForce, 100);
+  const mediumLimits = getKnockbackLimits(bazooka.knockbackForce, false);
+  for (const close of [closeBazooka, closeGrenade]) {
+    assert.ok(Math.abs(close.vx) <= mediumLimits.maxVx + 1e-9);
+    assert.ok(close.vy >= -mediumLimits.maxUpSpeed - 1e-9);
+    assert.ok(Math.hypot(close.vx, close.vy) <= mediumLimits.maxSpeed + 1e-9);
+  }
 
   // Вне blastRadius конкретного оружия импульса нет.
   const shotgunOut = computeKnockbackVelocity(
@@ -253,31 +453,482 @@ test('оружие и взрывные объекты: усиленный knockb
   assert.equal(CRATE.knockbackForce, 600);
 });
 
-test('computeKnockbackVelocity: максимум скорости, подъём и детерминированность', () => {
+test('getKnockbackLimits: лимиты по калибру, super и air-лимиты в безопасных границах', () => {
   assert.ok(KNOCKBACK.gravity > 0);
   assert.ok(KNOCKBACK.velocityScale > 0);
   assert.ok(KNOCKBACK.minLift > 0);
   assert.ok(KNOCKBACK.liftForceScale > 0);
-  assert.ok(KNOCKBACK.maxSpeed > 520, 'потолок поднят выше прежних 520 px/s');
+  assert.ok(KNOCKBACK.minSafeDistance > 0);
 
-  const hugeForce = computeKnockbackVelocity(0, 0, 0, 0, 100000, 100);
-  assert.ok(Math.hypot(hugeForce.vx, hugeForce.vy) <= KNOCKBACK.maxSpeed + 1e-9);
-  assertClose(
-    Math.hypot(hugeForce.vx, hugeForce.vy),
-    KNOCKBACK.maxSpeed,
-    1e-9,
-    'центр упирается ровно в новый потолок',
+  const light = getKnockbackLimits(240, false);
+  const medium = getKnockbackLimits(800, false);
+  const heavy = getKnockbackLimits(1260, false);
+  const superLimits = getKnockbackLimits(800, true);
+
+  assert.deepEqual(getKnockbackLimits(240), light, 'дефолт superKnockback = false');
+  assert.deepEqual(getKnockbackLimits(499, false), light);
+  assert.deepEqual(getKnockbackLimits(500, false), medium);
+  assert.deepEqual(getKnockbackLimits(900, false), medium);
+  assert.deepEqual(getKnockbackLimits(1000, false), heavy);
+  assert.deepEqual(
+    getKnockbackLimits(240, true),
+    superLimits,
+    'super-лимиты выбираются флагом, а не калибром',
+  );
+  assert.notDeepEqual(
+    getKnockbackLimits(800 * PVP_TUNING.superKnockbackMultiplier, false),
+    superLimits,
+    'увеличенная сила ×2.5 не трактуется как super-режим',
   );
 
+  for (const limits of [light, medium, heavy, superLimits]) {
+    assert.ok(limits.airMaxVx > limits.maxVx, 'airMaxVx выше обычного');
+    assert.ok(limits.airMaxUpSpeed > limits.maxUpSpeed, 'airMaxUpSpeed выше обычного');
+    assert.ok(limits.airMaxSpeed > limits.maxSpeed, 'airMaxSpeed выше обычного');
+  }
+  assert.ok(light.maxVx < medium.maxVx && medium.maxVx < heavy.maxVx);
+  assert.ok(light.maxUpSpeed < medium.maxUpSpeed && medium.maxUpSpeed < heavy.maxUpSpeed);
+  assert.ok(light.maxSpeed < medium.maxSpeed && medium.maxSpeed < heavy.maxSpeed);
+  assert.ok(heavy.maxVx < superLimits.maxVx);
+  assert.ok(heavy.maxUpSpeed < superLimits.maxUpSpeed);
+  assert.ok(heavy.maxSpeed < superLimits.maxSpeed);
+
+  // Ориентиры безопасности: обычные лимиты и super-лимиты.
+  assert.ok(light.maxUpSpeed >= 300 && heavy.maxUpSpeed <= 470);
+  assert.ok(light.maxVx >= 240 && heavy.maxVx <= 340);
+  assert.ok(light.maxSpeed >= 420 && heavy.maxSpeed <= 520);
+  assert.equal(superLimits.maxVx, 295);
+  assert.equal(superLimits.maxUpSpeed, 430);
+  assert.equal(superLimits.maxSpeed, 455);
+
+  // Подброс обычных калибров — 1–2.5 корпуса (44 px).
+  const bodyHeight = 44;
+  for (const [label, limits] of [
+    ['light', light],
+    ['medium', medium],
+    ['heavy', heavy],
+  ]) {
+    const apex = (limits.maxUpSpeed * limits.maxUpSpeed) / (2 * KNOCKBACK.gravity);
+    assert.ok(
+      apex >= bodyHeight && apex <= bodyHeight * 2.5,
+      `${label}: вершина ${apex} px вне 1–2.5 корпусов`,
+    );
+  }
+});
+
+test('computeKnockbackVelocity: раздельные clamp по X/подъёму и общий clamp модуля', () => {
+  const custom = {
+    maxVx: 100,
+    maxUpSpeed: 120,
+    maxSpeed: 500,
+    airMaxVx: 100,
+    airMaxUpSpeed: 120,
+    airMaxSpeed: 500,
+  };
+  const separated = computeKnockbackVelocity(0, 0, 10, -10, 100000, 100, custom);
+  assert.deepEqual(separated, { vx: 100, vy: -120 }, 'раздельные лимиты без общего');
+
+  const tight = { ...custom, maxSpeed: 150 };
+  const scaled = computeKnockbackVelocity(0, 0, 10, -10, 100000, 100, tight);
+  const scaledExpected = 150 / Math.hypot(100, 120);
+  assertClose(scaled.vx, 100 * scaledExpected, 1e-9, 'общий лимит уменьшает vx');
+  assertClose(scaled.vy, -120 * scaledExpected, 1e-9, 'общий лимит уменьшает vy');
+  assertClose(Math.hypot(scaled.vx, scaled.vy), 150, 1e-9, 'модуль равен maxSpeed');
+
+  const heavy = getKnockbackLimits(100000, false);
+  const hugeCenter = computeKnockbackVelocity(0, 0, 0, 0, 100000, 100);
+  assert.equal(hugeCenter.vx, 0);
+  assertClose(hugeCenter.vy, -heavy.maxUpSpeed, 1e-9, 'центр упирается в maxUpSpeed');
+
   const hugeSide = computeKnockbackVelocity(0, 0, 10, 0, 100000, 100);
-  assert.ok(Math.hypot(hugeSide.vx, hugeSide.vy) <= KNOCKBACK.maxSpeed + 1e-9);
+  assert.ok(Math.abs(hugeSide.vx) <= heavy.maxVx + 1e-9);
+  assert.ok(hugeSide.vy >= -heavy.maxUpSpeed - 1e-9);
+  assertClose(
+    Math.hypot(hugeSide.vx, hugeSide.vy),
+    heavy.maxSpeed,
+    1e-9,
+    'боковой импульс упирается ровно в общий maxSpeed',
+  );
+});
 
-  // Обычная базука в центре реально подбрасывает танк, но высота остаётся в пределах экрана.
-  const bazookaCenter = computeKnockbackVelocity(0, 0, 0, 0, 800, 100);
-  assert.ok(bazookaCenter.vy <= -600, 'базука даёт заметный вертикальный отрыв');
-  const apexHeight = (KNOCKBACK.maxSpeed * KNOCKBACK.maxSpeed) / (2 * KNOCKBACK.gravity);
-  assert.ok(apexHeight >= 200 && apexHeight <= 400, `потолок полёта ${apexHeight} px`);
+test('computeKnockbackVelocity: нижняя кромка и угол — радиальный импульс и подброс складываются до лимита', () => {
+  const force = 800;
+  const radius = 100;
+  const limits = getKnockbackLimits(force, false);
 
+  // Эпицентр под танком: радиальный вектор вверх складывается с lift.
+  const belowExplosion = computeKnockbackVelocity(0, 20, 0, 0, force, radius);
+  assert.equal(belowExplosion.vx, 0);
+  assertClose(belowExplosion.vy, -limits.maxUpSpeed, 1e-9, 'подъём упирается в maxUpSpeed');
+  const falloff = knockbackFalloff(20, radius);
+  const rawVertical =
+    force * KNOCKBACK.velocityScale * falloff +
+    (KNOCKBACK.minLift + force * KNOCKBACK.liftForceScale) * falloff;
+  assert.ok(rawVertical > limits.maxUpSpeed, 'без лимита нижняя кромка дала бы больше');
+
+  // Косая нижняя кромка: есть и X, и подъём, оба в пределах своих и общего лимитов.
+  const corner = computeKnockbackVelocity(0, 20, 10, 10, force, radius);
+  const expectedCorner = expectedKnockback(10, -10, force, radius, limits);
+  assert.ok(corner.vx > 0 && corner.vy < 0);
+  assert.ok(Math.abs(corner.vx) <= limits.maxVx + 1e-9);
+  assert.ok(corner.vy >= -limits.maxUpSpeed - 1e-9);
+  assert.ok(Math.hypot(corner.vx, corner.vy) <= limits.maxSpeed + 1e-9);
+  assert.ok(corner.vy > belowExplosion.vy, 'косая кромка подбрасывает слабее прямого низа');
+  assertClose(corner.vx, expectedCorner.vx, 1e-9, 'угол vx');
+  assertClose(corner.vy, expectedCorner.vy, 1e-9, 'угол vy');
+});
+
+test('computeKnockbackVelocity: PvP super-отдача использует отдельные повышенные лимиты', () => {
+  const baseForce = 800;
+  const normalLimits = getKnockbackLimits(baseForce, false);
+  const superLimits = getKnockbackLimits(baseForce, true);
+  const force = baseForce * PVP_TUNING.superKnockbackMultiplier;
+
+  const normal = computeKnockbackVelocity(0, 0, 10, -10, force, 100, normalLimits);
+  const superVelocity = computeKnockbackVelocity(0, 0, 10, -10, force, 100, superLimits);
+
+  assert.ok(Math.abs(superVelocity.vx) <= superLimits.maxVx + 1e-9);
+  assert.ok(superVelocity.vy >= -superLimits.maxUpSpeed - 1e-9);
+  assert.ok(Math.hypot(superVelocity.vx, superVelocity.vy) <= superLimits.maxSpeed + 1e-9);
+  assertClose(
+    Math.hypot(superVelocity.vx, superVelocity.vy),
+    superLimits.maxSpeed,
+    1e-9,
+    'super упирается в свой maxSpeed',
+  );
+  assert.ok(
+    Math.hypot(superVelocity.vx, superVelocity.vy) >
+      Math.hypot(normal.vx, normal.vy),
+    'super-лимиты выше обычных',
+  );
+
+  // Без явных лимитов сила ×2.5 трактуется как обычный тяжёлый калибр.
+  const defaultHeavy = computeKnockbackVelocity(0, 0, 10, -10, force, 100);
+  const heavyLimits = getKnockbackLimits(force, false);
+  assertClose(
+    Math.hypot(defaultHeavy.vx, defaultHeavy.vy),
+    heavyLimits.maxSpeed,
+    1e-9,
+    'дефолт без флага super — обычный тяжёлый лимит',
+  );
+  assert.ok(
+    Math.hypot(superVelocity.vx, superVelocity.vy) >
+      Math.hypot(defaultHeavy.vx, defaultHeavy.vy),
+  );
+});
+
+test('accumulateKnockbackVelocity: цепочки/залпы ограничены air-лимитами, падение вниз не тормозится', () => {
+  const limits = getKnockbackLimits(1260, false);
+  const maxImpulse = computeKnockbackVelocity(0, 0, 10, -10, 100000, 100, limits);
+  assert.deepEqual(
+    accumulateKnockbackVelocity({ vx: 0, vy: 0 }, maxImpulse, limits),
+    maxImpulse,
+    'одиночный импульс в пределах air-лимитов не меняется',
+  );
+
+  let velocity = { vx: 0, vy: 0 };
+  for (let i = 0; i < 6; i += 1) {
+    velocity = accumulateKnockbackVelocity(velocity, { vx: 800, vy: -800 }, limits);
+  }
+  assert.ok(Math.abs(velocity.vx) <= limits.airMaxVx + 1e-9);
+  assert.ok(-velocity.vy <= limits.airMaxUpSpeed + 1e-9);
+  assert.ok(Math.hypot(velocity.vx, Math.min(velocity.vy, 0)) <= limits.airMaxSpeed + 1e-9);
+  assertClose(
+    Math.hypot(velocity.vx, Math.min(velocity.vy, 0)),
+    limits.airMaxSpeed,
+    1e-9,
+    'цепочка упирается в air maxSpeed',
+  );
+  assert.notDeepEqual(velocity, { vx: 800, vy: -800 }, 'нет (800, -800)');
+  assert.ok(Math.hypot(velocity.vx, velocity.vy) < 800, 'модуль далёк от прежних 1131');
+
+  const scaled = accumulateKnockbackVelocity(
+    { vx: 200, vy: -300 },
+    { vx: 150, vy: -170 },
+    limits,
+  );
+  assert.ok(Math.abs(scaled.vx) <= limits.airMaxVx + 1e-9);
+  assert.ok(scaled.vy >= -limits.airMaxUpSpeed - 1e-9);
+  assertClose(
+    Math.hypot(scaled.vx, scaled.vy),
+    limits.airMaxSpeed,
+    1e-9,
+    'общий air-лимит модуля',
+  );
+  assertClose(scaled.vx / -scaled.vy, limits.airMaxVx / limits.airMaxUpSpeed, 1e-9);
+
+  // Вниз скорость не ограничивается: гравитационное падение и большие vy > 0 сохраняются.
+  assert.deepEqual(
+    accumulateKnockbackVelocity({ vx: 0, vy: 1200 }, { vx: 0, vy: 0 }, limits),
+    { vx: 0, vy: 1200 },
+  );
+  assert.deepEqual(
+    accumulateKnockbackVelocity({ vx: 200, vy: 1500 }, { vx: 0, vy: -200 }, limits),
+    { vx: 200, vy: 1300 },
+  );
+  assert.deepEqual(
+    accumulateKnockbackVelocity(
+      { vx: limits.airMaxVx, vy: 900 },
+      { vx: 0, vy: -50 },
+      limits,
+    ),
+    { vx: limits.airMaxVx, vy: 850 },
+  );
+  assert.deepEqual(
+    accumulateKnockbackVelocity({ vx: 300, vy: -100 }, { vx: -300, vy: 100 }, limits),
+    { vx: 0, vy: 0 },
+  );
+  // Уже набранная (в пределах лимитов) скорость не срезается более слабым лимитом.
+  const mixed = accumulateKnockbackVelocity(
+    { vx: limits.airMaxVx, vy: -limits.airMaxUpSpeed },
+    { vx: 10, vy: 0 },
+    getKnockbackLimits(240, false),
+  );
+  assert.equal(mixed.vx, limits.airMaxVx, 'слабый импульс не уменьшает уже набранный vx');
+});
+
+test('реальный TerrainMask: максимальный импульс и air-лимиты со стартов/центра не выносят за карту', () => {
+  const mask = new TerrainMask();
+  const surfaceAt = makeSurfaceSampler(mask);
+  const tiers = [
+    ['light', getKnockbackLimits(240, false)],
+    ['medium', getKnockbackLimits(800, false)],
+    ['heavy', getKnockbackLimits(1260, false)],
+    ['super', getKnockbackLimits(800, true)],
+  ];
+  const starts = [TANK.playerX, TANK.enemyX, WORLD_WIDTH / 2];
+  const dts = [1 / 30, 1 / 60, 1 / 120];
+  const minMargin = 40;
+
+  for (const [name, limits] of tiers) {
+    for (const [mode, cap] of Object.entries(limitSet(limits))) {
+      for (const startX of starts) {
+        for (const direction of [-1, 1]) {
+          for (const dt of dts) {
+            const worst = worstImpulseFlight(surfaceAt, cap, startX, direction, dt);
+            const label = `${name} ${mode} start=${startX} dir=${direction} dt=${dt.toFixed(4)}`;
+            assert.equal(
+              worst.kind,
+              'LAND',
+              `${label}: ${worst.kind} at x=${worst.x.toFixed(1)} frame=${worst.frame}`,
+            );
+            assert.ok(
+              worst.margin >= minMargin - 1e-9,
+              `${label}: запас до края ${worst.margin.toFixed(1)} < ${minMargin} (x=${worst.x.toFixed(1)})`,
+            );
+          }
+        }
+      }
+    }
+  }
+});
+
+test('смешанная цепочка импульсов: слабый импульс не снижает уже набранную скорость', () => {
+  const heavy = getKnockbackLimits(1260, false);
+  const light = getKnockbackLimits(240, false);
+  const superLimits = getKnockbackLimits(800, true);
+
+  const strong = accumulateKnockbackVelocity(
+    { vx: 0, vy: 0 },
+    { vx: heavy.airMaxVx, vy: -320 },
+    heavy,
+  );
+  assert.deepEqual(strong, { vx: heavy.airMaxVx, vy: -320 });
+
+  // Слабый импульс той же стороны не должен срезать уже набранную скорость
+  // только из-за более строгих light-лимитов.
+  const mixed = accumulateKnockbackVelocity(strong, { vx: 10, vy: 0 }, light);
+  assert.deepEqual(mixed, strong, 'слабый импульс не уменьшает уже набранную скорость');
+
+  // Встречный импульс при этом естественно гасит скорость.
+  const countered = accumulateKnockbackVelocity(strong, { vx: -100, vy: 50 }, light);
+  assert.ok(Math.abs(countered.vx) < Math.abs(strong.vx));
+  assert.ok(
+    Math.hypot(countered.vx, Math.min(countered.vy, 0)) <
+      Math.hypot(strong.vx, Math.min(strong.vy, 0)),
+  );
+
+  // Из нуля слабый импульс всё равно обязан уважать light air-лимиты.
+  const lightOnly = accumulateKnockbackVelocity({ vx: 0, vy: 0 }, { vx: 800, vy: -800 }, light);
+  assert.ok(Math.abs(lightOnly.vx) <= light.airMaxVx + 1e-9);
+  assert.ok(-lightOnly.vy <= light.airMaxUpSpeed + 1e-9);
+  assert.ok(Math.hypot(lightOnly.vx, Math.min(lightOnly.vy, 0)) <= light.airMaxSpeed + 1e-9);
+
+  // Сильная скорость + слабый импульс остаётся в пределах доминирующего super-пресета.
+  const superFast = accumulateKnockbackVelocity({ vx: 0, vy: 0 }, { vx: 800, vy: -800 }, superLimits);
+  const superMixed = accumulateKnockbackVelocity(superFast, { vx: 800, vy: -800 }, heavy);
+  assert.ok(Math.abs(superMixed.vx) <= Math.max(superLimits.airMaxVx, heavy.airMaxVx) + 1e-9);
+  assert.ok(
+    -superMixed.vy <= Math.max(superLimits.airMaxUpSpeed, heavy.airMaxUpSpeed) + 1e-9,
+  );
+  assert.ok(
+    Math.hypot(superMixed.vx, Math.min(superMixed.vy, 0)) <=
+      Math.max(superLimits.airMaxSpeed, heavy.airMaxSpeed) + 1e-9,
+  );
+  assert.ok(
+    Math.hypot(superMixed.vx, Math.min(superMixed.vy, 0)) >=
+      Math.hypot(superFast.vx, Math.min(superFast.vy, 0)) - 1e-9,
+    'скорость не упала из-за слабого лимита',
+  );
+});
+
+test('реальный TerrainMask: подброс обычных 1–2.5 корпуса, super заметно сильнее', () => {
+  const bodyHeight = 44;
+  const tiers = [
+    ['light', getKnockbackLimits(240, false)],
+    ['medium', getKnockbackLimits(800, false)],
+    ['heavy', getKnockbackLimits(1260, false)],
+    ['super', getKnockbackLimits(800, true)],
+  ];
+  let previousApex = 0;
+  for (const [name, limits] of tiers) {
+    const apex = (limits.maxUpSpeed * limits.maxUpSpeed) / (2 * KNOCKBACK.gravity);
+    const bodies = apex / bodyHeight;
+    assert.ok(
+      bodies >= 1 && bodies <= 2.5,
+      `${name}: подброс ${bodies.toFixed(2)} корпуса вне 1–2.5`,
+    );
+    assert.ok(bodies > previousApex, `${name}: подброс должен расти по ступеням`);
+    previousApex = bodies;
+  }
+
+  const heavy = getKnockbackLimits(1260, false);
+  const superLimits = getKnockbackLimits(800, true);
+  assert.ok(superLimits.maxVx > heavy.maxVx);
+  assert.ok(superLimits.maxUpSpeed > heavy.maxUpSpeed);
+  assert.ok(superLimits.maxSpeed > heavy.maxSpeed);
+  const heavyUp = Math.abs(
+    computeKnockbackVelocity(0, 0, 0, 0, 100000, 100, heavy).vy,
+  );
+  const superUp = Math.abs(
+    computeKnockbackVelocity(0, 0, 0, 0, 100000, 100, superLimits).vy,
+  );
+  assert.ok(superUp > heavyUp * 1.05, `super подброс ${superUp} vs heavy ${heavyUp}`);
+});
+
+test('реальный TerrainMask: air-цепочка со старта остаётся в карте с запасом', () => {
+  const mask = new TerrainMask();
+  const surfaceAt = makeSurfaceSampler(mask);
+  const tiers = [
+    ['light', getKnockbackLimits(240, false)],
+    ['medium', getKnockbackLimits(800, false)],
+    ['heavy', getKnockbackLimits(1260, false)],
+    ['super', getKnockbackLimits(800, true)],
+  ];
+  const minMargin = 30;
+  for (const [name, limits] of tiers) {
+    for (const startX of [TANK.playerX, TANK.enemyX]) {
+      const direction = startX < WORLD_WIDTH / 2 ? -1 : 1;
+      let velocity = { vx: 0, vy: 0 };
+      for (let i = 0; i < 6; i += 1) {
+        velocity = accumulateKnockbackVelocity(
+          velocity,
+          { vx: direction * 800, vy: -800 },
+          limits,
+        );
+      }
+      for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+        const flight = simulateTankFlight(surfaceAt, startX, velocity.vx, velocity.vy, dt);
+        const label = `${name} chain start=${startX} dt=${dt.toFixed(4)}`;
+        assert.equal(
+          flight.kind,
+          'LAND',
+          `${label}: ${flight.kind} at x=${flight.x.toFixed(1)}`,
+        );
+        const margin = Math.min(flight.x, WORLD_WIDTH - flight.x);
+        assert.ok(
+          margin >= minMargin,
+          `${label}: запас ${margin.toFixed(1)} < ${minMargin} (x=${flight.x.toFixed(1)})`,
+        );
+      }
+    }
+  }
+});
+
+test('PvP-пресеты на сгенерированных картах: со спавна импульсы не вылетают за карту', () => {
+  const presets = ['hills', 'canyon', 'platforms', 'caverns'];
+  const seeds = [1, 0x9e3779b1 >>> 0, 0x85ebca6b >>> 0];
+  const tiers = [
+    ['light', getKnockbackLimits(240, false)],
+    ['medium', getKnockbackLimits(800, false)],
+    ['heavy', getKnockbackLimits(1260, false)],
+    ['super', getKnockbackLimits(800, true)],
+  ];
+
+  for (const preset of presets) {
+    for (const seed of seeds) {
+      const layout = generatePvpTerrain(preset, mulberry32(seed));
+      const surfaceAt = makeSurfaceSampler(layout.mask);
+      for (const spawn of [layout.spawnP1, layout.spawnP2]) {
+        for (const direction of [-1, 1]) {
+          for (const [name, limits] of tiers) {
+            for (const [mode, cap] of Object.entries(limitSet(limits))) {
+              for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+                const worst = worstImpulseFlight(surfaceAt, cap, spawn.x, direction, dt);
+                const label = `${preset} seed=${seed} spawn=${spawn.x} dir=${direction} ${name} ${mode} dt=${dt.toFixed(4)}`;
+                assert.notEqual(
+                  worst.kind,
+                  'WORLD_EDGE',
+                  `${label}: вылет за карту x=${worst.x.toFixed(1)}`,
+                );
+                if (preset === 'platforms') {
+                  // «Платформы» — острова над кислотой: падение в кислоту в разрыв
+                  // является намеренной опасностью пресета, но не вылет за мир.
+                  assert.ok(
+                    worst.kind === 'LAND' || worst.kind === 'ACID',
+                    `${label}: неожиданный исход ${worst.kind}`,
+                  );
+                } else {
+                  assert.equal(
+                    worst.kind,
+                    'LAND',
+                    `${label}: ${worst.kind} at x=${worst.x.toFixed(1)}`,
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('ring-out сохранён: с края x≈100/1400 вылет за карту, платформы роняют в кислоту', () => {
+  const mask = new TerrainMask();
+  const surfaceAt = makeSurfaceSampler(mask);
+  const superLimits = getKnockbackLimits(800, true);
+  const impulse = computeKnockbackVelocity(
+    0,
+    0,
+    10,
+    0,
+    1260 * PVP_TUNING.superKnockbackMultiplier,
+    110,
+    superLimits,
+  );
+  const lateral = Math.abs(impulse.vx);
+  const up = Math.max(0, -impulse.vy);
+  assert.ok(lateral > 150 && up > 300, `импульс super ${lateral.toFixed(1)}/${up.toFixed(1)}`);
+
+  const fromLeftEdge = simulateTankFlight(surfaceAt, 100, -lateral, -up, 1 / 60);
+  const fromRightEdge = simulateTankFlight(surfaceAt, 1400, lateral, -up, 1 / 60);
+  assert.equal(fromLeftEdge.kind, 'WORLD_EDGE');
+  assert.ok(fromLeftEdge.x < 0, `x=${fromLeftEdge.x}`);
+  assert.equal(fromRightEdge.kind, 'WORLD_EDGE');
+  assert.ok(fromRightEdge.x > WORLD_WIDTH, `x=${fromRightEdge.x}`);
+
+  const fromStart = simulateTankFlight(surfaceAt, TANK.playerX, -lateral, -up, 1 / 60);
+  assert.equal(fromStart.kind, 'LAND', 'тот же импульс со старта остаётся на карте');
+
+  const platforms = generatePvpTerrain('platforms', mulberry32(1));
+  const platformsSurface = makeSurfaceSampler(platforms.mask);
+  const drop = simulateTankFlight(platformsSurface, platforms.spawnP1.x, -lateral, -up, 1 / 60);
+  assert.equal(drop.kind, 'ACID', 'остров «Платформы» сбрасывает в кислоту');
+  assert.ok(drop.x > 0 && drop.x < WORLD_WIDTH);
+});
+
+test('computeKnockbackVelocity: детерминированность и конечные числа', () => {
   const args = [120, 300, 168, 286, 800, 100];
   const first = computeKnockbackVelocity(...args);
   const second = computeKnockbackVelocity(...args);

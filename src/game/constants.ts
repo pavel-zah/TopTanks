@@ -399,12 +399,63 @@ export const SETTINGS_UI = {
 // Физика взрывов (ГДД §3.2) и аркадный отброс (combat_juice.md §3.1):
 // радиальная скорость = knockbackForce * velocityScale * затухание (1 в центре → 0 на краю),
 // плюс гарантированный подброс вверх (minLift + knockbackForce * liftForceScale) * затухание.
+// Затухание считается от max(distance, minSafeDistance), чтобы попадание вплотную/в нижнюю
+// кромку не складывало максимальный радиальный импульс с подбросом. Для малых радиусов
+// безопасная дистанция ограничена долей minSafeDistanceRadiusRatio от радиуса взрыва.
+// Лимиты раздельные: по калибру (базовой силе до PvP-множителя) и по фазе — обычный
+// импульс ограничен maxVx/maxUpSpeed/maxSpeed, накопление в воздухе — чуть более
+// высокими air-лимитами (падение вниз не ограничивается).
+// Подброс 1–2.5 корпусов (44 px): maxUpSpeed 320/365/395 → вершина ~51/67/78 px
+// (super 430 → ~92 px, заметно сильнее тяжёлого, но тоже в пределах 2.5 корпусов).
+// Лимиты поджаты по реальному рельефу (склон стартового холма добавляет ~50 px к полёту):
+// один максимальный импульс любого калибра и super со стартов/центра не выносит за карту
+// и оставляет запас >= 40 px от её края; air-лимиты (накопление цепочек/залпов) тоже
+// укладываются в карту со старта. С края/пропасти ring-out остаётся возможным.
 export const KNOCKBACK = {
   gravity: 1000,
   velocityScale: 0.9,
   minLift: 160,
   liftForceScale: 0.65,
-  maxSpeed: 800,
+  minSafeDistance: 24,
+  minSafeDistanceRadiusRatio: 0.5,
+  tierThresholds: {
+    mediumAtForce: 500,
+    heavyAtForce: 1000,
+  },
+  limits: {
+    light: {
+      maxVx: 250,
+      maxUpSpeed: 320,
+      maxSpeed: 420,
+      airMaxVx: 260,
+      airMaxUpSpeed: 335,
+      airMaxSpeed: 430,
+    },
+    medium: {
+      maxVx: 275,
+      maxUpSpeed: 365,
+      maxSpeed: 425,
+      airMaxVx: 285,
+      airMaxUpSpeed: 375,
+      airMaxSpeed: 435,
+    },
+    heavy: {
+      maxVx: 285,
+      maxUpSpeed: 395,
+      maxSpeed: 435,
+      airMaxVx: 292,
+      airMaxUpSpeed: 410,
+      airMaxSpeed: 445,
+    },
+    super: {
+      maxVx: 295,
+      maxUpSpeed: 430,
+      maxSpeed: 455,
+      airMaxVx: 300,
+      airMaxUpSpeed: 445,
+      airMaxSpeed: 460,
+    },
+  },
 } as const;
 
 // Урон от падения: до порога minDistance (включительно) — 0, выше — пропорционально пути.
@@ -548,13 +599,17 @@ export const WEAPON_MECHANICS = {
   bombSpreadFactor: 0.75,
   bombTargetMinX: 48,
   bombTargetMaxX: WORLD_WIDTH - 48,
+  // Максимум выбираемых точек ручного вертикального удара (защита от мусора в конфиге).
+  strikeMaxTargets: 8,
   // Симуляция прицела для поиска точки падения авиаудара.
   bombAimStepSec: 0.04,
   bombAimMaxSteps: 220,
-  // Проверка потолка пещер над точкой удара.
+  // Провка потолка пещер над точкой удара.
   ceilingScanStep: 2,
   ceilingGapTolerance: 4,
   ceilingMinGap: 8,
+  // Минимальный просвет под потолком до кислоты: сплошная колонка без воздуха — не потолок.
+  ceilingMinOpeningPx: 32,
   // Залп из ракет и самонаводящаяся ракета.
   salvoSpreadDeg: 8,
   salvoOuterSpeedScale: 0.94,

@@ -270,7 +270,6 @@ export function planBotMove(params: BotMoveParams): BotMovePlan {
 
   const minX = params.minX ?? MOVEMENT.minX;
   const maxX = params.maxX ?? MOVEMENT.maxX;
-  const clampX = (x: number): number => clamp(x, minX, maxX);
 
   if (params.airborne === true) return hold('airborne');
   const surfaceY = params.surfaceYAt(botX);
@@ -284,6 +283,23 @@ export function planBotMove(params: BotMoveParams): BotMovePlan {
   const rawFuel = params.maxDistance ?? AI_BEHAVIOR.defaultMoveDistance;
   const maxDistance = Number.isFinite(rawFuel) ? Math.max(0, rawFuel) : 0;
   if (maxDistance <= 0) return hold('no_fuel');
+
+  // Бот вне поля после отбрасывания: не зажимаем цель в [minX, maxX], если до границы
+  // не хватает maxDistance (иначе путь превысил бы топливо). Внутрь можно до границы,
+  // а цель ещё дальше наружу не уводит бота за текущую позицию.
+  const clampTargetX = (x: number): number => {
+    if (botX < minX) {
+      if (x <= botX) return botX;
+      if (minX - botX <= maxDistance) return clamp(x, minX, maxX);
+      return Math.min(maxX, x);
+    }
+    if (botX > maxX) {
+      if (x >= botX) return botX;
+      if (botX - maxX <= maxDistance) return clamp(x, minX, maxX);
+      return Math.max(minX, x);
+    }
+    return clamp(x, minX, maxX);
+  };
 
   const archetype = params.profile.archetype;
   if (archetype === 'demolitionist') return hold('hold');
@@ -308,7 +324,7 @@ export function planBotMove(params: BotMoveParams): BotMovePlan {
     if (nearestDistance <= stopOffset) return { targetX: botX, distance: 0, reason: 'loot' };
     const approachX = nearestX - direction * stopOffset;
     const step = Math.min(maxDistance, Math.abs(approachX - botX));
-    const targetX = clampX(botX + direction * step);
+    const targetX = clampTargetX(botX + direction * step);
     return { targetX, distance: Math.abs(targetX - botX), reason: 'loot' };
   }
 
@@ -318,8 +334,8 @@ export function planBotMove(params: BotMoveParams): BotMovePlan {
     const scoreAt = (x: number): number =>
       -params.surfaceYAt(x) * heightWeight + Math.abs(x - params.playerX) * distanceWeight;
     const currentScore = scoreAt(botX);
-    const startX = clampX(botX - maxDistance);
-    const endX = clampX(botX + maxDistance);
+    const startX = clampTargetX(botX - maxDistance);
+    const endX = clampTargetX(botX + maxDistance);
     if (!(endX > startX)) return hold('hold');
 
     let bestX = botX;
@@ -333,14 +349,14 @@ export function planBotMove(params: BotMoveParams): BotMovePlan {
       }
     };
     for (let x = startX; x <= endX; x += step) {
-      consider(clampX(x));
+      consider(clampTargetX(x));
     }
     consider(endX);
 
     if (bestX === botX || bestScore - currentScore <= AI_BEHAVIOR.sniperMinGain) {
       return hold('hold');
     }
-    const targetX = clampX(bestX);
+    const targetX = clampTargetX(bestX);
     return { targetX, distance: Math.abs(targetX - botX), reason: 'sniper' };
   }
 
@@ -351,7 +367,7 @@ export function planBotMove(params: BotMoveParams): BotMovePlan {
   if (!(distanceToPlayer > stopDistance)) return hold('hold');
   const direction = Math.sign(diff);
   const move = Math.min(maxDistance, distanceToPlayer - stopDistance);
-  const targetX = clampX(botX + direction * move);
+  const targetX = clampTargetX(botX + direction * move);
   const distance = Math.abs(targetX - botX);
   if (!(distance > 0)) return hold('hold');
   return { targetX, distance, reason: 'aggressor' };

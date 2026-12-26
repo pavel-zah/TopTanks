@@ -192,14 +192,34 @@ export function computeBombDropXs(
   const safeCount = Math.max(1, Math.floor(Number.isFinite(count) ? count : 1));
   const radius = Number.isFinite(blastRadius) && blastRadius > 0 ? blastRadius : 0;
   const spacing = radius * WEAPON_MECHANICS.bombSpreadFactor;
-  const low = Math.min(minX, maxX);
-  const high = Math.max(minX, maxX);
+  const rawLow = Number.isFinite(minX) ? minX : WEAPON_MECHANICS.bombTargetMinX;
+  const rawHigh = Number.isFinite(maxX) ? maxX : WEAPON_MECHANICS.bombTargetMaxX;
+  const low = Math.min(rawLow, rawHigh);
+  const high = Math.max(rawLow, rawHigh);
+  const safeTarget = Number.isFinite(targetX) ? targetX : (low + high) / 2;
   const center = (safeCount - 1) / 2;
   const xs: number[] = [];
   for (let i = 0; i < safeCount; i += 1) {
-    xs.push(clamp(targetX + (i - center) * spacing, low, high));
+    xs.push(clamp(safeTarget + (i - center) * spacing, low, high));
   }
   return xs;
+}
+
+/** Безопасный X точки вертикального удара: clamp в игровые границы, нефинитные → центр. */
+export function clampStrikeTargetX(x: number): number {
+  const low = WEAPON_MECHANICS.bombTargetMinX;
+  const high = WEAPON_MECHANICS.bombTargetMaxX;
+  if (!Number.isFinite(x)) return (low + high) / 2;
+  return clamp(x, low, high);
+}
+
+/** Число точек ручного вертикального удара: floor(projectilesCount), clamp 1..max. */
+export function getStrikePointCount(
+  weapon: { projectilesCount?: number } | null | undefined,
+): number {
+  const raw = weapon?.projectilesCount;
+  const count = Number.isFinite(raw) ? Math.floor(raw as number) : 1;
+  return clamp(count, 1, WEAPON_MECHANICS.strikeMaxTargets);
 }
 
 /**
@@ -264,38 +284,98 @@ export function findGroundBelow(
   return GAME.height;
 }
 
-/** Результат разбора колонки для вертикальной бомбы (пещера или открытая карта). */
+/** Тип опоры, на которой срабатывает вертикальный удар. */
+export type VerticalStrikeKind = 'ground' | 'ceiling' | 'water';
+
+/** Результат разбора колонки для вертикальной бомбы (пещера, грунт или кислота). */
 export interface VerticalStrikeY {
   ceilingY: number | null;
   groundY: number;
   impactY: number;
+  kind: VerticalStrikeKind;
 }
 
 /**
  * Определяет потолок и грунт в колонке x для вертикального удара.
  * Потолок — твёрдая полоса от верхней кромки карты (y = 0) с воздухом под ней;
  * topSurfaceY — верхняя твёрдая точка колонки из surfaceYAt (может быть потолком).
+ * waterlineY — кромка кислоты: сухой грунт только строго выше неё, иначе удар
+ * приходится на ватерлинию (kind='water'); impactY никогда не бывает 0.
  */
 export function resolveVerticalStrikeY(
   terrain: TerrainProbe,
   x: number,
   topSurfaceY: number,
   pierceTerrain: boolean,
+  waterlineY: number = GAME.height,
 ): VerticalStrikeY {
+  const minImpactY = 1;
+  const safeX = Number.isFinite(x) ? clamp(x, 0, WORLD_WIDTH) : WORLD_WIDTH / 2;
+  const waterline = Number.isFinite(waterlineY)
+    ? clamp(waterlineY, minImpactY, GAME.height)
+    : GAME.height;
+  const surfaceY = Number.isFinite(topSurfaceY)
+    ? clamp(topSurfaceY, 0, GAME.height)
+    : GAME.height;
+
+  const topSolid = terrain.isSolid(safeX, 0);
   let ceilingY: number | null = null;
-  let groundY = Number.isFinite(topSurfaceY) ? topSurfaceY : GAME.height;
-  if (terrain.isSolid(x, 0)) {
-    const candidate = findCeilingBottomY(terrain, x, GAME.height);
-    if (candidate !== null) {
-      const below = findGroundBelow(terrain, x, candidate);
-      if (below < GAME.height) {
-        ceilingY = candidate;
-        groundY = below;
+  if (topSolid) {
+    const candidate = findCeilingBottomY(terrain, safeX, GAME.height);
+    if (
+      candidate !== null &&
+      candidate >= minImpactY &&
+      candidate <= waterline - WEAPON_MECHANICS.ceilingMinOpeningPx
+    ) {
+      ceilingY = candidate;
+    }
+  }
+
+  let dryGroundY: number | null = null;
+  if (ceilingY !== null) {
+    const below = findGroundBelow(terrain, safeX, ceilingY);
+    if (below > ceilingY && below < waterline && below < GAME.height) {
+      dryGroundY = below;
+    }
+  } else if (topSolid) {
+    // Сплошная колонка без воздуха (потолок не выделен): верхняя кромка y=0
+    // недопустима как impactY — прижимаем к минимально валидной высоте.
+    if (surfaceY < waterline) {
+      dryGroundY = Math.max(minImpactY, surfaceY);
+    }
+  } else if (surfaceY < waterline) {
+    if (surfaceY >= minImpactY) {
+      dryGroundY = surfaceY;
+    } else {
+      const below = firstSolidBelow(terrain, safeX, 0);
+      if (below !== null && below > 0 && below < waterline) {
+        dryGroundY = below;
       }
     }
   }
-  const impactY = ceilingY !== null && !pierceTerrain ? ceilingY : groundY;
-  return { ceilingY, groundY, impactY };
+
+  const groundY = dryGroundY ?? waterline;
+  let impactY: number;
+  let kind: VerticalStrikeKind;
+  if (ceilingY !== null && !pierceTerrain) {
+    impactY = ceilingY;
+    kind = 'ceiling';
+  } else if (dryGroundY !== null) {
+    impactY = dryGroundY;
+    kind = 'ground';
+  } else {
+    impactY = waterline;
+    kind = 'water';
+  }
+  return { ceilingY, groundY, impactY, kind };
+}
+
+/** Первая твёрдая точка строго ниже startY (с шагом 1px) или null. */
+function firstSolidBelow(terrain: TerrainProbe, x: number, startY: number): number | null {
+  for (let y = Math.max(0, Math.floor(startY)) + 1; y < GAME.height; y += 1) {
+    if (terrain.isSolid(x, y)) return y;
+  }
+  return null;
 }
 
 /** Активна ли самонаводка: после задержки взлёта или уже на спуске (мимо апогея). */

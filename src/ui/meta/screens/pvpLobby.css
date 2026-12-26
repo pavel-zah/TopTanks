@@ -1,29 +1,105 @@
 /* ==========================================================================
-   PvP-лобби «Дуэль 1v1» (Спринт P3): 3 главных блока — карточки Игрок 1
-   (синий) vs Игрок 2 (красный), компактная плашка карты/ландшафта и футер.
-   Dark Scrim, Rubik, скругления 10–14px, прямоугольные переключатели.
+   PvP-лобби «Дуэль 1v1»: живой биом-фон на весь экран, крупные панели игроков
+   с эмблемой VS, панель карты/ландшафта, футер из 3 зон и модалка настроек
+   с крупными тактильными плитками. Тёмные полупрозрачные подложки, белый
+   текст, скругления 8–10px, без blur/backdrop-filter и без жёлтого текста.
    ========================================================================== */
 
 .tt-pvp {
   position: relative;
+  display: flex;
+  flex-direction: column;
   gap: 0;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 10px;
   color: #ffffff;
   font-family: var(--tt-font);
-  background:
-    radial-gradient(120% 70% at 50% 0%, rgba(59, 130, 246, 0.16), transparent 56%),
-    radial-gradient(100% 64% at 50% 100%, rgba(239, 68, 68, 0.12), transparent 60%);
+  background: #070b14;
+  isolation: isolate;
 }
 
+/* --- Живой фон выбранного биома ------------------------------------------- */
+
+.tt-pvp__scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tt-pvp__scene-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    var(--biome-sky-top) 0%,
+    var(--biome-sky-mid) 42%,
+    var(--biome-sky-bottom) 70%,
+    var(--biome-terrain-base) 70%,
+    var(--biome-terrain-base) 100%
+  );
+  transition: opacity 0.42s ease;
+  will-change: opacity;
+}
+
+.tt-pvp__scene-layer.is-active {
+  opacity: 1;
+}
+
+.tt-pvp__scene-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tt-pvp__scene-layer .tt-pvp__scene-svg {
+  position: absolute;
+  inset: 0;
+}
+
+/* Лёгкое затемнение/виньетка + диагональные акценты P1 (слева) и P2 (справа). */
+.tt-pvp__scene-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background:
+    radial-gradient(120% 95% at 50% 44%, rgba(4, 8, 18, 0) 34%, rgba(4, 8, 18, 0.56) 100%),
+    linear-gradient(
+      180deg,
+      rgba(6, 10, 20, 0.4) 0%,
+      rgba(6, 10, 20, 0.14) 30%,
+      rgba(6, 10, 20, 0.28) 68%,
+      rgba(6, 10, 20, 0.46) 100%
+    ),
+    linear-gradient(
+      104deg,
+      rgba(var(--pvp-p1-rgb), 0.36) 0%,
+      rgba(var(--pvp-p1-rgb), 0.16) 17%,
+      rgba(var(--pvp-p1-rgb), 0) 40%
+    ),
+    linear-gradient(
+      256deg,
+      rgba(var(--pvp-p2-rgb), 0.36) 0%,
+      rgba(var(--pvp-p2-rgb), 0.16) 17%,
+      rgba(var(--pvp-p2-rgb), 0) 40%
+    );
+}
+
+/* --- Основная область ------------------------------------------------------ */
+
 .tt-pvp__main {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1.4vh, 14px);
+  gap: clamp(6px, 1.2vh, 12px);
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
@@ -34,17 +110,15 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.32) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
-/* --- Блок A: карточки Игрок 1 vs Игрок 2 ----------------------------------- */
+/* --- Блок A: Игрок 1 vs Игрок 2 ------------------------------------------- */
 
 .tt-pvp__arena-block {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: clamp(6px, 1vh, 10px);
-  flex: 1 1 auto;
+  align-items: stretch;
+  flex: 1 0 auto;
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -54,7 +128,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: stretch;
-  gap: clamp(6px, 1.4vw, 16px);
+  gap: clamp(6px, 1.1vw, 16px);
   width: 100%;
   max-width: 1180px;
   min-width: 0;
@@ -63,101 +137,147 @@
 }
 
 .tt-pvp__card {
-  --pvp-accent: #3b82f6;
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: clamp(4px, 0.9vh, 8px);
+  align-items: stretch;
+  gap: clamp(4px, 0.9vh, 9px);
   min-width: 0;
-  padding: clamp(9px, 1.4vh, 15px) clamp(8px, 1.4vw, 16px);
+  min-height: 0;
+  padding: clamp(8px, 1.4vh, 14px) clamp(8px, 1.3vw, 18px) clamp(8px, 1.5vh, 15px);
   overflow: hidden;
-  border-radius: 14px;
-  background: rgba(12, 16, 26, 0.62);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  border-radius: 10px;
+  background:
+    radial-gradient(
+      90% 58% at 50% 100%,
+      rgba(var(--pvp-accent-rgb), 0.2) 0%,
+      rgba(var(--pvp-accent-rgb), 0.05) 48%,
+      rgba(var(--pvp-accent-rgb), 0) 72%
+    ),
+    linear-gradient(180deg, rgba(10, 15, 28, 0.64) 0%, rgba(8, 12, 22, 0.78) 100%);
   box-shadow:
-    0 10px 24px rgba(8, 3, 28, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-
-.tt-pvp__card::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 4px;
-  background: var(--pvp-accent);
-}
-
-.tt-pvp__card::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 34%;
-  z-index: 0;
-  width: 84%;
-  aspect-ratio: 1 / 1;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(circle, var(--pvp-accent), transparent 68%);
-  opacity: 0.18;
-  pointer-events: none;
-}
-
-.tt-pvp__card > * {
-  position: relative;
-  z-index: 1;
+    0 12px 30px rgba(2, 5, 12, 0.42),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tt-pvp__card-head {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  width: 100%;
+  gap: 8px;
   min-width: 0;
 }
 
-.tt-pvp__player-accent {
-  display: block;
+.tt-pvp__player-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
+  min-width: 36px;
+  height: clamp(24px, 3.2vh, 30px);
+  padding: 0 8px;
+  border-radius: 8px;
+  background-color: var(--pvp-accent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(0, 0, 0, 0.22) 100%);
+  color: #ffffff;
+  font-size: clamp(13px, 1.7vh, 16px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 0 10px rgba(255, 255, 255, 0.12);
+    0 2px 0 rgba(4, 8, 18, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .tt-pvp__player-label {
+  min-width: 0;
+  overflow: hidden;
   color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 18px);
+  font-size: clamp(16px, 2.3vh, 22px);
   font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  line-height: 1.05;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
+.tt-pvp__tank-stage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(4px, 0.8vw, 12px);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 60px;
+}
+
 .tt-pvp__tank-preview {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 1 1 auto;
+  align-self: stretch;
   width: 100%;
-  min-height: clamp(90px, 16vh, 212px);
-  padding: 2px 0;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 0 6px;
+}
+
+/* Направленный геометрический луч под танком. */
+.tt-pvp__tank-preview::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 6%;
+  width: min(96%, 350px);
+  height: 148%;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--pvp-accent-rgb), 0) 0%,
+    rgba(var(--pvp-accent-rgb), 0.1) 48%,
+    rgba(var(--pvp-accent-rgb), 0.34) 100%
+  );
+  clip-path: polygon(38% 0%, 62% 0%, 100% 100%, 0% 100%);
+  pointer-events: none;
+}
+
+/* Светящийся подиум-трапеция. */
+.tt-pvp__tank-preview::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: min(76%, 280px);
+  height: clamp(10px, 2.4vh, 18px);
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    rgba(var(--pvp-accent-rgb), 0) 0%,
+    rgba(var(--pvp-accent-rgb), 0.55) 16%,
+    rgba(var(--pvp-accent-rgb), 0.92) 50%,
+    rgba(var(--pvp-accent-rgb), 0.55) 84%,
+    rgba(var(--pvp-accent-rgb), 0) 100%
+  );
+  clip-path: polygon(7% 0%, 93% 0%, 100% 100%, 0% 100%);
+  opacity: 0.86;
+  pointer-events: none;
 }
 
 .tt-pvp__tank-preview svg {
+  position: relative;
+  z-index: 1;
   display: block;
-  width: 100%;
-  max-width: clamp(160px, 42vh, 320px);
-  height: auto;
-  max-height: clamp(96px, 24vh, 210px);
-  filter: drop-shadow(0 10px 12px rgba(8, 3, 28, 0.55));
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  max-height: clamp(132px, 29.5vh, 224px);
+  filter: drop-shadow(0 8px 10px rgba(3, 6, 14, 0.55));
 }
 
 /* Игрок 2 развёрнут лицом влево (к центру дуэли). */
@@ -165,341 +285,24 @@
   transform: scaleX(-1);
 }
 
-.tt-pvp__tank-name {
-  width: 100%;
-  min-height: 1.1em;
-  overflow: hidden;
-  color: #ffffff;
-  font-size: clamp(19px, 2.4vw, 30px);
-  font-weight: 900;
-  line-height: 1.05;
-  letter-spacing: 0.03em;
-  text-align: center;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-}
-
-.tt-pvp__stats {
-  display: flex;
-  flex-direction: column;
-  gap: clamp(3px, 0.6vh, 6px);
-  width: 100%;
-}
-
-.tt-pvp__stat {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 22px;
-}
-
-.tt-pvp__stat-label {
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-}
-
-.tt-pvp__stat-track {
-  position: relative;
-  display: block;
-  height: 12px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: rgba(8, 12, 22, 0.72);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
-}
-
-.tt-pvp__stat-fill {
-  display: block;
-  width: 0%;
-  height: 100%;
-  border-radius: 6px;
-  background: linear-gradient(180deg, #93c5fd 0%, #3b82f6 100%);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
-  transition: width 0.2s ease;
-}
-
-.tt-pvp__card--p2 .tt-pvp__stat-fill {
-  background: linear-gradient(180deg, #fca5a5 0%, #ef4444 100%);
-}
-
-.tt-pvp__stat-value {
-  min-width: 46px;
-  color: #ffffff;
-  font-size: clamp(13px, 1.5vw, 17px);
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  text-align: right;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-}
-
-.tt-pvp__controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin-top: auto;
-}
-
 .tt-pvp__arrow-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(9, 14, 27, 0.72);
   color: #ffffff;
-  font-family: var(--tt-font);
-  font-size: 22px;
-  font-weight: 900;
-  line-height: 1;
   cursor: pointer;
   box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  transition:
-    transform 0.08s ease,
-    box-shadow 0.08s ease,
-    filter 0.12s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.tt-pvp__arrow-btn:hover {
-  filter: brightness(1.14);
-}
-
-.tt-pvp__arrow-btn:active {
-  transform: translateY(2px);
-  box-shadow:
-    0 1px 0 rgba(8, 3, 28, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-.tt-pvp__arrow-btn:focus-visible {
-  outline: 3px solid #ffffff;
-  outline-offset: 2px;
-}
-
-.tt-pvp__random-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 42px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: rgba(12, 16, 26, 0.62);
-  color: #ffffff;
-  font-family: var(--tt-font);
-  font-size: clamp(12px, 1.2vw, 14px);
-  font-weight: 900;
-  line-height: 1.1;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow:
-    0 3px 0 rgba(8, 3, 28, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  transition:
-    transform 0.08s ease,
-    box-shadow 0.08s ease,
-    filter 0.12s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.tt-pvp__random-btn:hover {
-  filter: brightness(1.14);
-}
-
-.tt-pvp__random-btn:active {
-  transform: translateY(2px);
-  box-shadow:
-    0 1px 0 rgba(8, 3, 28, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-.tt-pvp__random-btn:focus-visible {
-  outline: 3px solid #ffffff;
-  outline-offset: 2px;
-}
-
-.tt-pvp__random-btn--compact {
-  flex: 0 0 auto;
-  min-height: 38px;
-  padding: 6px 10px;
-  font-size: 12px;
-}
-
-.tt-pvp__vs {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: clamp(42px, 6vw, 74px);
-}
-
-.tt-pvp__vs-text {
-  color: #ffffff;
-  font-size: clamp(30px, 4.8vw, 62px);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  text-shadow:
-    0 4px 0 rgba(0, 0, 0, 0.45),
-    0 0 26px rgba(253, 224, 71, 0.32);
-  transform: skewY(-4deg);
-}
-
-.tt-pvp__unlock-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.62);
-  color: #ffffff;
-  font-size: clamp(10px, 1.1vw, 12px);
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: 0.03em;
-  text-align: center;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 2px 0 rgba(0, 0, 0, 0.28);
-}
-
-/* --- Блок B: выбор карты (биома) и типа ландшафта -------------------------- */
-
-.tt-pvp__mapbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(8px, 1.4vw, 18px);
-  flex: 0 0 auto;
-  width: 100%;
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: clamp(7px, 1.1vh, 11px) clamp(8px, 1.4vw, 16px);
-  border-radius: 14px;
-  background: rgba(12, 16, 26, 0.62);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  box-shadow:
-    0 8px 20px rgba(8, 3, 28, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.tt-pvp__biome-picker,
-.tt-pvp__terrain-picker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.tt-pvp__terrain-picker {
-  padding-left: clamp(8px, 1.4vw, 16px);
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
-}
-
-.tt-pvp__map-label {
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-}
-
-.tt-pvp__biome-preview {
-  display: inline-flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-  width: 54px;
-  height: 36px;
-  overflow: hidden;
-  border-radius: 8px;
-  box-shadow:
-    inset 0 0 0 2px rgba(255, 255, 255, 0.22),
-    0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
-.tt-pvp__biome-preview-sky {
-  display: block;
-  flex: 1 1 62%;
-  min-height: 0;
-  background: #3d3668;
-}
-
-.tt-pvp__biome-preview-ground {
-  display: block;
-  flex: 1 1 38%;
-  min-height: 0;
-  background: #8a4b5c;
-}
-
-.tt-pvp__biome-name {
-  min-width: clamp(88px, 11vw, 160px);
-  max-width: 210px;
-  overflow: hidden;
-  color: #ffffff;
-  font-size: clamp(13px, 1.4vw, 16px);
-  font-weight: 900;
-  line-height: 1.15;
-  text-align: left;
-  text-overflow: ellipsis;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-}
-
-.tt-pvp__terrain-options {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.tt-pvp__terrain-btn {
-  min-height: 38px;
-  padding: 6px 11px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  font-family: var(--tt-font);
-  font-size: clamp(11px, 1.15vw, 13px);
-  font-weight: 800;
-  line-height: 1.1;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow:
-    0 2px 0 rgba(8, 3, 28, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 3px 0 rgba(4, 8, 18, 0.55),
+    0 8px 16px rgba(2, 5, 12, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   transition:
     transform 0.08s ease,
     box-shadow 0.08s ease,
@@ -509,15 +312,447 @@
   touch-action: manipulation;
 }
 
+.tt-pvp__arrow-btn:hover {
+  background: rgba(16, 24, 42, 0.84);
+  filter: brightness(1.16);
+}
+
+.tt-pvp__arrow-btn:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 rgba(4, 8, 18, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.tt-pvp__arrow-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.tt-pvp__arrow-btn .tt-pvp-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  color: #ffffff;
+}
+
+.tt-pvp__arrow-btn--tank {
+  width: clamp(48px, 7.2vh, 56px);
+  height: clamp(48px, 7.2vh, 56px);
+}
+
+.tt-pvp__arrow-btn--map {
+  width: 46px;
+  height: 46px;
+}
+
+.tt-pvp__arrow-btn--map .tt-pvp-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.tt-pvp__tank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 0.8vw, 10px);
+  width: 100%;
+  min-width: 0;
+}
+
+.tt-pvp__tank-name {
+  min-width: 0;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: clamp(18px, 2.7vh, 26px);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tt-pvp__random-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px 0 9px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(10, 16, 30, 0.68);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  font-size: clamp(13px, 1.05vw, 15px);
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 3px 0 rgba(4, 8, 18, 0.5),
+    0 6px 14px rgba(2, 5, 12, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease,
+    filter 0.12s ease,
+    background 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tt-pvp__random-btn:hover {
+  background: rgba(16, 24, 42, 0.84);
+  filter: brightness(1.16);
+}
+
+.tt-pvp__random-btn:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 rgba(4, 8, 18, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.tt-pvp__random-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.tt-pvp__random-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+}
+
+.tt-pvp__random-icon .tt-pvp-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.tt-pvp__random-btn--map {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.tt-pvp__stats {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(3px, 0.8vh, 7px);
+  width: 100%;
+  min-width: 0;
+}
+
+.tt-pvp__stat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(6px, 0.8vw, 10px);
+  min-width: 0;
+  min-height: clamp(20px, 3vh, 26px);
+}
+
+.tt-pvp__stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: clamp(20px, 3vh, 24px);
+  height: clamp(20px, 3vh, 24px);
+}
+
+.tt-pvp__stat-icon .tt-pvp-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tt-pvp__stat-track {
+  position: relative;
+  display: block;
+  height: clamp(10px, 1.6vh, 12px);
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(4, 8, 18, 0.72);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.tt-pvp__stat-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: 4px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 46%),
+    var(--pvp-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: width 0.22s ease;
+}
+
+.tt-pvp__stat-value {
+  min-width: 46px;
+  color: #ffffff;
+  font-size: clamp(16px, 2.6vh, 20px);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+/* --- Эмблема VS ------------------------------------------------------------ */
+
+.tt-pvp__vs {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.2vh, 12px);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.tt-pvp__vs::before,
+.tt-pvp__vs::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: clamp(130px, 23vh, 200px);
+  height: clamp(130px, 23vh, 200px);
+  transform: translateY(-62%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tt-pvp__vs::before {
+  right: 46%;
+  background: radial-gradient(circle, rgba(var(--pvp-p1-rgb), 0.42) 0%, rgba(var(--pvp-p1-rgb), 0) 68%);
+}
+
+.tt-pvp__vs::after {
+  left: 46%;
+  background: radial-gradient(circle, rgba(var(--pvp-p2-rgb), 0.42) 0%, rgba(var(--pvp-p2-rgb), 0) 68%);
+}
+
+.tt-pvp__vs-shield {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: clamp(64px, 6.4vw, 92px);
+  filter: drop-shadow(0 8px 16px rgba(2, 5, 12, 0.55));
+}
+
+.tt-pvp__vs-art {
+  display: block;
+}
+
+.tt-pvp__vs-art .tt-pvp__vs-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tt-pvp__vs-text {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) skewY(-4deg);
+  color: #ffffff;
+  font-size: clamp(24px, 2.8vw, 38px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.62),
+    2px 0 0 rgba(0, 0, 0, 0.45),
+    -2px 0 0 rgba(0, 0, 0, 0.45),
+    0 -2px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.tt-pvp__unlock-chip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(28px, 3.6vh, 34px);
+  height: clamp(28px, 3.6vh, 34px);
+  border-radius: 8px;
+  background: rgba(9, 14, 27, 0.68);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 0 rgba(4, 8, 18, 0.4);
+}
+
+.tt-pvp__unlock-chip .tt-pvp-icon {
+  display: block;
+  width: 72%;
+  height: 72%;
+}
+
+/* --- Блок B: карта и ландшафт --------------------------------------------- */
+
+.tt-pvp__mapbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(10px, 1.8vw, 24px);
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 1180px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: clamp(8px, 1.3vh, 13px) clamp(10px, 1.4vw, 18px);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(9, 14, 27, 0.62) 0%, rgba(7, 11, 22, 0.74) 100%);
+  box-shadow:
+    0 12px 28px rgba(2, 5, 12, 0.36),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.tt-pvp__map-group,
+.tt-pvp__terrain-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tt-pvp__group-label {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  opacity: 0.72;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tt-pvp__biome-picker {
+  display: flex;
+  align-items: center;
+  gap: clamp(5px, 0.7vw, 9px);
+  min-width: 0;
+}
+
+.tt-pvp__biome-plate {
+  display: flex;
+  align-items: center;
+  gap: clamp(7px, 0.9vw, 11px);
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 64px;
+  padding: 5px 12px 5px 5px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.tt-pvp__biome-preview {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: clamp(72px, 8.4vw, 96px);
+  height: clamp(50px, 6.6vh, 62px);
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(
+    180deg,
+    var(--biome-sky-top) 0%,
+    var(--biome-sky-mid) 46%,
+    var(--biome-sky-bottom) 70%,
+    var(--biome-terrain-base) 70%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 3px 8px rgba(2, 5, 12, 0.4);
+}
+
+.tt-pvp__biome-preview .tt-pvp__scene-svg {
+  position: absolute;
+  inset: 0;
+}
+
+.tt-pvp__biome-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-width: 0;
+  max-width: clamp(110px, 14vw, 190px);
+  overflow: hidden;
+  color: #ffffff;
+  font-size: clamp(16px, 2.1vh, 20px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.tt-pvp__terrain-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(5px, 0.7vw, 9px);
+  min-width: 0;
+}
+
+.tt-pvp__terrain-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: clamp(64px, 9.6vh, 88px);
+  padding: 6px 6px 5px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(12, 18, 33, 0.62);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  cursor: pointer;
+  box-shadow:
+    0 3px 0 rgba(4, 8, 18, 0.42),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.12s ease,
+    background 0.14s ease,
+    filter 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
 .tt-pvp__terrain-btn:hover {
-  filter: brightness(1.12);
+  filter: brightness(1.14);
 }
 
 .tt-pvp__terrain-btn:active {
   transform: translateY(2px);
   box-shadow:
-    0 0 0 rgba(8, 3, 28, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 1px 0 rgba(4, 8, 18, 0.42),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .tt-pvp__terrain-btn:focus-visible {
@@ -525,27 +760,69 @@
   outline-offset: 2px;
 }
 
-.tt-pvp__terrain-btn.is-active {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-  box-shadow:
-    0 0 0 2px #bfdbfe,
-    0 3px 0 #1e3a8a,
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+.tt-pvp__terrain-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: clamp(30px, 4.6vh, 42px);
+  opacity: 0.72;
+  filter: saturate(0.72);
+  transition:
+    opacity 0.14s ease,
+    filter 0.14s ease;
 }
 
-/* --- Блок C: футер --------------------------------------------------------- */
+.tt-pvp__terrain-art .tt-pvp__terrain-svg {
+  display: block;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+}
+
+.tt-pvp__terrain-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: clamp(13px, 1.35vw, 16px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tt-pvp__terrain-btn.is-active {
+  background:
+    linear-gradient(180deg, rgba(56, 189, 248, 0.3) 0%, rgba(14, 116, 144, 0.34) 100%),
+    rgba(10, 18, 34, 0.9);
+  box-shadow:
+    inset 0 0 0 2px var(--tt-blue),
+    0 0 18px rgba(56, 189, 248, 0.24),
+    0 3px 0 rgba(4, 8, 18, 0.5);
+}
+
+.tt-pvp__terrain-btn.is-active .tt-pvp__terrain-art {
+  opacity: 1;
+  filter: none;
+}
+
+/* --- Блок C: футер (3 зоны) ------------------------------------------------ */
 
 .tt-pvp__footer {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: clamp(6px, 1.2vw, 14px);
   flex: 0 0 auto;
   width: 100%;
-  max-width: 1100px;
+  max-width: 1180px;
+  min-width: 0;
   margin: 0 auto;
-  padding: clamp(4px, 0.8vh, 8px) 2px 2px;
+  padding: clamp(4px, 0.9vh, 8px) 2px 2px;
 }
 
 .tt-pvp__footer-left {
@@ -568,99 +845,101 @@
 
 .tt-pvp .tt-pvp__back-btn.tt-btn {
   min-height: 46px;
-  padding: 9px 16px;
-  border-radius: 12px;
+  padding: 9px 18px;
+  border-radius: 9px;
   gap: 8px;
-  font-size: clamp(14px, 1.5vw, 17px);
-  letter-spacing: 0.04em;
+  background: rgba(10, 16, 30, 0.7);
+  font-size: clamp(14px, 1.6vh, 17px);
+  letter-spacing: 0.05em;
+  box-shadow:
+    0 3px 0 rgba(4, 8, 18, 0.55),
+    0 8px 18px rgba(2, 5, 12, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 
-.tt-pvp .tt-pvp__settings-btn {
+.tt-pvp__settings-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 46px;
   margin: 0;
-  padding: 8px 14px;
+  padding: 8px 15px;
   border: 0;
-  border-radius: 12px;
-  background: rgba(12, 16, 26, 0.62);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  border-radius: 9px;
+  background: rgba(10, 16, 30, 0.7);
   color: #ffffff;
   font-family: var(--tt-font);
-  font-size: clamp(12px, 1.4vw, 15px);
+  font-size: clamp(13px, 1.55vh, 16px);
   font-weight: 900;
   line-height: 1.1;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
   box-shadow:
-    0 3px 0 rgba(12, 16, 26, 0.45),
-    0 5px 12px rgba(8, 3, 28, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 3px 0 rgba(4, 8, 18, 0.55),
+    0 8px 18px rgba(2, 5, 12, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   transition:
     transform 0.08s ease,
     box-shadow 0.08s ease,
-    filter 0.12s ease;
+    filter 0.12s ease,
+    background 0.12s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 
-.tt-pvp .tt-pvp__settings-btn:hover {
-  filter: brightness(1.12);
+.tt-pvp__settings-btn:hover {
+  background: rgba(16, 24, 42, 0.84);
+  filter: brightness(1.16);
 }
 
-.tt-pvp .tt-pvp__settings-btn:active {
+.tt-pvp__settings-btn:active {
   transform: translateY(2px);
   box-shadow:
-    0 1px 0 rgba(12, 16, 26, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 1px 0 rgba(4, 8, 18, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.tt-pvp .tt-pvp__settings-btn:focus-visible {
+.tt-pvp__settings-btn:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: 2px;
 }
 
 .tt-pvp__settings-icon {
   display: inline-flex;
-  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
+  color: #ffffff;
 }
 
 .tt-pvp__settings-icon svg {
   display: block;
-  width: 18px;
-  height: 18px;
-  color: #ffffff;
-}
-
-.tt-pvp__settings-label {
-  display: inline-block;
+  width: 20px;
+  height: 20px;
 }
 
 .tt-pvp__settings-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 22px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--tt-blue) 0%, var(--tt-blue-bottom) 100%);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  letter-spacing: 0;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  line-height: 1;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 1px 0 #1e3a8a;
+    0 1px 0 var(--tt-blue-edge);
   white-space: nowrap;
 }
 
@@ -669,46 +948,83 @@
 }
 
 .tt-pvp .tt-pvp__start-btn.tt-btn {
-  min-width: clamp(168px, 18vw, 220px);
-  min-height: clamp(52px, 7.4vh, 66px);
-  padding: 12px 24px;
-  border-radius: 12px;
+  min-width: clamp(168px, 19vw, 228px);
+  min-height: clamp(52px, 7.4vh, 64px);
+  padding: 10px 26px;
+  border-radius: 10px;
+  gap: 10px;
   font-size: clamp(20px, 2.3vw, 26px);
   letter-spacing: 0.05em;
 }
 
-/* --- Модалка «Настройки боя» (Dark Scrim, 3 блока) ------------------------- */
+/* ==========================================================================
+   Модалка «Настройки боя»: крупные тактильные плитки
+   ========================================================================== */
 
 .tt-pvp-modal.tt-modal {
-  width: min(680px, 100%);
+  width: min(1080px, 100%);
   max-height: 100%;
   padding: 16px 18px 18px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   color: #ffffff;
   background:
-    radial-gradient(100% 60% at 50% 0%, rgba(59, 130, 246, 0.18), transparent 60%),
-    rgba(12, 16, 26, 0.96);
+    radial-gradient(120% 70% at 50% 0%, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0) 58%),
+    linear-gradient(180deg, #172033 0%, #101828 55%, #0b1220 100%);
   box-shadow:
-    0 10px 0 rgba(6, 8, 14, 0.55),
-    0 26px 60px rgba(4, 2, 18, 0.7),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 12px 0 rgba(3, 6, 14, 0.55),
+    0 28px 64px rgba(2, 4, 12, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+/* PvP-модалка без blur: гасим backdrop-filter общей подложки и крестика. */
+.tt-modal-backdrop.tt-pvp-backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.tt-modal-backdrop:has(.tt-pvp-modal) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.tt-pvp-modal .tt-modal__header {
+  margin-bottom: 12px;
 }
 
 .tt-pvp-modal .tt-modal__title {
-  font-size: clamp(19px, 2.6vw, 26px);
+  font-size: clamp(20px, 2.8vw, 28px);
+  letter-spacing: 0.04em;
+}
+
+.tt-pvp-modal .tt-modal__close {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 2px 0 rgba(2, 5, 12, 0.45);
+}
+
+.tt-pvp-modal .tt-modal__close:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.tt-pvp-modal .tt-modal__close svg {
+  width: 20px;
+  height: 20px;
 }
 
 .tt-pvp-modal .tt-modal__body {
   padding-right: 4px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-}
-
-.tt-pvp-modal .tt-modal__close {
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.12);
 }
 
 .tt-pvp-modal__content {
@@ -716,238 +1032,167 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  padding-bottom: 2px;
 }
 
 .tt-pvp-block {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
-  padding: 12px;
+  padding: 12px 14px 14px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .tt-pvp-block__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .tt-pvp-block__title {
   margin: 0;
   color: #ffffff;
-  font-size: clamp(14px, 1.7vw, 18px);
+  font-size: clamp(16px, 1.8vw, 20px);
   font-weight: 900;
   line-height: 1.15;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
 }
 
 .tt-pvp-block__hint {
   color: #ffffff;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1.2;
-  opacity: 0.82;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  opacity: 0.68;
 }
 
-.tt-pvp-block__note,
-.tt-pvp-warning {
-  margin: 0;
-  padding: 7px 9px;
-  border-radius: 8px;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.3;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+/* --- Формат боя: 3 подгруппы-радиогруппы --------------------------------- */
+
+.tt-pvp-format {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
 }
 
-.tt-pvp-block__note {
-  background: rgba(245, 158, 11, 0.18);
-  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45);
-}
-
-.tt-pvp-warning {
-  background: rgba(239, 68, 68, 0.2);
-  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.55);
-}
-
-.tt-pvp-block__note[hidden],
-.tt-pvp-warning[hidden] {
-  display: none;
-}
-
-.tt-pvp-choice {
+.tt-pvp-optgroup {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
 
-.tt-pvp-choice__label {
+.tt-pvp-optgroup__label {
   color: #ffffff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.06em;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  opacity: 0.66;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
 }
 
-.tt-pvp-choice__options {
+.tt-pvp-optgroup__tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
 }
 
-.tt-pvp-choice__btn {
+/* --- Сетки плиток ---------------------------------------------------------- */
+
+.tt-pvp-tile-grid {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tt-pvp-tile-grid--mods {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tt-pvp-tile-grid--crates {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* --- Плитка-переключатель (checkbox / radio) ------------------------------ */
+
+.tt-pvp-tile {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 42px;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.62);
-  color: #ffffff;
-  font-family: var(--tt-font);
-  font-size: 12.5px;
-  font-weight: 800;
-  line-height: 1.2;
-  text-align: center;
-  cursor: pointer;
-  box-shadow:
-    0 2px 0 rgba(6, 8, 14, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition:
-    transform 0.08s ease,
-    box-shadow 0.08s ease,
-    filter 0.12s ease,
-    background 0.12s ease;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.tt-pvp-choice__btn:hover {
-  filter: brightness(1.12);
-}
-
-.tt-pvp-choice__btn:active {
-  transform: translateY(2px);
-  box-shadow:
-    0 0 0 rgba(6, 8, 14, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.tt-pvp-choice__btn:focus-visible {
-  outline: 3px solid #ffffff;
-  outline-offset: 2px;
-}
-
-.tt-pvp-choice__btn.is-active {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-  box-shadow:
-    0 0 0 2px #bfdbfe,
-    0 3px 0 #1e3a8a,
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-
-.tt-pvp-toggles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.tt-pvp-toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
+  width: 100%;
   min-width: 0;
-  min-height: 58px;
-  padding: 9px 10px;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(12, 16, 26, 0.62);
+  border-radius: 10px;
+  background: rgba(12, 19, 34, 0.78);
   color: #ffffff;
   font-family: var(--tt-font);
   text-align: left;
   cursor: pointer;
   box-shadow:
-    0 2px 0 rgba(6, 8, 14, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 2px 0 rgba(3, 6, 14, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transition:
     transform 0.08s ease,
-    box-shadow 0.08s ease,
-    filter 0.12s ease,
-    background 0.12s ease;
+    box-shadow 0.14s ease,
+    background 0.14s ease,
+    filter 0.12s ease;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 
-.tt-pvp-toggle:hover {
-  filter: brightness(1.1);
+.tt-pvp-tile:hover {
+  filter: brightness(1.12);
 }
 
-.tt-pvp-toggle:active {
+.tt-pvp-tile:active {
   transform: translateY(2px);
-  box-shadow:
-    0 0 0 rgba(6, 8, 14, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-.tt-pvp-toggle:focus-visible {
+.tt-pvp-tile:focus-visible {
   outline: 3px solid #ffffff;
   outline-offset: 2px;
 }
 
-.tt-pvp-toggle.is-checked {
-  background: rgba(37, 99, 235, 0.34);
-  box-shadow:
-    inset 0 0 0 2px #60a5fa,
-    0 2px 0 rgba(6, 8, 14, 0.45);
-}
-
-.tt-pvp-toggle__mark {
+.tt-pvp-tile__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: rgba(8, 12, 22, 0.7);
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+  width: clamp(30px, 3.6vh, 36px);
+  height: clamp(30px, 3.6vh, 36px);
+  opacity: 0.62;
+  filter: saturate(0.5) brightness(0.86);
+  transition:
+    opacity 0.14s ease,
+    filter 0.14s ease;
 }
 
-.tt-pvp-toggle__mark svg {
+.tt-pvp-tile__icon .tt-pvp-icon {
   display: block;
-  width: 14px;
-  height: 14px;
-  color: #ffffff;
-  opacity: 0;
+  width: 100%;
+  height: 100%;
 }
 
-.tt-pvp-toggle.is-checked .tt-pvp-toggle__mark {
-  background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%);
-  box-shadow:
-    inset 0 0 0 2px #ffffff,
-    inset 0 1px 0 rgba(255, 255, 255, 0.4);
-}
-
-.tt-pvp-toggle.is-checked .tt-pvp-toggle__mark svg {
-  opacity: 1;
-}
-
-.tt-pvp-toggle__body {
+.tt-pvp-tile__body {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -955,41 +1200,233 @@
   min-width: 0;
 }
 
-.tt-pvp-toggle__title {
+/* Заголовок плитки — всегда 16–18px; бейдж «ВКЛ» живёт в строке тега справа. */
+.tt-pvp-tile__title {
   display: block;
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: clamp(16px, 1.4vw, 18px);
   font-weight: 900;
-  line-height: 1.2;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  line-height: 1.12;
+  letter-spacing: 0.01em;
+  overflow-wrap: break-word;
 }
 
-.tt-pvp-toggle__desc {
+.tt-pvp-tile__tag {
   display: block;
+  overflow: hidden;
+  margin-right: 42px;
   color: #ffffff;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  opacity: 0.9;
+  font-size: clamp(12px, 1.05vw, 13.5px);
+  font-weight: 800;
+  line-height: 1.15;
+  opacity: 0.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.tt-pvp-toggle--trap.is-checked {
-  background: rgba(220, 38, 38, 0.28);
+.tt-pvp-tile__badge {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 20px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(5, 9, 18, 0.88);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1.5px var(--tile-accent);
+  pointer-events: none;
+}
+
+.tt-pvp-tile__badge[hidden] {
+  display: none;
+}
+
+.tt-pvp-tile.is-active {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(var(--tile-accent-rgb), 0.28) 0%,
+      rgba(var(--tile-accent-rgb), 0.1) 100%
+    ),
+    rgba(11, 18, 32, 0.92);
   box-shadow:
-    inset 0 0 0 2px #f87171,
-    0 2px 0 rgba(6, 8, 14, 0.45);
+    inset 0 0 0 2px var(--tile-accent),
+    0 0 18px rgba(var(--tile-accent-rgb), 0.24),
+    0 2px 0 rgba(3, 6, 14, 0.55);
 }
 
-.tt-pvp-toggle--trap.is-checked .tt-pvp-toggle__mark {
-  background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+.tt-pvp-tile.is-active .tt-pvp-tile__icon {
+  opacity: 1;
+  filter: none;
 }
 
-/* --- Адаптив: телефон (портрет/узкие окна) --------------------------------- */
+.tt-pvp-tile.is-active .tt-pvp-tile__tag {
+  opacity: 0.94;
+}
 
-@media (max-width: 760px) {
+.tt-pvp-block--format .tt-pvp-tile {
+  min-height: 50px;
+  padding: 6px 9px;
+  gap: 8px;
+}
+
+.tt-pvp-block--format .tt-pvp-tile__icon {
+  width: clamp(26px, 3.2vh, 30px);
+  height: clamp(26px, 3.2vh, 30px);
+}
+
+/* --- Статус-чип коробок ---------------------------------------------------- */
+
+.tt-pvp-status-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.15;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.2);
+}
+
+.tt-pvp-status-chip[hidden] {
+  display: none;
+}
+
+.tt-pvp-status-chip.is-danger {
+  background: rgba(239, 68, 68, 0.24);
+  box-shadow: inset 0 0 0 1.5px rgba(248, 113, 113, 0.7);
+}
+
+.tt-pvp-status-chip.is-warn {
+  background: rgba(245, 158, 11, 0.22);
+  box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.65);
+}
+
+/* ==========================================================================
+   Адаптив
+   ========================================================================== */
+
+/* Узкие окна: коробки 2×2, модалка компактнее. */
+@media (max-width: 820px) {
+  .tt-pvp-tile-grid--crates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Портретный планшет / высокий узкий экран: колонка с прокруткой. */
+@media (orientation: portrait) and (max-width: 820px) {
   .tt-pvp__main {
+    padding-bottom: 10px;
+  }
+
+  .tt-pvp__arena-block {
+    flex: 0 0 auto;
+  }
+
+  .tt-pvp__arena {
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-    padding: 4px 0;
+  }
+
+  .tt-pvp__card {
+    min-height: clamp(280px, 38vh, 400px);
+  }
+
+  .tt-pvp__vs {
+    flex-direction: row;
+    gap: 12px;
+    padding: 2px 0;
+  }
+
+  .tt-pvp__vs-shield {
+    width: 64px;
+  }
+
+  .tt-pvp__mapbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .tt-pvp__biome-name {
+    max-width: none;
+  }
+
+  .tt-pvp__terrain-btn {
+    min-height: clamp(72px, 9vh, 92px);
+  }
+}
+
+/* Средние/узкие окна: компактнее группа карты, чтобы 4 плитки ландшафта не сжимались. */
+@media (max-width: 960px) {
+  .tt-pvp__arrow-btn--map {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tt-pvp__arrow-btn--map .tt-pvp-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tt-pvp__random-btn--map {
+    width: 44px;
+    padding: 0;
+    font-size: 12.5px;
+  }
+
+  .tt-pvp__random-btn--map .tt-pvp__random-label {
+    display: none;
+  }
+
+  .tt-pvp__biome-plate {
+    min-height: 56px;
+    padding: 3px 8px 3px 3px;
+    gap: 6px;
+  }
+
+  .tt-pvp__biome-preview {
+    width: clamp(52px, 7vw, 64px);
+    height: clamp(36px, 5vh, 44px);
+  }
+
+  .tt-pvp__biome-name {
+    max-width: 100px;
+    font-size: 15px;
+  }
+
+  .tt-pvp__terrain-options {
+    gap: 4px;
+  }
+
+  .tt-pvp__terrain-btn {
+    padding: 6px 3px 5px;
+  }
+
+  .tt-pvp__terrain-label {
+    font-size: clamp(12px, 1.6vw, 14px);
+  }
+}
+
+/* Низкий ландшафт (телефон 844×390, 640×360). */
+@media (max-height: 480px) {
+  .tt-pvp {
+    border-radius: 10px;
+  }
+
+  .tt-pvp__main {
+    gap: 5px;
+    padding: 3px 1px 2px;
   }
 
   .tt-pvp__arena {
@@ -997,150 +1434,566 @@
   }
 
   .tt-pvp__card {
-    gap: 5px;
-    padding: 10px 6px 8px;
-    border-radius: 12px;
+    gap: 3px;
+    padding: 5px 7px;
+    border-radius: 10px;
   }
 
-  .tt-pvp__card::before {
-    height: 3px;
+  .tt-pvp__card-head {
+    gap: 6px;
+  }
+
+  .tt-pvp__player-badge {
+    min-width: 30px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 12.5px;
   }
 
   .tt-pvp__player-label {
-    font-size: 12px;
+    font-size: clamp(15px, 2.6vw, 18px);
+    letter-spacing: 0.06em;
+  }
+
+  .tt-pvp__tank-stage {
+    gap: 4px;
+    min-height: 58px;
   }
 
   .tt-pvp__tank-preview {
-    min-height: 70px;
+    padding: 0;
   }
 
-  .tt-pvp__tank-name {
-    font-size: clamp(15px, 4.3vw, 20px);
+  .tt-pvp__tank-preview::before {
+    width: 92%;
+    bottom: 0;
+    height: 130%;
   }
 
-  .tt-pvp__stats {
-    gap: 3px;
+  .tt-pvp__tank-preview::after {
+    height: 7px;
+    width: min(66%, 200px);
+    bottom: 0;
   }
 
-  .tt-pvp__stat {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
-    gap: 4px;
-    min-height: 17px;
-  }
-
-  .tt-pvp__stat-label {
-    font-size: 8.5px;
-    letter-spacing: 0.03em;
-  }
-
-  .tt-pvp__stat-track {
-    height: 9px;
-    border-radius: 5px;
-  }
-
-  .tt-pvp__stat-fill {
-    border-radius: 5px;
-  }
-
-  .tt-pvp__stat-value {
-    min-width: 30px;
-    font-size: 11px;
-  }
-
-  .tt-pvp__controls {
-    flex-wrap: wrap;
-    gap: 4px;
+  .tt-pvp__tank-preview svg {
+    max-height: clamp(84px, 24vh, 128px);
   }
 
   .tt-pvp__arrow-btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 8px;
-    font-size: 19px;
+    width: 48px;
+    height: 48px;
+    border-radius: 9px;
   }
 
-  .tt-pvp__controls .tt-pvp__random-btn {
-    flex: 1 1 100%;
-    min-height: 36px;
-    padding: 6px;
+  .tt-pvp__arrow-btn .tt-pvp-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-pvp__arrow-btn--map {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tt-pvp__arrow-btn--map .tt-pvp-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tt-pvp__tank-row {
+    gap: 6px;
+  }
+
+  .tt-pvp__tank-name {
+    font-size: clamp(15px, 2.4vw, 19px);
+  }
+
+  .tt-pvp__random-btn {
+    min-height: 44px;
+    padding: 0 10px 0 8px;
+    gap: 5px;
+    font-size: 13px;
     border-radius: 8px;
-    font-size: 11px;
+  }
+
+  .tt-pvp__random-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-pvp__random-icon .tt-pvp-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-pvp__random-btn--map {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .tt-pvp__stats {
+    gap: 2px;
+  }
+
+  .tt-pvp__stat {
+    gap: 6px;
+    min-height: 18px;
+  }
+
+  .tt-pvp__stat-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-pvp__stat-track {
+    height: 10px;
+    border-radius: 3px;
+  }
+
+  .tt-pvp__stat-fill {
+    border-radius: 3px;
+  }
+
+  .tt-pvp__stat-value {
+    min-width: 38px;
+    font-size: 16px;
   }
 
   .tt-pvp__vs {
-    width: 34px;
-  }
-
-  .tt-pvp__vs-text {
-    font-size: clamp(26px, 8vw, 40px);
-  }
-
-  .tt-pvp__unlock-badge {
-    padding: 3px 8px;
-    font-size: 10px;
-  }
-
-  .tt-pvp__mapbar {
-    gap: 7px;
-    padding: 8px;
-    border-radius: 12px;
-  }
-
-  .tt-pvp__biome-picker,
-  .tt-pvp__terrain-picker {
-    width: 100%;
     gap: 5px;
   }
 
-  .tt-pvp__terrain-picker {
-    padding-left: 0;
-    border-left: 0;
+  .tt-pvp__vs-shield {
+    width: clamp(52px, 6vw, 62px);
   }
 
-  .tt-pvp__map-label {
-    font-size: 9px;
+  .tt-pvp__vs-text {
+    font-size: clamp(20px, 2.6vw, 26px);
+  }
+
+  .tt-pvp__unlock-chip {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .tt-pvp__mapbar {
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 10px;
+  }
+
+  .tt-pvp__map-group,
+  .tt-pvp__terrain-group {
+    gap: 0;
+  }
+
+  .tt-pvp__group-label {
+    display: none;
+  }
+
+  .tt-pvp__biome-picker {
+    gap: 4px;
+  }
+
+  .tt-pvp__biome-plate {
+    min-height: 44px;
+    padding: 3px 8px 3px 3px;
+    gap: 6px;
+    border-radius: 9px;
   }
 
   .tt-pvp__biome-preview {
-    width: 46px;
-    height: 32px;
+    width: 56px;
+    height: 38px;
+    border-radius: 8px;
   }
 
   .tt-pvp__biome-name {
-    flex: 1 1 60px;
-    min-width: 0;
-    max-width: none;
-    font-size: 13px;
-  }
-
-  .tt-pvp__biome-picker .tt-pvp__arrow-btn {
-    width: 36px;
-    height: 36px;
-    font-size: 18px;
-  }
-
-  .tt-pvp__biome-picker .tt-pvp__random-btn--compact {
-    min-height: 36px;
-    padding: 5px 8px;
-    font-size: 11px;
+    max-width: 112px;
+    font-size: 15px;
   }
 
   .tt-pvp__terrain-options {
-    width: 100%;
-    flex-wrap: nowrap;
     gap: 4px;
   }
 
   .tt-pvp__terrain-btn {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 36px;
-    padding: 5px 4px;
-    font-size: 11px;
+    min-height: 56px;
+    padding: 4px 2px 3px;
+    border-radius: 9px;
+    gap: 1px;
+  }
+
+  .tt-pvp__terrain-art {
+    height: 26px;
+  }
+
+  .tt-pvp__terrain-label {
+    font-size: clamp(12px, 1.65vw, 13.5px);
   }
 
   .tt-pvp__footer {
-    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+    padding: 2px 0 0;
+  }
+
+  .tt-pvp .tt-pvp__back-btn.tt-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    gap: 6px;
+    font-size: 14px;
+  }
+
+  .tt-pvp .tt-pvp__back-btn .tt-btn__icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-pvp__settings-btn {
+    min-height: 44px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .tt-pvp__settings-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tt-pvp__settings-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+
+  .tt-pvp .tt-pvp__start-btn.tt-btn {
+    min-width: 148px;
+    min-height: 46px;
+    padding: 8px 18px;
+    border-radius: 9px;
+    gap: 8px;
+    font-size: 20px;
+  }
+
+  .tt-pvp .tt-pvp__start-btn .tt-btn__icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-pvp-modal.tt-modal {
+    padding: 9px 12px 11px;
+  }
+
+  .tt-pvp-modal .tt-modal__header {
+    margin-bottom: 8px;
+  }
+
+  .tt-pvp-modal .tt-modal__title {
+    font-size: 20px;
+  }
+
+  .tt-pvp-modal__content {
+    gap: 8px;
+  }
+
+  .tt-pvp-block {
+    gap: 7px;
+    padding: 7px 10px 9px;
+  }
+
+  .tt-pvp-block__title {
+    font-size: 15px;
+  }
+
+  .tt-pvp-block__hint {
+    font-size: 12px;
+  }
+
+  .tt-pvp-format {
+    gap: 6px;
+  }
+
+  .tt-pvp-optgroup {
+    gap: 4px;
+  }
+
+  .tt-pvp-optgroup__label {
+    font-size: 11px;
+  }
+
+  .tt-pvp-optgroup__tiles {
+    gap: 5px;
+  }
+
+  .tt-pvp-tile-grid {
+    gap: 6px;
+  }
+
+  .tt-pvp-tile-grid--crates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tt-pvp-tile {
+    min-height: 50px;
+    padding: 6px 5px;
+    gap: 4px;
+    border-radius: 10px;
+  }
+
+  .tt-pvp-block--format .tt-pvp-tile {
+    min-height: 50px;
+    padding: 6px 5px;
+    gap: 4px;
+  }
+
+  .tt-pvp-tile__icon,
+  .tt-pvp-block--format .tt-pvp-tile__icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tt-pvp-tile__title,
+  .tt-pvp-block--format .tt-pvp-tile__title {
+    font-size: 16px;
+    letter-spacing: 0;
+  }
+
+  .tt-pvp-tile__tag {
+    margin-right: 40px;
+    font-size: 12px;
+  }
+
+  .tt-pvp-tile__badge {
+    right: 4px;
+    bottom: 3px;
+    min-height: 19px;
+    padding: 1px 4px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+
+  .tt-pvp-status-chip {
+    min-height: 22px;
+    padding: 2px 8px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+}
+
+/* Очень низкие окна (640×360): чуть плотнее по вертикали. */
+@media (max-height: 380px) {
+  .tt-pvp__card {
+    gap: 2px;
+    padding: 4px 6px;
+  }
+
+  .tt-pvp__tank-stage {
+    min-height: 54px;
+  }
+
+  .tt-pvp__stat {
+    min-height: 17px;
+  }
+
+  .tt-pvp__stat-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .tt-pvp__mapbar {
+    padding: 4px 8px;
+  }
+
+  .tt-pvp__terrain-btn {
+    min-height: 52px;
+  }
+
+  .tt-pvp__terrain-art {
+    height: 23px;
+  }
+}
+
+/* Узкие окна (≤780px): компактнее поля модалки, чтобы заголовки плиток 16px
+   помещались в одну строку даже на 640×360; иконки 28px, бейдж в строке тега. */
+@media (max-width: 780px) {
+  .tt-pvp-modal.tt-modal {
+    padding: 8px 6px 10px;
+  }
+
+  .tt-pvp-modal .tt-modal__body {
+    padding: 0 2px 0 0;
+  }
+
+  .tt-pvp-modal__content {
+    gap: 7px;
+  }
+
+  .tt-pvp-block {
+    gap: 7px;
+    padding: 7px 5px 9px;
+  }
+
+  .tt-pvp-format {
+    gap: 4px;
+  }
+
+  .tt-pvp-optgroup {
+    gap: 4px;
+  }
+
+  .tt-pvp-optgroup__tiles {
+    gap: 4px;
+  }
+
+  .tt-pvp-tile-grid {
+    gap: 4px;
+  }
+
+  .tt-pvp-tile {
+    min-height: 50px;
+    padding: 6px 4px;
+    gap: 4px;
+    border-radius: 10px;
+  }
+
+  .tt-pvp-block--format .tt-pvp-tile {
+    min-height: 48px;
+    padding: 6px 5px;
+    gap: 4px;
+  }
+
+  .tt-pvp-tile__icon,
+  .tt-pvp-block--format .tt-pvp-tile__icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tt-pvp-tile__title,
+  .tt-pvp-block--format .tt-pvp-tile__title {
+    font-size: 16px;
+    letter-spacing: 0;
+  }
+
+  .tt-pvp-tile__tag {
+    margin-right: 38px;
+    font-size: 12px;
+  }
+
+  .tt-pvp-tile__badge {
+    right: 4px;
+    bottom: 3px;
+    min-height: 19px;
+    padding: 1px 4px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+}
+
+/* Очень узкий ландшафт/окно: карта компактнее, random-кубик без текста. */
+@media (max-height: 480px) and (max-width: 700px) {
+  .tt-pvp__mapbar {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+
+  .tt-pvp__biome-picker {
+    gap: 3px;
+  }
+
+  .tt-pvp__biome-plate {
+    padding: 3px 6px 3px 3px;
+    gap: 5px;
+  }
+
+  .tt-pvp__biome-preview {
+    width: 46px;
+    height: 34px;
+  }
+
+  .tt-pvp__biome-name {
+    max-width: 84px;
+    font-size: 13.5px;
+  }
+
+  .tt-pvp__random-btn--map {
+    width: 44px;
+    padding: 0;
+  }
+
+  .tt-pvp__random-btn--map .tt-pvp__random-label {
+    display: none;
+  }
+
+  .tt-pvp__terrain-options {
+    gap: 3px;
+  }
+
+  .tt-pvp__terrain-btn {
+    padding: 4px 1px 3px;
+  }
+
+  .tt-pvp__terrain-label {
+    font-size: clamp(11px, 1.85vw, 12px);
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Узкие окна (в т.ч. портрет 640px без оверлея поворота): переносы и колонка. */
+@media (max-width: 560px) {
+  .tt-pvp__arena-block {
+    flex: 0 0 auto;
+  }
+
+  .tt-pvp__arena {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .tt-pvp__card {
+    min-height: 280px;
+  }
+
+  .tt-pvp__vs {
+    flex-direction: row;
+    gap: 12px;
+    padding: 2px 0;
+  }
+
+  .tt-pvp__vs-shield {
+    width: 56px;
+  }
+
+  .tt-pvp__vs-text {
+    font-size: 22px;
+  }
+
+  .tt-pvp__mapbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .tt-pvp__group-label {
+    display: block;
+  }
+
+  .tt-pvp__biome-name {
+    max-width: none;
+  }
+
+  .tt-pvp__terrain-btn {
+    min-height: 64px;
+  }
+
+  .tt-pvp__footer {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
       "back settings"
       "start start";
@@ -1160,409 +2013,44 @@
     grid-area: start;
   }
 
-  .tt-pvp .tt-pvp__back-btn.tt-btn {
-    min-height: 42px;
-    padding: 7px 11px;
-    border-radius: 12px;
-    gap: 4px;
-    font-size: 13px;
-  }
-
-  .tt-pvp .tt-pvp__back-btn .tt-btn__icon svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .tt-pvp .tt-pvp__settings-btn {
+  .tt-pvp__footer-left .tt-btn,
+  .tt-pvp__footer-center .tt-pvp__settings-btn {
     width: 100%;
-    min-height: 42px;
-    padding: 6px 9px;
-    border-radius: 12px;
-    gap: 5px;
-    font-size: 12px;
-  }
-
-  .tt-pvp__settings-icon svg {
-    width: 15px;
-    height: 15px;
-  }
-
-  .tt-pvp__settings-badge {
-    min-height: 18px;
-    padding: 1px 5px;
-    font-size: 9.5px;
   }
 
   .tt-pvp .tt-pvp__start-btn.tt-btn {
     width: 100%;
     min-width: 0;
-    min-height: 50px;
-    padding: 10px 16px;
-    border-radius: 12px;
-    gap: 8px;
-    font-size: 21px;
   }
 
-  .tt-pvp-modal.tt-modal {
-    padding: 12px 12px 14px;
-  }
-
-  .tt-pvp-modal__content {
-    gap: 9px;
-  }
-
-  .tt-pvp-block {
-    gap: 7px;
-    padding: 9px;
-  }
-
-  .tt-pvp-toggles {
+  .tt-pvp-format {
     grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
   }
 
-  .tt-pvp-toggle {
-    min-height: 48px;
-    padding: 7px 8px;
-    gap: 7px;
+  .tt-pvp-optgroup__tiles {
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
   }
 
-  .tt-pvp-toggle__title {
-    font-size: 12px;
+  .tt-pvp-tile-grid--mods {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .tt-pvp-toggle__desc {
-    font-size: 10px;
-  }
-
-  .tt-pvp-choice__options {
-    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-    gap: 5px;
-  }
-
-  .tt-pvp-choice__btn {
-    min-height: 38px;
-    padding: 6px 7px;
-    font-size: 11.5px;
-  }
-}
-
-/* --- Адаптив: низкий ландшафт (640x360, 844x390) ---------------------------- */
-
-@media (max-height: 460px) {
-  .tt-pvp__main {
-    gap: 5px;
-    padding: 2px 0;
-  }
-
-  .tt-pvp__arena-block {
-    gap: 4px;
-  }
-
-  .tt-pvp__arena {
-    gap: 6px;
-  }
-
-  .tt-pvp__card {
-    gap: 3px;
-    padding: 7px 7px 6px;
-    border-radius: 12px;
-  }
-
-  .tt-pvp__card-head {
-    gap: 5px;
-  }
-
-  .tt-pvp__player-accent {
-    width: 9px;
-    height: 9px;
-  }
-
-  .tt-pvp__player-label {
-    font-size: 11px;
-  }
-
-  .tt-pvp__tank-preview {
-    min-height: 58px;
-    padding: 0;
-  }
-
-  .tt-pvp__tank-preview svg {
-    max-width: clamp(120px, 20vh, 180px);
-    max-height: clamp(58px, 19vh, 108px);
-  }
-
-  .tt-pvp__tank-name {
-    font-size: clamp(14px, 2vw, 19px);
-  }
-
-  .tt-pvp__stats {
-    gap: 2px;
-  }
-
-  .tt-pvp__stat {
-    grid-template-columns: 54px minmax(0, 1fr) auto;
-    gap: 4px;
-    min-height: 14px;
-  }
-
-  .tt-pvp__stat-label {
-    font-size: 8px;
-  }
-
-  .tt-pvp__stat-track {
-    height: 7px;
-    border-radius: 4px;
-  }
-
-  .tt-pvp__stat-fill {
-    border-radius: 4px;
-  }
-
-  .tt-pvp__stat-value {
-    min-width: 28px;
-    font-size: 10px;
-  }
-
-  .tt-pvp__controls {
-    flex-wrap: nowrap;
-    gap: 4px;
-  }
-
-  .tt-pvp__arrow-btn {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    font-size: 15px;
-  }
-
-  .tt-pvp__controls .tt-pvp__random-btn {
-    flex: 1 1 auto;
-    min-height: 30px;
-    padding: 4px 6px;
-    border-radius: 8px;
-    font-size: 9.5px;
-  }
-
-  .tt-pvp__vs {
-    width: clamp(28px, 5vw, 48px);
-  }
-
-  .tt-pvp__vs-text {
-    font-size: clamp(22px, 5vw, 38px);
-  }
-
-  .tt-pvp__unlock-badge {
-    padding: 2px 7px;
-    font-size: 9px;
-  }
-
-  .tt-pvp__mapbar {
-    gap: 6px;
-    padding: 5px 8px;
-    border-radius: 10px;
-  }
-
-  .tt-pvp__biome-picker,
-  .tt-pvp__terrain-picker {
-    width: auto;
-    flex-wrap: nowrap;
-    gap: 4px;
-  }
-
-  .tt-pvp__terrain-picker {
-    padding-left: 8px;
-    border-left: 1px solid rgba(255, 255, 255, 0.14);
-  }
-
-  .tt-pvp__biome-picker .tt-pvp__map-label,
-  .tt-pvp__terrain-picker .tt-pvp__map-label {
-    display: none;
-  }
-
-  .tt-pvp__biome-preview {
-    width: 40px;
-    height: 26px;
-    border-radius: 6px;
-  }
-
-  .tt-pvp__biome-name {
-    flex: 0 1 auto;
-    min-width: 70px;
-    max-width: 140px;
-    font-size: 12px;
-  }
-
-  .tt-pvp__biome-picker .tt-pvp__arrow-btn {
-    width: 30px;
-    height: 30px;
-    font-size: 15px;
-  }
-
-  .tt-pvp__biome-picker .tt-pvp__random-btn--compact {
-    min-height: 30px;
-    padding: 4px 8px;
-    font-size: 10px;
-  }
-
-  .tt-pvp__terrain-options {
-    width: auto;
-    flex-wrap: nowrap;
-    gap: 4px;
-  }
-
-  .tt-pvp__terrain-btn {
-    flex: 0 0 auto;
-    min-height: 30px;
-    padding: 4px 8px;
-    border-radius: 7px;
-    font-size: 10px;
-  }
-
-  .tt-pvp__footer {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    grid-template-areas: "back settings start";
-    gap: 6px;
-    padding: 3px 0 1px;
-  }
-
-  .tt-pvp__footer-left {
-    grid-area: back;
-  }
-
-  .tt-pvp__footer-center {
-    grid-area: settings;
-  }
-
-  .tt-pvp__footer-right {
-    grid-area: start;
-  }
-
-  .tt-pvp .tt-pvp__back-btn.tt-btn {
-    min-width: 0;
-    min-height: 36px;
-    padding: 5px 9px;
-    border-radius: 10px;
-    gap: 4px;
-    font-size: 11px;
-  }
-
-  .tt-pvp .tt-pvp__back-btn .tt-btn__icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .tt-pvp .tt-pvp__settings-btn {
-    width: auto;
-    min-height: 36px;
-    padding: 5px 9px;
-    border-radius: 10px;
-    gap: 4px;
-    font-size: 10.5px;
-  }
-
-  .tt-pvp__settings-icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .tt-pvp__settings-badge {
-    min-height: 16px;
-    padding: 1px 4px;
-    font-size: 8.5px;
-  }
-
-  .tt-pvp .tt-pvp__start-btn.tt-btn {
-    width: auto;
-    min-width: 126px;
-    min-height: 38px;
-    padding: 6px 14px;
-    border-radius: 10px;
-    gap: 6px;
-    font-size: 17px;
-  }
-
-  .tt-pvp-modal.tt-modal {
-    padding: 9px 10px 11px;
-  }
-
-  .tt-pvp-modal__content {
-    gap: 7px;
-  }
-
-  .tt-pvp-block {
-    gap: 5px;
-    padding: 7px;
-  }
-
-  .tt-pvp-block__title {
-    font-size: 12.5px;
-  }
-
-  .tt-pvp-block__hint {
-    font-size: 9.5px;
-  }
-
-  .tt-pvp-choice {
-    gap: 4px;
-  }
-
-  .tt-pvp-choice__label {
-    font-size: 9.5px;
-  }
-
-  .tt-pvp-choice__options {
-    grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
-    gap: 4px;
-  }
-
-  .tt-pvp-choice__btn {
-    min-height: 32px;
-    padding: 4px 6px;
-    border-radius: 7px;
-    font-size: 10.5px;
-  }
-
-  .tt-pvp-toggles {
-    gap: 5px;
-  }
-
-  .tt-pvp-toggle {
-    min-height: 38px;
-    padding: 5px 6px;
-    gap: 6px;
-    border-radius: 7px;
-  }
-
-  .tt-pvp-toggle__mark {
-    width: 18px;
-    height: 18px;
-    border-radius: 3px;
-  }
-
-  .tt-pvp-toggle__mark svg {
-    width: 12px;
-    height: 12px;
-  }
-
-  .tt-pvp-toggle__title {
-    font-size: 10.5px;
-  }
-
-  .tt-pvp-toggle__desc {
-    font-size: 9px;
-    line-height: 1.25;
+  .tt-pvp-tile-grid--crates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tt-pvp__scene-layer,
   .tt-pvp__arrow-btn,
   .tt-pvp__random-btn,
   .tt-pvp__terrain-btn,
-  .tt-pvp__settings-btn,
   .tt-pvp__stat-fill,
-  .tt-pvp-choice__btn,
-  .tt-pvp-toggle {
-    transition: none;
+  .tt-pvp__settings-btn,
+  .tt-pvp-tile,
+  .tt-pvp-tile__icon,
+  .tt-pvp-tile__tag,
+  .tt-pvp__terrain-art {
+    transition: none !important;
   }
 }

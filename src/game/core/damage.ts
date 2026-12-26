@@ -11,6 +11,16 @@ export interface KnockbackVelocity {
   vy: number;
 }
 
+/** Лимиты импульса и накопления в воздухе для выбранного калибра/режима. */
+export interface KnockbackLimits {
+  readonly maxVx: number;
+  readonly maxUpSpeed: number;
+  readonly maxSpeed: number;
+  readonly airMaxVx: number;
+  readonly airMaxUpSpeed: number;
+  readonly airMaxSpeed: number;
+}
+
 /** Общие поля бочки, нужные чистой логике цепочной детонации. */
 export interface BarrelTarget {
   x: number;
@@ -20,15 +30,44 @@ export interface BarrelTarget {
 }
 
 /**
+ * Лимиты отбрасывания: калибр определяется базовой силой (до PvP-множителя),
+ * флаг superKnockback выбирает отдельный повышенный, но безопасный пресет.
+ */
+export function getKnockbackLimits(
+  force: number,
+  superKnockback: boolean = false,
+): KnockbackLimits {
+  if (superKnockback) return KNOCKBACK.limits.super;
+  if (!(force > 0)) return KNOCKBACK.limits.light;
+  if (force >= KNOCKBACK.tierThresholds.heavyAtForce) return KNOCKBACK.limits.heavy;
+  if (force >= KNOCKBACK.tierThresholds.mediumAtForce) return KNOCKBACK.limits.medium;
+  return KNOCKBACK.limits.light;
+}
+
+function finiteOrZero(value: number): number {
+  return Number.isFinite(value) ? value : 0;
+}
+
+function clampFinite(value: number, min: number, max: number): number {
+  return Math.min(Math.max(finiteOrZero(value), min), max);
+}
+
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
+/**
  * Импульс отбрасывания от эпицентра взрыва (ГДД §3.2).
  *
  * Правила:
- * - нулевой/отрицательный импульс, нулевой радиус или расстояние > blastRadius → {0, 0};
+ * - нулевой/отрицательный/нечисловой импульс, нулевой радиус или расстояние > blastRadius → {0, 0};
  * - направление по X — от эпицентра к танку; при нулевом расстоянии — строго вверх;
- * - линейное затухание силы от центра (1) к границе радиуса (0);
+ * - линейное затухание силы от эффективной дистанции до границы радиуса;
+ *   эффективная дистанция не меньше minSafeDistance (с ограничением долей радиуса для малых
+ *   взрывов), чтобы попадание вплотную/в нижнюю кромку не складывало радиальный импульс с подбросом;
  * - вертикальный подброс вверх: (KNOCKBACK.minLift + knockbackForce * KNOCKBACK.liftForceScale)
- *   с тем же линейным затуханием (combat_juice.md §3.1);
- * - итоговая скорость ограничена KNOCKBACK.maxSpeed.
+ *   с тем же затуханием (combat_juice.md §3.1);
+ * - раздельные лимиты по X и подъёму (вниз не режем) и общий лимит модуля скорости.
  */
 export function computeKnockbackVelocity(
   explosionX: number,
@@ -37,8 +76,14 @@ export function computeKnockbackVelocity(
   targetY: number,
   knockbackForce: number,
   blastRadius: number,
+  limits: KnockbackLimits = getKnockbackLimits(knockbackForce, false),
 ): KnockbackVelocity {
-  if (!(knockbackForce > 0) || !(blastRadius > 0)) {
+  if (
+    !(knockbackForce > 0) ||
+    !Number.isFinite(knockbackForce) ||
+    !(blastRadius > 0) ||
+    !Number.isFinite(blastRadius)
+  ) {
     return { vx: 0, vy: 0 };
   }
 
@@ -49,7 +94,12 @@ export function computeKnockbackVelocity(
     return { vx: 0, vy: 0 };
   }
 
-  const falloff = 1 - distance / blastRadius;
+  const safeDistance = Math.min(
+    KNOCKBACK.minSafeDistance,
+    blastRadius * KNOCKBACK.minSafeDistanceRadiusRatio,
+  );
+  const effectiveDistance = Math.max(distance, safeDistance);
+  const falloff = Math.max(0, 1 - effectiveDistance / blastRadius);
   const radialSpeed = knockbackForce * KNOCKBACK.velocityScale * falloff;
   const dirX = distance > 0 ? dx / distance : 0;
   const dirY = distance > 0 ? dy / distance : -1;
@@ -58,14 +108,61 @@ export function computeKnockbackVelocity(
   // В экранных координатах вверх — отрицательный Y, поэтому подброс вычитаем.
   let vy = dirY * radialSpeed - lift;
 
+  vx = clampFinite(vx, -limits.maxVx, limits.maxVx);
+  if (vy < -limits.maxUpSpeed) vy = -limits.maxUpSpeed;
+
   const magnitude = Math.hypot(vx, vy);
-  if (magnitude > KNOCKBACK.maxSpeed && magnitude > 0) {
-    const scale = KNOCKBACK.maxSpeed / magnitude;
+  if (magnitude > limits.maxSpeed && magnitude > 0) {
+    const scale = limits.maxSpeed / magnitude;
     vx *= scale;
     vy *= scale;
   }
 
-  return { vx: vx === 0 ? 0 : vx, vy: vy === 0 ? 0 : vy };
+  return { vx: normalizeZero(vx), vy: normalizeZero(vy) };
+}
+
+/**
+ * Суммирует текущую скорость танка с новым импульсом в воздухе и применяет
+ * air-лимиты: по X, по подъёмной скорости (vy < 0) и по общему модулю только
+ * для горизонтали/подъёма. Падение вниз (vy > 0) не тормозится.
+ *
+ * Смешанная цепочка: если уже набранная скорость была получена от более сильного
+ * калибра, новый слабый импульс не должен снижать её только из-за своего более
+ * строгого air-лимита. Поэтому эффективные потолки берутся не ниже текущей скорости;
+ * встречный импульс по-прежнему может естественно гасить скорость.
+ */
+export function accumulateKnockbackVelocity(
+  current: KnockbackVelocity,
+  impulse: KnockbackVelocity,
+  limits: KnockbackLimits,
+): KnockbackVelocity {
+  const currentVx = finiteOrZero(current.vx);
+  const currentVy = finiteOrZero(current.vy);
+  const currentUp = Math.max(0, -currentVy);
+  const maxVxCap = Math.max(limits.airMaxVx, Math.abs(currentVx));
+  const maxUpCap = Math.max(limits.airMaxUpSpeed, currentUp);
+  const maxSpeedCap = Math.max(
+    limits.airMaxSpeed,
+    Math.hypot(currentVx, currentUp),
+  );
+
+  let vx = clampFinite(
+    currentVx + finiteOrZero(impulse.vx),
+    -maxVxCap,
+    maxVxCap,
+  );
+  let vy = currentVy + finiteOrZero(impulse.vy);
+  if (!Number.isFinite(vy)) vy = 0;
+  if (vy < -maxUpCap) vy = -maxUpCap;
+
+  const upwardMagnitude = Math.hypot(vx, Math.min(vy, 0));
+  if (upwardMagnitude > maxSpeedCap && upwardMagnitude > 0) {
+    const scale = maxSpeedCap / upwardMagnitude;
+    vx *= scale;
+    if (vy < 0) vy *= scale;
+  }
+
+  return { vx: normalizeZero(vx), vy: normalizeZero(vy) };
 }
 
 /**

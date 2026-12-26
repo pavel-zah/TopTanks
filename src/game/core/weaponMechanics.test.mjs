@@ -9,6 +9,7 @@ import { WEAPON_MECHANICS, WORLD_WIDTH } from '../constants.ts';
 import { computeLaunchVelocity } from './ballistics.ts';
 import {
   applyFreezeTurns,
+  clampStrikeTargetX,
   computeBombDropXs,
   computeFireZoneDamage,
   computeFireZoneRadius,
@@ -22,6 +23,7 @@ import {
   getBombImpactY,
   getFireZoneFlameXs,
   getFreezeFuelMultiplier,
+  getStrikePointCount,
   getWeaponLaunchVelocity,
   isHomingActive,
   isInFireZone,
@@ -216,20 +218,112 @@ test('потолок пещер: findCeilingBottomY и getBombImpactY', () => {
   assert.equal(caveResult.ceilingY, 40);
   assert.equal(caveResult.groundY, 500);
   assert.equal(caveResult.impactY, 40, 'бомба взрывается о потолок');
+  assert.equal(caveResult.kind, 'ceiling');
 
   const cavePierce = resolveVerticalStrikeY(cave, 400, 0, true);
   assert.equal(cavePierce.ceilingY, 40);
   assert.equal(cavePierce.impactY, 500, 'пробой долетает до грунта');
+  assert.equal(cavePierce.kind, 'ground');
 
   const openResult = resolveVerticalStrikeY(flatTerrain(500), 400, 500, false);
   assert.equal(openResult.ceilingY, null);
   assert.equal(openResult.groundY, 500);
   assert.equal(openResult.impactY, 500);
+  assert.equal(openResult.kind, 'ground');
 
-  // Колонка, залитая грунтом до низа (кислота внизу), — не потолок.
+  // Колонка, залитая грунтом до низа (кислота внизу), — не потолок, но и не impactY=0.
   const columnTerrain = { isSolid: (_x, y) => y < 616 };
   const noCave = resolveVerticalStrikeY(columnTerrain, 400, 0, false);
   assert.equal(noCave.ceilingY, null);
+  assert.ok(noCave.impactY > 0 && Number.isFinite(noCave.impactY));
+
+  // Пещера с поднятой кислотой выше пола: удар по своду, а с пробоем — по воде.
+  const caveAcid = resolveVerticalStrikeY(cave, 400, 0, false, 460);
+  assert.equal(caveAcid.impactY, 40);
+  assert.equal(caveAcid.kind, 'ceiling');
+  const caveAcidPierce = resolveVerticalStrikeY(cave, 400, 0, true, 460);
+  assert.equal(caveAcidPierce.impactY, 460, 'нет сухого грунта — ватерлиния кислоты');
+  assert.equal(caveAcidPierce.kind, 'water');
+  assert.equal(caveAcidPierce.groundY, 460);
+
+  // Пещера без грунта под сводом (дно карты): с пробоем — вода/дно, не 0.
+  const caveNoFloor = { isSolid: (_x, y) => y <= 40 };
+  const noFloor = resolveVerticalStrikeY(caveNoFloor, 400, 0, false, 460);
+  assert.equal(noFloor.impactY, 40);
+  assert.equal(noFloor.kind, 'ceiling');
+  const noFloorPierce = resolveVerticalStrikeY(caveNoFloor, 400, 0, true, 460);
+  assert.equal(noFloorPierce.impactY, 460);
+  assert.equal(noFloorPierce.kind, 'water');
+});
+
+test('resolveVerticalStrikeY: пустая колонка и затопленный грунт дают ватерлинию кислоты', () => {
+  const emptyTerrain = { isSolid: () => false };
+  const empty = resolveVerticalStrikeY(emptyTerrain, 400, 640, false, 616);
+  assert.equal(empty.ceilingY, null);
+  assert.equal(empty.impactY, 616);
+  assert.equal(empty.groundY, 616);
+  assert.equal(empty.kind, 'water');
+
+  const submerged = resolveVerticalStrikeY(flatTerrain(620), 400, 620, false, 616);
+  assert.equal(submerged.impactY, 616);
+  assert.equal(submerged.kind, 'water');
+
+  const submergedPierce = resolveVerticalStrikeY(flatTerrain(620), 400, 620, true, 616);
+  assert.equal(submergedPierce.impactY, 616);
+  assert.equal(submergedPierce.kind, 'water');
+
+  const nonFinite = resolveVerticalStrikeY(
+    flatTerrain(500),
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    false,
+    Number.NaN,
+  );
+  assert.ok(Number.isFinite(nonFinite.impactY) && nonFinite.impactY > 0);
+  assert.equal(nonFinite.kind, 'water');
+
+  // Вода/дно с некорректной ватерлинией: impactY остаётся конечным и положительным.
+  const badWaterline = resolveVerticalStrikeY(
+    emptyTerrain,
+    Number.POSITIVE_INFINITY,
+    640,
+    false,
+    -50,
+  );
+  assert.ok(Number.isFinite(badWaterline.impactY) && badWaterline.impactY >= 1);
+});
+
+test('clampStrikeTargetX и getStrikePointCount: границы точек и числа целей', () => {
+  assert.equal(clampStrikeTargetX(-100), WEAPON_MECHANICS.bombTargetMinX);
+  assert.equal(clampStrikeTargetX(0), WEAPON_MECHANICS.bombTargetMinX);
+  assert.equal(clampStrikeTargetX(400), 400);
+  assert.equal(clampStrikeTargetX(WORLD_WIDTH), WEAPON_MECHANICS.bombTargetMaxX);
+  assert.equal(clampStrikeTargetX(99999), WEAPON_MECHANICS.bombTargetMaxX);
+  const mid = (WEAPON_MECHANICS.bombTargetMinX + WEAPON_MECHANICS.bombTargetMaxX) / 2;
+  assert.equal(clampStrikeTargetX(Number.NaN), mid);
+  assert.equal(clampStrikeTargetX(Number.POSITIVE_INFINITY), mid);
+  assert.equal(clampStrikeTargetX(Number.NEGATIVE_INFINITY), mid);
+
+  assert.equal(getStrikePointCount(getWeaponConfig('airstrike')), 3);
+  assert.equal(getStrikePointCount(getWeaponConfig('firestorm')), 3);
+  assert.equal(getStrikePointCount(getWeaponConfig('blizzard')), 3);
+  assert.equal(getStrikePointCount(getWeaponConfig('meteor')), 1);
+  assert.equal(getStrikePointCount(getWeaponConfig('barrage')), 5);
+  assert.equal(getStrikePointCount({ projectilesCount: 0 }), 1);
+  assert.equal(getStrikePointCount({ projectilesCount: -3 }), 1);
+  assert.equal(getStrikePointCount({ projectilesCount: 2.9 }), 2);
+  assert.equal(getStrikePointCount({ projectilesCount: Number.NaN }), 1);
+  assert.equal(getStrikePointCount(undefined), 1);
+  assert.equal(
+    getStrikePointCount({ projectilesCount: 999 }),
+    WEAPON_MECHANICS.strikeMaxTargets,
+  );
+
+  // computeBombDropXs безопасен к нефинитной цели.
+  const nanXs = computeBombDropXs(Number.NaN, 3, 80);
+  assert.equal(nanXs.length, 3);
+  assert.ok(nanXs.every((x) => Number.isFinite(x) && x >= WEAPON_MECHANICS.bombTargetMinX && x <= WEAPON_MECHANICS.bombTargetMaxX));
+  assert.deepEqual(computeBombDropXs(Number.POSITIVE_INFINITY, 3, 80), nanXs);
 });
 
 test('stepHoming: плавно доворачивает к цели с ограничением скорости поворота', () => {
