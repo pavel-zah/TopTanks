@@ -176,6 +176,8 @@ const MISSIONS_CSS = `
   flex: 1 1 auto;
   min-height: 0;
   padding-right: 2px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  touch-action: pan-y;
 }
 .tt-mis-screen .tt-mis-grid {
   display: grid;
@@ -975,6 +977,38 @@ const MISSIONS_CSS = `
   .tt-mis-screen .tt-mis-cal-actions .tt-btn__icon svg { width: 20px; height: 20px; }
 }
 
+/* --- Очень низкий ландшафт (844x280): ещё компактнее по вертикали --------- */
+
+@media (max-height: 460px) {
+  .tt-mis-screen .tt-mis-section { padding: 5px 7px; }
+  .tt-mis-screen .tt-mis-mission { gap: 6px; padding: 2px 6px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-mission__icon { width: 42px; height: 42px; }
+  .tt-mis-screen .tt-mis-mission__icon svg { width: 38px; height: 38px; }
+  .tt-mis-screen .tt-mis-mission__main { gap: 2px; }
+  .tt-mis-screen .tt-mis-mission__bar .tt-progress { height: 16px; border-radius: 8px; }
+  .tt-mis-screen .tt-mis-mission__bar .tt-progress__fill { border-radius: 8px; }
+  .tt-mis-screen .tt-mis-mission__reward { padding: 1px 5px 1px 3px; }
+  .tt-mis-screen .tt-mis-mission__reward svg { width: 20px; height: 20px; }
+  .tt-mis-screen .tt-mis-mission__reward-value { font-size: 18px; }
+  .tt-mis-screen .tt-mis-mission__action .tt-btn {
+    min-height: 44px;
+    padding: 5px 10px;
+    font-size: 18px;
+    gap: 4px;
+  }
+  .tt-mis-screen .tt-mis-reroll { width: 44px; height: 44px; min-height: 44px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-reroll__symbol { width: 22px; height: 22px; }
+  .tt-mis-screen .tt-mis-done { min-height: 44px; gap: 4px; padding: 5px 10px; font-size: 16px; border-radius: 10px; }
+  .tt-mis-screen .tt-mis-bonus { padding: 2px 6px; gap: 5px; }
+  .tt-mis-screen .tt-mis-bonus__icon { width: 36px; height: 36px; border-radius: 8px; }
+  .tt-mis-screen .tt-mis-bonus__icon svg { width: 28px; height: 28px; }
+  .tt-mis-screen .tt-mis-bonus__action .tt-btn { min-height: 44px; padding: 5px 10px; font-size: 18px; gap: 4px; }
+  .tt-mis-screen .tt-mis-cal-day { gap: 1px; min-height: 74px; padding: 3px; }
+  .tt-mis-screen .tt-mis-cal-day__icon { width: 36px; height: 36px; }
+  .tt-mis-screen .tt-mis-cal-day__icon > svg { width: 36px; height: 36px; }
+  .tt-mis-screen .tt-mis-cal-day__value { font-size: 22px; }
+  .tt-mis-screen .tt-mis-cal-actions .tt-btn { min-height: 44px; padding: 5px 10px; font-size: 18px; gap: 4px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .tt-mis-screen .tt-mis-bonus.is-ready,

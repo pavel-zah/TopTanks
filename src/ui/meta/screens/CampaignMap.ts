@@ -39,6 +39,12 @@ import {
 } from '../../../meta/logic/selectors.ts';
 import type { GameProgress } from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
+import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  onFullscreenChange,
+  toggleFullscreen,
+} from '../../../utils/fullscreen';
 
 // --- Геометрия карты (px внутри скролл-контейнера) ---------------------------
 
@@ -142,7 +148,8 @@ const CAMPAIGN_MAP_CSS = `
 }
 
 .tt-map-settings.tt-btn,
-.tt-map-sound.tt-btn {
+.tt-map-sound.tt-btn,
+.tt-map-fullscreen.tt-btn {
   flex: 0 0 auto;
   width: 60px;
   min-height: 60px;
@@ -160,18 +167,23 @@ const CAMPAIGN_MAP_CSS = `
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .tt-map-settings.tt-btn:active:not(:disabled),
-.tt-map-sound.tt-btn:active:not(:disabled) {
+.tt-map-sound.tt-btn:active:not(:disabled),
+.tt-map-fullscreen.tt-btn:active:not(:disabled) {
   transform: translateY(1px);
   box-shadow: 0 2px 6px rgba(2, 6, 23, 0.4);
 }
 .tt-map-settings.tt-btn:focus-visible,
-.tt-map-sound.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.tt-map-sound.tt-btn:focus-visible,
+.tt-map-fullscreen.tt-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
 .tt-map-settings .tt-btn__label,
-.tt-map-sound .tt-btn__label { display: none; }
+.tt-map-sound .tt-btn__label,
+.tt-map-fullscreen .tt-btn__label { display: none; }
 .tt-map-settings .tt-btn__icon,
-.tt-map-sound .tt-btn__icon { color: #ffffff; }
+.tt-map-sound .tt-btn__icon,
+.tt-map-fullscreen .tt-btn__icon { color: #ffffff; }
 .tt-map-settings .tt-btn__icon svg,
-.tt-map-sound .tt-btn__icon svg {
+.tt-map-sound .tt-btn__icon svg,
+.tt-map-fullscreen .tt-btn__icon svg {
   width: 30px;
   height: 30px;
 }
@@ -811,6 +823,7 @@ const CAMPAIGN_MAP_CSS = `
   padding: 4px 6px 4px 8px;
 }
 
+.tt-map-compact { display: none; }
 .tt-map-tile__label {
   display: flex;
   flex-direction: column;
@@ -1168,14 +1181,16 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 6px; }
   .tt-map-settings.tt-btn,
-  .tt-map-sound.tt-btn {
+  .tt-map-sound.tt-btn,
+  .tt-map-fullscreen.tt-btn {
     width: 46px;
     min-height: 46px;
     height: 46px;
     border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-sound .tt-btn__icon svg,
+  .tt-map-fullscreen .tt-btn__icon svg { width: 24px; height: 24px; }
   .tt-xp-badge {
     min-height: 46px;
     padding: 4px 12px 4px 5px;
@@ -1202,20 +1217,30 @@ const CAMPAIGN_MAP_CSS = `
   }
   .tt-map-plus svg { width: 15px; height: 15px; }
 
+  /* Боковые рельсы: равномерное распределение кнопок по высоте сцены,
+     минимальный зазор между соседями гарантирован flex-gap. */
   .tt-map-left,
-  .tt-map-right { gap: 3px; padding: 2px 0 1px; }
-  .tt-map-rail-group { gap: 8px; }
+  .tt-map-right {
+    gap: clamp(6px, 2vh, 12px);
+    padding: clamp(3px, 1.4vh, 7px) 0;
+    justify-content: space-between;
+  }
+  .tt-map-rail-group { display: contents; }
   .tt-map-side-btn,
   .tt-map-chest,
-  .tt-map-hangar-btn { --tt-prop-art-size: 76px; }
+  .tt-map-hangar-btn,
+  .tt-map-play-wrap { flex: 0 0 auto; }
+  .tt-map-side-btn,
+  .tt-map-chest,
+  .tt-map-hangar-btn { --tt-prop-art-size: clamp(52px, 14vh, 64px); }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
-  .tt-map-hangar-btn .tt-dot { width: 18px; height: 18px; top: -2px; right: 0; }
+  .tt-map-hangar-btn .tt-dot { width: 16px; height: 16px; top: -2px; right: 0; }
   .tt-map-daily .floating-prop-btn__art { animation: none; }
   .tt-map-side-btn .floating-prop-btn__plate,
   .tt-map-chest .floating-prop-btn__plate,
   .tt-map-hangar-btn .floating-prop-btn__plate {
-    margin-top: -11px;
+    margin-top: -10px;
     padding: 2px 5px 3px;
   }
   .tt-map-missions .floating-prop-btn__plate { gap: 4px; padding: 2px 4px 3px 5px; }
@@ -1223,19 +1248,34 @@ const CAMPAIGN_MAP_CSS = `
     flex-direction: row;
     align-items: center;
     gap: 3px;
-    padding: 3px 4px 4px;
+    padding: 2px 5px 3px;
   }
-  .tt-map-tile__label { font-size: 16px; letter-spacing: 0; }
-  .tt-map-tile__label--big { font-size: 18px; }
-  .tt-map-hangar-btn .tt-map-tile__label--big { font-size: 18px; }
+  .tt-map-full { display: none; }
+  .tt-map-compact { display: inline; }
+  .tt-map-tile__label,
+  .tt-map-tile__label--big,
+  .tt-map-hangar-btn .tt-map-tile__label--big {
+    font-size: clamp(11px, 3vh, 14px);
+    line-height: 1.1;
+    letter-spacing: 0;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
   .tt-map-tile__count {
-    min-width: 34px;
-    padding: 1px 5px;
-    font-size: 16px;
+    min-width: 0;
+    padding: 0 4px;
+    border-radius: 6px;
+    font-size: clamp(11px, 3vh, 14px);
+    line-height: 1.1;
   }
   .tt-map-reward__bar { bottom: 11%; height: 10px; border-radius: 6px; }
-  .tt-map-chest__count { font-size: 20px; }
-  .tt-map-chest__label { font-size: 16px; letter-spacing: 0; }
+  .tt-map-chest__count,
+  .tt-map-chest__label {
+    font-size: clamp(11px, 3vh, 14px);
+    line-height: 1.1;
+    letter-spacing: 0;
+  }
 
   .tt-map-node { width: 54px; height: 48px; }
   .tt-map-node__num { font-size: 24px; }
@@ -1271,18 +1311,18 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-streak__icon svg { width: 18px; height: 18px; }
   .tt-map-streak__mult { font-size: 16px; }
   .tt-map-play.tt-btn {
-    min-height: 68px;
-    padding: 8px 4px;
+    min-height: clamp(56px, 16vh, 64px);
+    padding: 6px 4px;
     border-radius: 12px;
     gap: 3px;
-    font-size: 46px;
+    font-size: clamp(36px, 11vh, 44px);
     letter-spacing: 0.01em;
   }
-  .tt-map-play .tt-btn__icon svg { width: 30px; height: 30px; }
+  .tt-map-play .tt-btn__icon svg { width: 28px; height: 28px; }
   .tt-map-play.is-complete {
     gap: 0;
-    padding: 8px 4px;
-    font-size: clamp(20px, 2.49vw, 26px);
+    padding: 6px 4px;
+    font-size: clamp(18px, 2.49vw, 24px);
     letter-spacing: 0;
   }
 
@@ -1294,20 +1334,28 @@ const CAMPAIGN_MAP_CSS = `
   }
   .tt-map-teaser,
   .tt-map-duel-btn {
-    gap: 8px;
-    min-height: 60px;
-    padding: 6px 9px 6px 7px;
-    border-radius: 12px;
+    gap: 6px;
+    min-height: 44px;
+    padding: 4px 7px 4px 6px;
+    border-radius: 10px;
     box-shadow: 0 3px 10px rgba(2, 6, 23, 0.45);
   }
-  .tt-map-teaser__lock { width: 36px; height: 36px; border-radius: 8px; }
-  .tt-map-teaser__lock svg { width: 20px; height: 20px; }
-  .tt-map-duel-btn__icon svg { width: 22px; height: 22px; }
+  .tt-map-teaser__lock { width: 30px; height: 30px; border-radius: 8px; }
+  .tt-map-teaser__lock svg { width: 17px; height: 17px; }
+  .tt-map-duel-btn__icon svg { width: 19px; height: 19px; }
   .tt-map-teaser__info { gap: 2px; }
-  .tt-map-teaser__count { font-size: 22px; }
-  .tt-map-teaser__kicker { font-size: 16px; letter-spacing: 0; }
-  .tt-map-teaser__title { font-size: 16px; letter-spacing: 0.01em; }
-  .tt-map-teaser .tt-progress { height: 8px; margin-top: 1px; border-radius: 6px; }
+  .tt-map-teaser__kicker { display: none; }
+  .tt-map-duel-btn .tt-map-teaser__top { display: none; }
+  .tt-map-teaser__count { font-size: clamp(12px, 3.6vh, 16px); line-height: 1; }
+  .tt-map-teaser__title {
+    font-size: clamp(11px, 3vh, 13px);
+    letter-spacing: 0.01em;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .tt-map-teaser .tt-progress { height: 6px; margin-top: 0; border-radius: 4px; }
 
   .tt-map-hint {
     top: 4px;
@@ -1332,8 +1380,135 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-duel-btn__icon svg { width: 18px; height: 18px; }
   .tt-map-teaser__info { align-items: center; width: 100%; }
   .tt-map-teaser__top { justify-content: center; gap: 4px; }
-  .tt-map-duel-btn .tt-map-teaser__kicker { display: none; }
   .tt-map-teaser__title { text-align: center; }
+
+  /* Узкий компактный ландшафт (640x360): шапка с кнопкой fullscreen не должна
+     перекрывать шкалу опыта и валюты даже при длинных числах. */
+  .tt-map-topbar { gap: 4px; }
+  .tt-map-topbar__left,
+  .tt-map-topbar__right { gap: 4px; }
+  .tt-xp-badge {
+    padding: 4px 8px 4px 4px;
+    gap: 4px;
+  }
+  .tt-xp-badge .tt-progress { width: 56px; }
+  .tt-map-currency .tt-currency-pill {
+    padding: 3px 9px 3px 5px;
+    gap: 4px;
+    font-size: 18px;
+  }
+}
+
+/* Очень низкий ландшафт (844x280 и ниже): ужимаем шапку, рельсы и тизеры. */
+@media (max-height: 350px) and (orientation: landscape) {
+  .tt-map-topbar { gap: 5px; min-height: 40px; }
+  .tt-map-topbar__left,
+  .tt-map-topbar__right { gap: 5px; }
+  .tt-map-settings.tt-btn,
+  .tt-map-sound.tt-btn,
+  .tt-map-fullscreen.tt-btn {
+    width: 40px;
+    min-height: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .tt-map-settings .tt-btn__icon svg,
+  .tt-map-sound .tt-btn__icon svg,
+  .tt-map-fullscreen .tt-btn__icon svg { width: 22px; height: 22px; }
+  .tt-xp-badge {
+    min-height: 40px;
+    padding: 3px 10px 3px 4px;
+    gap: 5px;
+    border-radius: 10px;
+  }
+  .tt-xp-badge__star { width: 28px; height: 28px; }
+  .tt-xp-badge__level { font-size: 14px; }
+  .tt-xp-badge .tt-progress { width: 64px; height: 8px; border-radius: 4px; }
+  .tt-xp-badge .tt-dot { width: 16px; height: 16px; top: -4px; right: 0; }
+
+  .tt-map-currency .tt-currency-pill {
+    min-height: 38px;
+    padding: 2px 10px 2px 5px;
+    gap: 5px;
+    font-size: 18px;
+    border-radius: 10px;
+  }
+  .tt-map-currency .tt-currency-pill__icon,
+  .tt-map-currency .tt-currency-pill__icon svg { width: 22px; height: 22px; }
+  .tt-map-plus {
+    width: 28px;
+    height: 28px;
+    margin-left: 2px;
+    border-radius: 8px;
+  }
+  .tt-map-plus svg { width: 14px; height: 14px; }
+
+  .tt-map-left,
+  .tt-map-right {
+    gap: clamp(6px, 2vh, 12px);
+    padding: 2px 0;
+  }
+  .tt-map-side-btn,
+  .tt-map-chest,
+  .tt-map-hangar-btn { --tt-prop-art-size: 52px; }
+  .tt-map-side-btn .tt-dot,
+  .tt-map-chest .tt-dot,
+  .tt-map-hangar-btn .tt-dot { width: 14px; height: 14px; top: -2px; right: 0; }
+  .tt-map-side-btn .floating-prop-btn__plate,
+  .tt-map-chest .floating-prop-btn__plate,
+  .tt-map-hangar-btn .floating-prop-btn__plate {
+    margin-top: -10px;
+    padding: 2px 4px;
+    border-radius: 8px;
+  }
+  .tt-map-missions .floating-prop-btn__plate { gap: 3px; padding: 2px 4px; }
+  .tt-map-chest .floating-prop-btn__plate { gap: 3px; padding: 2px 4px; }
+  .tt-map-tile__label,
+  .tt-map-tile__label--big,
+  .tt-map-hangar-btn .tt-map-tile__label--big,
+  .tt-map-chest__count,
+  .tt-map-chest__label,
+  .tt-map-tile__count { font-size: 11px; line-height: 1.05; }
+  .tt-map-tile__count { min-width: 0; padding: 0 3px; }
+  .tt-map-reward__bar { bottom: 11%; height: 8px; border-radius: 5px; }
+
+  .tt-map-play.tt-btn {
+    min-height: 56px;
+    padding: 4px;
+    gap: 2px;
+    font-size: 36px;
+  }
+  .tt-map-play .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-play.is-complete {
+    padding: 4px;
+    font-size: clamp(16px, 2.4vw, 20px);
+  }
+  .tt-map-play-wrap { gap: 3px; }
+  .tt-map-streak { padding: 2px 8px; font-size: 13px; }
+  .tt-map-streak__icon svg { width: 15px; height: 15px; }
+  .tt-map-streak__mult { font-size: 13px; }
+
+  .tt-map-teasers { gap: 5px; bottom: 4px; }
+  .tt-map-teaser,
+  .tt-map-duel-btn {
+    gap: 5px;
+    min-height: 40px;
+    padding: 3px 6px 3px 5px;
+    border-radius: 8px;
+  }
+  .tt-map-teaser__lock { width: 28px; height: 28px; border-radius: 6px; }
+  .tt-map-teaser__lock svg { width: 16px; height: 16px; }
+  .tt-map-duel-btn__icon svg { width: 18px; height: 18px; }
+  .tt-map-teaser__info { gap: 1px; }
+  .tt-map-teaser__count { font-size: 12px; }
+  .tt-map-teaser__title { font-size: clamp(11px, 3vh, 12px); }
+  .tt-map-teaser .tt-progress { height: 5px; border-radius: 3px; }
+
+  .tt-map-hint {
+    top: 3px;
+    padding: 6px 12px;
+    font-size: 14px;
+  }
 }
 
 /* --- Узкий портрет (включая 360px): компактная верхняя панель -------------- */
@@ -1352,14 +1527,16 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 4px; }
   .tt-map-settings.tt-btn,
-  .tt-map-sound.tt-btn {
+  .tt-map-sound.tt-btn,
+  .tt-map-fullscreen.tt-btn {
     width: 46px;
     min-height: 46px;
     height: 46px;
     border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 24px; height: 24px; }
+  .tt-map-sound .tt-btn__icon svg,
+  .tt-map-fullscreen .tt-btn__icon svg { width: 24px; height: 24px; }
   .tt-xp-badge {
     min-height: 46px;
     padding: 4px 8px 4px 4px;
@@ -1486,13 +1663,15 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-topbar__left,
   .tt-map-topbar__right { gap: 6px; }
   .tt-map-settings.tt-btn,
-  .tt-map-sound.tt-btn {
+  .tt-map-sound.tt-btn,
+  .tt-map-fullscreen.tt-btn {
     width: 58px;
     min-height: 58px;
     height: 58px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 26px; height: 26px; }
+  .tt-map-sound .tt-btn__icon svg,
+  .tt-map-fullscreen .tt-btn__icon svg { width: 26px; height: 26px; }
   .tt-xp-badge {
     min-height: 56px;
     padding: 4px 12px 4px 6px;
@@ -1538,14 +1717,16 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-left,
   .tt-map-right { gap: 12px; padding: 8px 0 4px; }
   .tt-map-settings.tt-btn,
-  .tt-map-sound.tt-btn {
+  .tt-map-sound.tt-btn,
+  .tt-map-fullscreen.tt-btn {
     width: 62px;
     min-height: 62px;
     height: 62px;
     border-radius: 12px;
   }
   .tt-map-settings .tt-btn__icon svg,
-  .tt-map-sound .tt-btn__icon svg { width: 30px; height: 30px; }
+  .tt-map-sound .tt-btn__icon svg,
+  .tt-map-fullscreen .tt-btn__icon svg { width: 30px; height: 30px; }
   .tt-xp-badge {
     min-height: 62px;
     padding: 4px 18px 4px 8px;
@@ -2249,6 +2430,59 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     coinsPlus,
   );
 
+  let fullscreenButton: ReturnType<typeof createButton3D> | null = null;
+  let unsubscribeFullscreen: (() => void) | null = null;
+
+  function renderFullscreenButton(active: boolean): void {
+    if (!fullscreenButton) {
+      return;
+    }
+    const label = active
+      ? tr('Выйти из полноэкранного режима', 'Exit fullscreen')
+      : tr('Полноэкранный режим', 'Enter fullscreen');
+    fullscreenButton.element.setAttribute('aria-label', label);
+    fullscreenButton.element.title = label;
+    fullscreenButton.element.setAttribute('aria-pressed', String(active));
+    fullscreenButton.element.classList.toggle('is-active', active);
+    const iconWrap = fullscreenButton.element.querySelector<HTMLElement>('.tt-btn__icon');
+    if (iconWrap) {
+      clear(iconWrap);
+      iconWrap.append(icon(active ? 'fullscreen-exit' : 'fullscreen', 20));
+    }
+  }
+
+  if (isFullscreenSupported()) {
+    fullscreenButton = createButton3D({
+      label: '',
+      scheme: 'neutral',
+      size: 'md',
+      icon: 'fullscreen',
+      className: 'tt-map-fullscreen',
+      onClick: () => {
+        if (destroyed) {
+          return;
+        }
+        void toggleFullscreen().then((active) => {
+          if (!destroyed) {
+            renderFullscreenButton(active);
+          }
+        });
+      },
+    });
+    fullscreenButton.element.addEventListener('click', (event) => {
+      event.stopPropagation();
+    });
+    fullscreenButton.element.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+    });
+    renderFullscreenButton(isFullscreenActive());
+    unsubscribeFullscreen = onFullscreenChange((active) => {
+      if (!destroyed) {
+        renderFullscreenButton(active);
+      }
+    });
+  }
+
   const topbar = el(
     'header',
     { className: 'tt-topbar tt-map-topbar' },
@@ -2257,6 +2491,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       { className: 'tt-map-topbar__left' },
       soundButton.element,
       settingsButton.element,
+      fullscreenButton?.element,
       xpBadge,
     ),
     el('div', { className: 'tt-map-topbar__right' }, gemsControl, coinsControl),
@@ -2275,8 +2510,9 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   const dailyLabel = el(
     'span',
     { className: 'tt-map-tile__label' },
-    el('span', { text: tr('Ежедневный', 'Daily') }),
-    el('span', { text: tr('подарок', 'gift') }),
+    el('span', { className: 'tt-map-full', text: tr('Ежедневный', 'Daily') }),
+    el('span', { className: 'tt-map-full', text: tr('подарок', 'gift') }),
+    el('span', { className: 'tt-map-compact', text: tr('Подарок', 'Gift') }),
   );
   const dailyButton = el(
     'button',
@@ -2393,10 +2629,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     html: rewardChestArt(`${uid}-reward`),
   });
   chestArt.append(chestBar);
-  const chestCountEl = el('span', { className: 'tt-map-chest__count', text: '0/4' });
+  const chestCountEl = el('span', { className: 'tt-map-chest__count tt-map-full', text: '0/4' });
   const chestLabelEl = el('span', {
-    className: 'tt-map-chest__label',
+    className: 'tt-map-chest__label tt-map-full',
     text: tr('Награда!', 'Reward!'),
+  });
+  const chestCompactLabelEl = el('span', {
+    className: 'tt-map-chest__label tt-map-compact',
+    text: tr('Награда', 'Reward'),
+  });
+  const chestCompactCountEl = el('span', {
+    className: 'tt-map-chest__count tt-map-compact',
+    text: '0/4',
   });
   const chestButton = el(
     'button',
@@ -2406,7 +2650,14 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       onClick: () => handleChestClick(),
     },
     chestArt,
-    el('span', { className: 'floating-prop-btn__plate' }, chestCountEl, chestLabelEl),
+    el(
+      'span',
+      { className: 'floating-prop-btn__plate' },
+      chestCountEl,
+      chestLabelEl,
+      chestCompactLabelEl,
+      chestCompactCountEl,
+    ),
   );
 
   // «Ангар»: крупный силуэт танка в золотом лавровом венке.
@@ -2867,6 +3118,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     );
     const chestReady = chestDone >= MAP_CHEST_WINS_REQUIRED;
     chestCountEl.textContent = `${chestDone}/${MAP_CHEST_WINS_REQUIRED}`;
+    chestCompactCountEl.textContent = `${chestDone}/${MAP_CHEST_WINS_REQUIRED}`;
     chestFill.style.width = `${((chestDone / MAP_CHEST_WINS_REQUIRED) * 100).toFixed(1)}%`;
     chestButton.classList.toggle('is-ready', chestReady);
     chestButton.setAttribute(
@@ -3289,6 +3541,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       }
       settingsButton.destroy();
       soundButton.destroy();
+      unsubscribeFullscreen?.();
+      unsubscribeFullscreen = null;
+      fullscreenButton?.destroy();
+      fullscreenButton = null;
       progressDot.destroy();
       gemsPill.destroy();
       coinsPill.destroy();

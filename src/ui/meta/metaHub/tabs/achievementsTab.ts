@@ -261,7 +261,8 @@ const ACHIEVEMENTS_CSS = `
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 2px 6px 8px 2px;
+  touch-action: pan-y;
+  padding: 2px 6px max(12px, env(safe-area-inset-bottom, 0px)) 2px;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
@@ -632,7 +633,7 @@ const ACHIEVEMENTS_CSS = `
 
   .tt-metahub-ach-list {
     gap: 8px;
-    padding: 2px 4px 6px 2px;
+    padding: 2px 4px max(12px, env(safe-area-inset-bottom, 0px)) 2px;
   }
   .tt-metahub-ach-card {
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -729,8 +730,8 @@ const ACHIEVEMENTS_CSS = `
     padding: 4px 10px;
   }
   .tt-metahub-ach-list {
-    gap: 8px;
-    padding-bottom: 4px;
+    gap: 6px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
   }
   .tt-metahub-ach-card {
     min-height: 0;

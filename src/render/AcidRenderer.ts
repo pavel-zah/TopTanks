@@ -4,7 +4,7 @@
 // и 5–8 медленно всплывающих и лопающихся пузырьков.
 
 import type Phaser from 'phaser';
-import { GAME, WORLD_WIDTH } from '../game/constants';
+import { GAME, VERTICAL_BLEED, WORLD_WIDTH } from '../game/constants';
 import type { BiomeLiquidPalette } from '../game/biomesConfig';
 import { DEPTH, THEME } from '../ui/theme';
 
@@ -45,6 +45,9 @@ const ACID_ART = {
   bubbleAlpha: 0.78,
   bubbleHighlightAlpha: 0.9,
   bubblePopGrow: 1.1,
+  // Глубинная подложка ниже дна мира (VERTICAL_BLEED.ground): затемнение deep-цвета книзу.
+  deepBleedDarken: 0.32,
+  deepDepthOffset: 0.5,
   // Ограничение шага времени, чтобы после сворачивания вкладки волна не прыгала.
   maxDtMs: 100,
 } as const;
@@ -100,6 +103,8 @@ export class AcidRenderer {
   private readonly texture: Phaser.Textures.CanvasTexture;
   private readonly context: CanvasRenderingContext2D;
   private readonly image: Phaser.GameObjects.Image;
+  private readonly deepTextureKey: string;
+  private readonly deepExtension: Phaser.GameObjects.Image;
   private readonly width: number;
   private readonly height: number;
   /** Исходная верхняя Y текстуры кислоты (без подъёма). */
@@ -150,6 +155,35 @@ export class AcidRenderer {
     this.gradient = this.createBodyGradient();
     this.bubbles = this.createBubbles();
 
+    // Статичное продолжение кислоты ниже дна мира (WORLD_WIDTH×VERTICAL_BLEED.ground):
+    // закрывает пустоту под картой при любом зуме/тряске без перерисовки каждый кадр.
+    this.deepTextureKey = `${this.textureKey}-deep`;
+    if (scene.textures.exists(this.deepTextureKey)) {
+      scene.textures.remove(this.deepTextureKey);
+    }
+    const deepTexture = scene.textures.createCanvas(
+      this.deepTextureKey,
+      width,
+      VERTICAL_BLEED.ground,
+    );
+    if (!deepTexture) {
+      throw new Error(`Не удалось создать текстуру глубины кислоты "${this.deepTextureKey}".`);
+    }
+    const deepCtx = deepTexture.getContext();
+    const deepGradient = deepCtx.createLinearGradient(0, 0, 0, VERTICAL_BLEED.ground);
+    deepGradient.addColorStop(0, this.colors.deep);
+    deepGradient.addColorStop(
+      1,
+      mixHex(this.colors.deep, '#000000', ACID_ART.deepBleedDarken),
+    );
+    deepCtx.fillStyle = deepGradient;
+    deepCtx.fillRect(0, 0, width, VERTICAL_BLEED.ground);
+    deepTexture.refresh();
+    this.deepExtension = scene.add
+      .image(0, GAME.height, this.deepTextureKey)
+      .setOrigin(0, 0)
+      .setDepth(DEPTH.ACID - ACID_ART.deepDepthOffset);
+
     // Подложка под поднятой полосой: тёмная масса кислоты до низа карты (рисуется под image).
     this.belowBody = scene.add.graphics().setDepth(DEPTH.ACID);
     this.image = scene.add
@@ -181,15 +215,16 @@ export class AcidRenderer {
     return this.raisePx;
   }
 
-  /** Заливка deep-цветом от низа текстуры кислоты до низа карты (0 при raisePx = 0). */
+  /** Заливка deep-цветом от низа текстуры кислоты до низа карты + глубинный запас (0 при raisePx = 0). */
   private redrawBelowBody(): void {
     const g = this.belowBody;
     g.clear();
     if (this.raisePx <= 0) return;
     const imageBottom = this.baseImageY - this.raisePx + this.height;
-    if (imageBottom >= GAME.height) return;
+    const deepBottom = GAME.height + VERTICAL_BLEED.ground;
+    if (imageBottom >= deepBottom) return;
     g.fillStyle(toNumberColor(this.colors.deep), 1);
-    g.fillRect(0, imageBottom - 1, this.width, GAME.height - imageBottom + 1);
+    g.fillRect(0, imageBottom - 1, this.width, deepBottom - imageBottom + 1);
   }
 
   /** Продвигает анимацию волны/пузырьков на dtMs и перерисовывает полосу. */
@@ -205,7 +240,11 @@ export class AcidRenderer {
     if (this.destroyed) return;
     this.destroyed = true;
     this.belowBody.destroy();
+    this.deepExtension.destroy();
     this.image.destroy();
+    if (this.scene.textures.exists(this.deepTextureKey)) {
+      this.scene.textures.remove(this.deepTextureKey);
+    }
     if (this.scene.textures.exists(this.textureKey)) {
       this.scene.textures.remove(this.textureKey);
     }
@@ -424,6 +463,21 @@ function randRange(rand: () => number, min: number, max: number): number {
 /** '#rrggbb' -> число 0xrrggbb для Phaser Graphics. */
 function toNumberColor(hex: string): number {
   return Number.parseInt(hex.replace('#', ''), 16);
+}
+
+/** Смешивает два '#rrggbb': t=0 — первый, t=1 — второй. */
+function mixHex(hexA: string, hexB: string, t: number): string {
+  const k = Math.min(Math.max(t, 0), 1);
+  const a = Number.parseInt(hexA.replace('#', ''), 16);
+  const b = Number.parseInt(hexB.replace('#', ''), 16);
+  const channel = (shift: number): string => {
+    const from = (a >> shift) & 0xff;
+    const to = (b >> shift) & 0xff;
+    return Math.round(from + (to - from) * k)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(16)}${channel(8)}${channel(0)}`;
 }
 
 /** '#rrggbb' -> CSS rgba() с заданной прозрачностью. */

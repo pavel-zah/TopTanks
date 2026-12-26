@@ -136,6 +136,13 @@ const LOOT_CSS = `
   text-align: center;
 }
 
+/* Обёртки нужны только для 2-колоночной раскладки на низком ландшафте;
+   на десктопе display: contents сохраняет исходный поток. */
+.tt-loot-result__main,
+.tt-loot-result__side {
+  display: contents;
+}
+
 .tt-loot-ribbon {
   display: inline-flex;
   align-items: center;
@@ -823,6 +830,51 @@ const LOOT_CSS = `
     padding: 0;
   }
 
+  /* Победа/поражение: горизонтальная 2-колоночная раскладка (zero-scroll). */
+  .tt-loot-flow--victory,
+  .tt-loot-flow--lose {
+    display: grid;
+    grid-template-columns: minmax(156px, 190px) minmax(0, 1fr);
+    align-items: center;
+    gap: 0 14px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-result__main,
+  .tt-loot-flow--lose .tt-loot-result__main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .tt-loot-flow--victory .tt-loot-result__side,
+  .tt-loot-flow--lose .tt-loot-result__side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .tt-loot-flow--victory .tt-loot-ribbon,
+  .tt-loot-flow--lose .tt-loot-ribbon {
+    max-width: 100%;
+    padding: 6px 10px;
+    font-size: 20px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .tt-loot-flow--victory .tt-loot-hint,
+  .tt-loot-flow--lose .tt-loot-hint {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
   .tt-loot-ribbon {
     padding: 7px 26px;
     font-size: 24px;
@@ -832,6 +884,8 @@ const LOOT_CSS = `
     width: 150px;
     height: 112px;
     margin: 0;
+    /* Лучи/ореол не должны раздувать scrollHeight модалки (zero-scroll). */
+    overflow: hidden;
   }
 
   .tt-loot-chest-icon {
@@ -839,9 +893,13 @@ const LOOT_CSS = `
     height: 104px;
   }
 
+  .tt-loot-rays {
+    inset: 0;
+  }
+
   .tt-loot-halo {
-    width: 124px;
-    height: 124px;
+    width: 112px;
+    height: 112px;
   }
 
   .tt-loot-emblem {
@@ -862,24 +920,43 @@ const LOOT_CSS = `
     font-size: 18px;
   }
 
+  .tt-loot-summary {
+    gap: 4px;
+  }
+
   .tt-loot-rewards {
     gap: 6px;
   }
 
   .tt-loot-reward-chip {
-    gap: 6px;
-    padding: 5px 12px 5px 8px;
-    font-size: 28px;
+    gap: 5px;
+    padding: 4px 10px 4px 6px;
+    border-radius: 10px;
+    font-size: 24px;
   }
 
   .tt-loot-reward-chip__icon {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-loot-level-row {
+    min-height: 24px;
   }
 
   .tt-loot-level-text,
   .tt-loot-level-up {
-    font-size: 18px;
+    font-size: 16px;
+  }
+
+  .tt-loot-level-up {
+    gap: 5px;
+    padding: 4px 10px 4px 7px;
+  }
+
+  .tt-loot-level-up svg {
+    width: 18px;
+    height: 18px;
   }
 
   .tt-loot-cards {
@@ -887,47 +964,54 @@ const LOOT_CSS = `
   }
 
   .tt-loot-card {
-    height: 178px;
+    max-width: 190px;
+    height: 146px;
   }
 
   .tt-loot-card__face {
     gap: 2px;
-    padding: 8px 6px;
+    padding: 6px 4px;
   }
 
   .tt-loot-card__question {
-    font-size: 48px;
+    font-size: 42px;
   }
 
   .tt-loot-card__reward-icon {
-    height: 44px;
+    height: 36px;
   }
 
   .tt-loot-card__reward-icon .tt-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .tt-loot-card__reward-icon .tt-tank-svg {
+    width: 56px;
+  }
+
+  .tt-loot-card__reward-icon--avatar {
     width: 40px;
     height: 40px;
   }
 
-  .tt-loot-card__reward-icon .tt-tank-svg {
-    width: 72px;
-  }
-
-  .tt-loot-card__reward-icon--avatar {
-    width: 48px;
-    height: 48px;
+  .tt-loot-card__reward-tags {
+    gap: 1px 4px;
   }
 
   .tt-loot-card__reward-kind,
   .tt-loot-card__reward-rarity {
-    font-size: 16px;
+    font-size: 13px;
+    letter-spacing: 0.02em;
   }
 
   .tt-loot-card__reward-label {
-    font-size: 16px;
+    font-size: 14px;
+    line-height: 1.08;
   }
 
   .tt-loot-card__reward-value {
-    font-size: 28px;
+    font-size: 24px;
   }
 
   .tt-loot-actions {
@@ -936,16 +1020,23 @@ const LOOT_CSS = `
   }
 
   .tt-loot-actions .tt-btn {
-    min-height: 58px;
-    padding: 10px 20px;
-    border-radius: 12px;
+    gap: 6px;
+    min-height: 46px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-actions .tt-btn {
+    min-height: 48px;
+    padding: 8px 24px;
     font-size: 20px;
   }
 
   .tt-loot-actions--stack {
     flex-direction: row;
     flex-wrap: nowrap;
-    gap: 10px;
+    gap: 8px;
     width: min(100%, 460px);
     margin: 0 auto;
   }
@@ -958,6 +1049,159 @@ const LOOT_CSS = `
 
   .tt-loot-actions .tt-loot-open-btn {
     min-width: 220px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-actions .tt-loot-open-btn {
+    width: 100%;
+    max-width: 280px;
+    min-width: 0;
+  }
+}
+
+@media (max-height: 350px) {
+  .tt-modal.tt-loot-modal {
+    padding: 6px 10px 8px;
+  }
+
+  .tt-loot-flow {
+    gap: 4px;
+  }
+
+  .tt-loot-flow--victory,
+  .tt-loot-flow--lose {
+    grid-template-columns: minmax(132px, 150px) minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-result__main,
+  .tt-loot-flow--lose .tt-loot-result__main {
+    gap: 3px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-result__side,
+  .tt-loot-flow--lose .tt-loot-result__side {
+    gap: 5px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-ribbon,
+  .tt-loot-flow--lose .tt-loot-ribbon {
+    padding: 5px 8px;
+    font-size: 17px;
+    letter-spacing: 0.03em;
+  }
+
+  .tt-loot-chest-stage {
+    width: 112px;
+    height: 86px;
+  }
+
+  .tt-loot-chest-icon {
+    width: 72px;
+    height: 72px;
+  }
+
+  .tt-loot-halo {
+    width: 84px;
+    height: 84px;
+  }
+
+  .tt-loot-emblem {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+  }
+
+  .tt-loot-emblem svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .tt-loot-heading {
+    font-size: 20px;
+  }
+
+  .tt-loot-hint {
+    font-size: 15px;
+    line-height: 1.2;
+  }
+
+  .tt-loot-flow--victory .tt-loot-hint,
+  .tt-loot-flow--lose .tt-loot-hint {
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  .tt-loot-cards {
+    gap: 8px;
+  }
+
+  .tt-loot-card {
+    max-width: 168px;
+    height: 112px;
+  }
+
+  .tt-loot-card__face {
+    gap: 2px;
+    padding: 5px 3px;
+  }
+
+  .tt-loot-card__question {
+    font-size: 38px;
+  }
+
+  .tt-loot-card__reward-icon {
+    height: 28px;
+  }
+
+  .tt-loot-card__reward-icon .tt-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .tt-loot-card__reward-icon .tt-tank-svg {
+    width: 46px;
+  }
+
+  .tt-loot-card__reward-icon--avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  .tt-loot-card__reward-kind,
+  .tt-loot-card__reward-rarity {
+    font-size: 12px;
+  }
+
+  .tt-loot-card__reward-label {
+    font-size: 13px;
+    line-height: 1.06;
+  }
+
+  .tt-loot-card__reward-value {
+    font-size: 20px;
+  }
+
+  .tt-loot-actions .tt-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 17px;
+  }
+
+  .tt-loot-flow--victory .tt-loot-actions .tt-btn {
+    min-height: 44px;
+    padding: 7px 20px;
+    font-size: 18px;
+  }
+
+  .tt-loot-actions--stack {
+    gap: 8px;
+    width: 100%;
+  }
+
+  .tt-loot-actions .tt-loot-open-btn {
+    width: 100%;
+    max-width: 280px;
+    min-width: 0;
   }
 }
 
@@ -1439,18 +1683,20 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       onClick: () => handleVictoryOpenClick(),
     });
 
-    flowRoot.append(ribbon, chestStage);
+    const main = el('div', { className: 'tt-loot-result__main' }, ribbon, chestStage);
+    const side = el('div', { className: 'tt-loot-result__side' });
     if (summaryBlock) {
-      flowRoot.append(summaryBlock);
+      side.append(summaryBlock);
     } else {
-      flowRoot.append(
+      side.append(
         el('p', {
           className: 'tt-loot-hint',
           text: tr('Награды за бой начислены.', 'Battle rewards have been granted.'),
         }),
       );
     }
-    flowRoot.append(el('div', { className: 'tt-loot-actions' }, openButton.element));
+    side.append(el('div', { className: 'tt-loot-actions' }, openButton.element));
+    flowRoot.append(main, side);
     focusDialog();
   }
 
@@ -1602,7 +1848,7 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     emblem.append(icon('skull', SKULL_ICON_SIZE));
     const summaryBlock = createSummaryBlock(options.summary);
     const retryButton = addButton({
-      label: tr('ПОВТОРИТЬ', 'Retry'),
+      label: tr('ЕЩЁ РАЗ', 'Retry'),
       scheme: 'green',
       size: 'lg',
       icon: 'refresh',
@@ -1616,9 +1862,9 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       onClick: () => finish('menu'),
     });
 
-    flowRoot.append(
-      ribbon,
-      emblem,
+    const main = el('div', { className: 'tt-loot-result__main' }, ribbon, emblem);
+    const side = el('div', { className: 'tt-loot-result__side' });
+    side.append(
       el('p', {
         className: 'tt-loot-hint',
         text: tr(
@@ -1628,9 +1874,9 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       }),
     );
     if (summaryBlock) {
-      flowRoot.append(summaryBlock);
+      side.append(summaryBlock);
     }
-    flowRoot.append(
+    side.append(
       el(
         'div',
         { className: 'tt-loot-actions tt-loot-actions--stack' },
@@ -1638,6 +1884,7 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
         menuButton.element,
       ),
     );
+    flowRoot.append(main, side);
     focusDialog();
   }
 

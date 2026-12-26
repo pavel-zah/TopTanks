@@ -4,6 +4,7 @@ import {
   AI,
   AI_BEHAVIOR,
   AIM,
+  BACKDROP_BLEED,
   BARREL,
   BOT_FX,
   CAMERA_CONTROL,
@@ -224,7 +225,7 @@ import { SpriteFactory } from '../render/SpriteFactory';
 import type { ProjectileKind, TankSide } from '../render/SpriteFactory';
 import { VfxManager } from '../render/VfxManager';
 import { DEPTH, THEME, textStyle, toPhaserColor } from '../ui/theme';
-import { create3DButton, createPill, getHudScale } from '../ui/widgets';
+import { create3DButton, createPill, isCoarsePointer } from '../ui/widgets';
 import type { Button3D, Pill } from '../ui/widgets';
 import { CameraController } from './view/CameraController';
 import { keepTanksInView } from './view/cameraLogic';
@@ -1181,17 +1182,17 @@ const WIND_HUD = {
 
 // Визуал виртуальных стиков (Спринт 2): тёмные scrim-базы, светлая ручка, лёгкий акцент луча прицела.
 const STICK_FX = {
-  baseAlpha: 0.35,
-  ringAlpha: 0.08,
+  baseAlpha: 0.24,
+  ringAlpha: 0.06,
   ringWidth: 1.5,
   knobColor: 0xe2e8f0,
-  knobAlpha: 0.65,
-  knobActiveAlpha: 0.7,
+  knobAlpha: 0.46,
+  knobActiveAlpha: 0.58,
   knobEdgeWidth: 1.5,
-  knobEdgeAlpha: 0.55,
+  knobEdgeAlpha: 0.45,
   knobCoreRatio: 0.34,
   knobCoreAlpha: 0.18,
-  moveHintAlpha: 0.2,
+  moveHintAlpha: 0.14,
   moveHintWidth: 2,
   moveHintInner: 0.54,
   moveHintOuter: 0.82,
@@ -2967,7 +2968,10 @@ export class GameScene extends Phaser.Scene {
 
   /** Зонд safe-area, фон-подложка, слушатели resize и первичная синхронизация canvas. */
   private setupViewportFoundation(): void {
-    this.cameraController = new CameraController(this.cameras.main, WORLD_WIDTH / 2);
+    const mainCamera = this.cameras.main;
+    // Цвет очистки кадра — верхнее небо биома: даже пиксель за пределами слоёв не чёрный.
+    mainCamera.setBackgroundColor(toPhaserColor(this.biome.sky.skyTop));
+    this.cameraController = new CameraController(mainCamera, WORLD_WIDTH / 2);
     this.createSafeProbe();
     this.createBackdrop();
     this.installCameraShakeCompensation();
@@ -3021,9 +3025,15 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.SKY - 1);
   }
 
-  /** Фон-градиент в world-координатах: небо 0..640, выше skyTop, ниже — кислота. */
+  /**
+   * Фон-градиент в world-координатах: небо 0..640, выше skyTop, ниже — кислота.
+   * metrics.worldTop/worldBottom — реальное окно камеры; градиент строится с запасом
+   * BACKDROP_BLEED сверху и снизу, чтобы тряска камеры не открывала край подложки.
+   */
   private updateBackdrop(metrics: ViewportMetrics): void {
-    const worldHeight = metrics.worldBottom - metrics.worldTop;
+    const bandTop = metrics.worldTop - BACKDROP_BLEED;
+    const bandBottom = metrics.worldBottom + BACKDROP_BLEED;
+    const worldHeight = bandBottom - bandTop;
     const ctx = this.backdropTexture.getContext();
     const width = this.backdropTexture.width;
     const height = this.backdropTexture.height;
@@ -3033,7 +3043,7 @@ export class GameScene extends Phaser.Scene {
     const acidDeep = this.biome.liquid.deep;
     for (let row = 0; row < height; row += 1) {
       const t = (row + 0.5) / height;
-      const worldY = metrics.worldTop + t * worldHeight;
+      const worldY = bandTop + t * worldHeight;
       let color: string;
       if (worldY <= 0) {
         color = skyTop;
@@ -3050,8 +3060,8 @@ export class GameScene extends Phaser.Scene {
       ctx.fillRect(0, row, width, 1);
     }
     this.backdropTexture.refresh();
-    this.backdropBandTop = metrics.worldTop;
-    this.backdropBandBottom = metrics.worldBottom;
+    this.backdropBandTop = bandTop;
+    this.backdropBandBottom = bandBottom;
     this.positionBackdropFromCamera();
   }
 
@@ -3087,7 +3097,16 @@ export class GameScene extends Phaser.Scene {
     ) {
       return activeX;
     }
-    return keepTanksInView(activeX, playerX, enemyX);
+    // Кадрируем обоих танков по фактической ширине базового окна (умное кадрирование по высоте).
+    const viewWidth = this.viewport?.visibleWorldWidth ?? CAMERA_VIEW.width;
+    return keepTanksInView(
+      activeX,
+      playerX,
+      enemyX,
+      TANK.visualHalfWidth,
+      viewWidth,
+      WORLD_WIDTH,
+    );
   }
 
   /**
@@ -3153,8 +3172,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.backdropImage) return;
     const view = this.getCameraViewRect();
     if (!view) return;
-    this.backdropImage.setPosition(view.left, view.top);
-    this.backdropImage.setDisplaySize(view.width, view.height);
+    this.backdropImage.setPosition(view.left - BACKDROP_BLEED, view.top - BACKDROP_BLEED);
+    this.backdropImage.setDisplaySize(
+      view.width + BACKDROP_BLEED * 2,
+      view.height + BACKDROP_BLEED * 2,
+    );
   }
 
   /**
@@ -3166,12 +3188,14 @@ export class GameScene extends Phaser.Scene {
     const view = this.getCameraViewRect();
     if (!metrics || !view) return;
     this.syncLiveViewportMetrics(view);
-    // Backdrop-градиент строится под текущую видимую вертикальную полосу:
-    // при зуме обзора полоса шире мира, поэтому перекрашиваем 16×128 текстуру.
+    // Backdrop-градиент строится под текущую видимую вертикальную полосу + запас
+    // BACKDROP_BLEED на тряску: при зуме обзора полоса меняется — перекрашиваем 16×128.
+    const backdropTop = view.top - BACKDROP_BLEED;
+    const backdropBottom = view.bottom + BACKDROP_BLEED;
     if (
       !(
-        Math.abs(view.top - this.backdropBandTop) <= 0.5 &&
-        Math.abs(view.bottom - this.backdropBandBottom) <= 0.5
+        Math.abs(backdropTop - this.backdropBandTop) <= 0.5 &&
+        Math.abs(backdropBottom - this.backdropBandBottom) <= 0.5
       )
     ) {
       this.updateBackdrop({
@@ -3324,8 +3348,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.background) return;
     const camera = this.cameras.main;
     const bg = this.background as unknown as { baseScrollX: number; baseScrollY: number };
-    const viewWidth = Math.min(CAMERA_VIEW.width, WORLD_WIDTH);
-    bg.baseScrollX = viewWidth / 2 - camera.width / 2;
+    const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+    // scrollX крайнего левого окна (worldView.left = 0) при текущей ширине окна камеры.
+    bg.baseScrollX = (camera.width / zoom) / 2 - camera.width / 2;
     bg.baseScrollY = camera.scrollY;
   }
 
@@ -3335,8 +3360,9 @@ export class GameScene extends Phaser.Scene {
       cssWidth: metrics?.cssWidth ?? window.innerWidth,
       cssHeight: metrics?.cssHeight ?? window.innerHeight,
       safe: this.safeArea,
-      touch: getHudScale() > 1,
+      touch: isCoarsePointer(),
       weaponRows: this.getPlayerWeaponRowCount(),
+      visibleWorldWidth: metrics?.visibleWorldWidth ?? CAMERA_VIEW.width,
     });
   }
 
@@ -3350,7 +3376,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private hudScaleKey(): string {
-    return `${this.hud.scale.toFixed(3)}|${this.hud.controlScale.toFixed(3)}`;
+    return `${this.hud.scale.toFixed(3)}|${this.hud.controlScale.toFixed(3)}|${this.hud.chromeIconButtons ? 'icons' : 'text'}`;
   }
 
   private updateHudForViewport(metrics: ViewportMetrics): void {
@@ -3359,8 +3385,9 @@ export class GameScene extends Phaser.Scene {
       cssWidth: metrics.cssWidth,
       cssHeight: metrics.cssHeight,
       safe: this.safeArea,
-      touch: getHudScale() > 1,
+      touch: isCoarsePointer(),
       weaponRows: this.getPlayerWeaponRowCount(),
+      visibleWorldWidth: metrics.visibleWorldWidth,
     });
     this.applyHudLayout();
   }
@@ -3499,13 +3526,15 @@ export class GameScene extends Phaser.Scene {
     this.resetCameraGestures();
     this.destroyVirtualSticks();
 
+    const iconChrome = L.chromeIconButtons;
     this.pauseButton3D = create3DButton(this, {
       x: L.pauseX,
       y: L.pauseY,
       width: L.pauseWidth,
       height: L.pauseHeight,
       radius: L.pauseRadius,
-      label: tr('ПАУЗА', 'PAUSE'),
+      label: iconChrome ? undefined : tr('ПАУЗА', 'PAUSE'),
+      glyph: iconChrome ? 'pause' : undefined,
       fontSize: L.pauseFontSize,
       scheme: 'secondary',
       onClick: () => {
@@ -3534,7 +3563,8 @@ export class GameScene extends Phaser.Scene {
       width: L.viewButtonWidth,
       height: L.viewButtonHeight,
       radius: L.viewButtonRadius,
-      label: tr('ОБЗОР', 'OVERVIEW'),
+      label: iconChrome ? undefined : tr('ОБЗОР', 'OVERVIEW'),
+      glyph: iconChrome ? 'overview' : undefined,
       fontSize: L.viewButtonFontSize,
       scheme: 'secondary',
       onClick: () => {
@@ -6325,8 +6355,11 @@ export class GameScene extends Phaser.Scene {
     this.angleLabelText.setText(tr('УГОЛ', 'ANGLE'));
     this.powerLabelText.setText(tr('СИЛА', 'POWER'));
     this.fuelLabelText.setText(tr('ТОПЛИВО', 'FUEL'));
-    this.pauseButton3D?.setLabel(tr('ПАУЗА', 'PAUSE'));
-    this.viewButton3D?.setLabel(tr('ОБЗОР', 'OVERVIEW'));
+    // На сенсоре пауза и обзор — квадратные кнопки с векторными иконками без подписей.
+    if (!this.hud.chromeIconButtons) {
+      this.pauseButton3D?.setLabel(tr('ПАУЗА', 'PAUSE'));
+      this.viewButton3D?.setLabel(tr('ОБЗОР', 'OVERVIEW'));
+    }
     this.strikeUndoButton3D?.setLabel(tr('ОТМЕНА', 'UNDO'));
     this.strikeClearButton3D?.setLabel(tr('СБРОС', 'CLEAR'));
     this.weaponSelectorTitle?.setText(tr('ВЫБЕРИТЕ ОРУЖИЕ', 'CHOOSE WEAPON'));
@@ -13782,6 +13815,24 @@ export class GameScene extends Phaser.Scene {
     const ratio = Phaser.Math.Clamp(fuel / maxFuel, 0, 1);
 
     g.clear();
+
+    // На сенсоре тонкий кант отделяет тёмную полупрозрачную панель топлива от поля.
+    if (L.touchControls) {
+      const plateLeft = L.fuelPillX - L.fuelPillWidth / 2;
+      const plateTop = L.fuelY - L.fuelHeight / 2;
+      const plateRadius = Math.max(
+        1,
+        Math.min(L.fuelPillRadius, L.fuelHeight / 2, L.fuelPillWidth / 2),
+      );
+      g.lineStyle(1, 0xffffff, 0.16);
+      g.strokeRoundedRect(
+        plateLeft + 0.5,
+        plateTop + 0.5,
+        Math.max(1, L.fuelPillWidth - 1),
+        Math.max(1, L.fuelHeight - 1),
+        plateRadius,
+      );
+    }
 
     // Тёмная плитка под иконкой топлива — как плитка иконки оружия.
     g.fillStyle(HUD_SCRIM_COLOR, 0.45);

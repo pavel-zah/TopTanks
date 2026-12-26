@@ -4,7 +4,7 @@
 
 import type Phaser from 'phaser';
 // Логический мир боя шире дизайн-сетки HUD (GAME): камера показывает окно CAMERA_VIEW.width.
-import { GAME, WORLD_WIDTH } from '../game/constants';
+import { GAME, VERTICAL_BLEED, WORLD_WIDTH } from '../game/constants';
 import { BIOMES } from '../game/biomesConfig';
 import type { BiomeConfig } from '../game/biomesConfig';
 import { computeCameraViewRect } from '../game/view/viewportLayout';
@@ -2270,12 +2270,22 @@ export class BackgroundRenderer {
   }
 
   private createSky(): Phaser.GameObjects.Image {
-    const texture = this.createCanvasTexture(this.skyTextureKey, WORLD_WIDTH, GAME.height);
-    drawSky(texture.getContext(), this.biome);
+    const skyHeight = GAME.height + VERTICAL_BLEED.sky;
+    const texture = this.createCanvasTexture(this.skyTextureKey, WORLD_WIDTH, skyHeight);
+    const ctx = texture.getContext();
+    // Сверху над миром — сплошной верхний тон неба (продолжение градиента без шва).
+    ctx.fillStyle = this.biome.sky.skyTop;
+    ctx.fillRect(0, 0, WORLD_WIDTH, skyHeight);
+    // Исходное небо остаётся в мировых координатах 0..GAME.height; текстура лишь
+    // сдвинута вверх на VERTICAL_BLEED.sky.
+    ctx.save();
+    ctx.translate(0, VERTICAL_BLEED.sky);
+    drawSky(ctx, this.biome);
+    ctx.restore();
     texture.refresh();
 
     return this.scene.add
-      .image(0, 0, this.skyTextureKey)
+      .image(0, -VERTICAL_BLEED.sky, this.skyTextureKey)
       .setOrigin(0, 0)
       .setDepth(DEPTH.SKY);
   }

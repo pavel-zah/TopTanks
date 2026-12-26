@@ -93,6 +93,20 @@
   --tt-safe-right: env(safe-area-inset-right, 0px);
   --tt-safe-bottom: env(safe-area-inset-bottom, 0px);
   --tt-safe-left: env(safe-area-inset-left, 0px);
+  /* Нижний отступ контента: не меньше 12px даже без выреза. */
+  --tt-safe-bottom-gap: max(12px, env(safe-area-inset-bottom, 0px));
+
+  /* Мобильный ландшафт (брейкпоинты: max-height 500px, 460px, 350px).
+     Размеры текучие: clamp(...) от dvh/vw, а не жёсткие px десктопной вёрстки. */
+  --tt-touch-min: 44px;
+  --tt-touch-compact: 40px;
+  --tt-mobile-pad-x: clamp(8px, 1.6vw, 14px);
+  --tt-mobile-pad-y: clamp(4px, 1.4dvh, 10px);
+  --tt-mobile-font-xs: clamp(11px, 3dvh, 13px);
+  --tt-mobile-font-sm: clamp(12px, 3.4dvh, 14px);
+  --tt-mobile-font-md: clamp(14px, 4dvh, 16px);
+  --tt-mobile-icon: clamp(52px, 14dvh, 64px);
+  --tt-mobile-sidebar-w: clamp(145px, 19vw, 160px);
 }
 
 /* --- Состояния приложения (body.dataset.appScreen) и слои ----------------- */
@@ -107,6 +121,8 @@ body[data-app-screen="battle"] {
 #ui-root {
   position: fixed;
   inset: 0;
+  /* Видимая высота из visualViewport (fallback 100dvh), чтобы панели браузера не обрезали низ. */
+  height: var(--app-height, 100dvh);
   z-index: var(--tt-z-ui);
   display: flex;
   flex-direction: column;
@@ -157,6 +173,7 @@ body[data-app-screen="battle"] {
 #meta-modals {
   position: fixed;
   inset: 0;
+  height: var(--app-height, 100dvh);
   z-index: 2;
   pointer-events: none;
 }
@@ -1015,6 +1032,7 @@ body[data-app-screen="battle"] #meta-modals {
 .tt-modal-backdrop {
   position: fixed;
   inset: 0;
+  height: var(--app-height, 100dvh);
   z-index: var(--tt-z-modal);
   display: flex;
   align-items: center;

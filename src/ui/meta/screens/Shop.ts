@@ -235,7 +235,10 @@ const SHOP_CSS = `
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding-right: 2px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
 }
@@ -990,34 +993,61 @@ const SHOP_CSS = `
   .tt-shop-screen .tt-shop-tabs { gap: 4px; padding: 3px; }
   .tt-shop-screen .tt-shop-tab { min-height: 40px; padding: 6px 14px; font-size: 20px; }
   .tt-shop-screen .tt-shop-tab svg { width: 20px; height: 20px; }
-  .tt-shop-screen .tt-shop-chests { gap: 8px; }
-  .tt-shop-screen .tt-card.tt-shop-chest { gap: 8px; padding: 10px 12px 12px; }
+  .tt-shop-screen .tt-shop-panel--chests { overflow-y: auto; }
+  .tt-shop-screen .tt-shop-chests {
+    flex: 1 0 auto;
+    grid-template-rows: minmax(min-content, 1fr);
+    gap: 8px;
+  }
+  .tt-shop-screen .tt-card.tt-shop-chest { gap: 4px; padding: 8px 10px 10px; border-radius: 10px; }
+  .tt-shop-screen .tt-shop-chest__name { min-height: 28px; font-size: 18px; }
+  .tt-shop-screen .tt-shop-chest__info-btn { width: 32px; height: 32px; border-radius: 8px; font-size: 16px; }
   .tt-shop-screen .tt-shop-chest__art,
-  .tt-shop-screen .tt-shop-chest__art > svg { width: clamp(96px, 26vh, 130px); height: clamp(96px, 26vh, 130px); }
+  .tt-shop-screen .tt-shop-chest__art > svg { width: clamp(44px, 18vh, 96px); height: clamp(44px, 18vh, 96px); }
   .tt-shop-screen .tt-shop-chest__glow { width: 150px; height: 150px; }
-  .tt-shop-screen .tt-shop-chest__button.tt-btn { padding: 8px 12px; gap: 8px; }
-  .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__icon svg { width: 24px; height: 24px; }
-  .tt-shop-screen .tt-shop-chest__button-badge { top: 5px; right: 8px; }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn {
+    height: 46px;
+    min-height: 46px;
+    padding: 5px 10px;
+    gap: 6px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__icon svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__label { font-size: 18px; }
+  .tt-shop-screen .tt-shop-chest__button-badge { top: 3px; right: 6px; min-width: 34px; padding: 2px 5px; font-size: 13px; }
   .tt-shop-screen .tt-shop-showcase { gap: 4px; }
   .tt-shop-screen .tt-shop-showcase__progress .tt-progress { height: 10px; }
   .tt-shop-screen .tt-shop-cards { gap: 8px; }
-  .tt-shop-screen .tt-card.tt-shop-card { gap: 6px; padding: 8px; }
-  .tt-shop-screen .tt-shop-card__visual { height: 76px; border-radius: 10px; }
-  .tt-shop-screen .tt-shop-card__tank { width: 92px; }
-  .tt-shop-screen .tt-shop-card__visual--weapon svg { width: 56px; height: 56px; }
-  .tt-shop-screen .tt-shop-card__price { min-height: 40px; padding: 4px 8px 4px 6px; }
-  .tt-shop-screen .tt-shop-card__price svg { width: 20px; height: 20px; }
-  .tt-shop-screen .tt-shop-card__footer .tt-btn { min-height: 58px; padding: 8px 10px; }
+  .tt-shop-screen .tt-card.tt-shop-card { gap: 4px; padding: 6px; border-radius: 10px; }
+  .tt-shop-screen .tt-shop-card__visual { height: clamp(40px, 14vh, 76px); border-radius: 8px; }
+  .tt-shop-screen .tt-shop-card__tank { width: clamp(56px, 9vh, 92px); }
+  .tt-shop-screen .tt-shop-card__visual--weapon svg { width: 40px; height: 40px; }
+  .tt-shop-screen .tt-shop-card__price { min-height: 34px; padding: 3px 6px 3px 5px; font-size: 22px; }
+  .tt-shop-screen .tt-shop-card__price svg { width: 18px; height: 18px; }
+  .tt-shop-screen .tt-shop-card__footer .tt-btn {
+    min-height: 46px;
+    height: 46px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
   .tt-shop-screen .tt-shop-boosters { gap: 6px; }
   .tt-shop-screen .tt-shop-boosters__slots { padding: 4px 10px; }
   .tt-shop-screen .tt-shop-boosters__grid { gap: 8px; }
-  .tt-shop-screen .tt-card.tt-shop-booster { gap: 6px; padding: 8px; }
-  .tt-shop-screen .tt-shop-booster__icon { width: 36px; height: 36px; }
-  .tt-shop-screen .tt-shop-booster__icon svg { width: 22px; height: 22px; }
-  .tt-shop-screen .tt-shop-booster__price { min-height: 40px; padding: 4px 8px 4px 6px; }
-  .tt-shop-screen .tt-shop-booster__price svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-card.tt-shop-booster { gap: 4px; padding: 6px; border-radius: 10px; }
+  .tt-shop-screen .tt-shop-booster__icon { width: 32px; height: 32px; border-radius: 8px; }
+  .tt-shop-screen .tt-shop-booster__icon svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-shop-booster__price { min-height: 34px; padding: 3px 6px 3px 5px; font-size: 22px; }
+  .tt-shop-screen .tt-shop-booster__price svg { width: 18px; height: 18px; }
   .tt-shop-screen .tt-shop-booster__actions { gap: 6px; }
-  .tt-shop-screen .tt-shop-booster__actions .tt-btn { padding: 8px 6px; }
+  .tt-shop-screen .tt-shop-booster__actions .tt-btn {
+    min-height: 46px;
+    height: 46px;
+    padding: 6px 6px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -176,7 +176,10 @@ const CAPTAINS_CSS = `
   align-content: stretch;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 8px 10px 12px 8px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 8px 10px max(12px, env(safe-area-inset-bottom, 0px)) 8px;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
@@ -386,7 +389,7 @@ const CAPTAINS_CSS = `
   .tt-metahub-captains__grid {
     grid-template-rows: repeat(2, minmax(176px, 1fr));
     gap: 8px;
-    padding: 6px 8px 8px 6px;
+    padding: 6px 8px max(12px, env(safe-area-inset-bottom, 0px)) 6px;
   }
   .tt-metahub-captain-card {
     gap: 10px;
@@ -423,6 +426,55 @@ const CAPTAINS_CSS = `
   .tt-metahub-captains .tt-metahub-captain-card__btn .tt-btn__icon svg {
     width: 20px;
     height: 20px;
+  }
+}
+
+@media (max-height: 460px) {
+  .tt-metahub-captains__grid {
+    grid-template-rows: repeat(2, minmax(126px, 1fr));
+    gap: 6px;
+    padding: 4px 6px max(12px, env(safe-area-inset-bottom, 0px)) 4px;
+  }
+  .tt-metahub-captain-card {
+    gap: 8px;
+    padding: 8px;
+    border-radius: 10px;
+  }
+  .tt-metahub-captain-card__emblem {
+    width: 76px;
+    height: 76px;
+    border-radius: 10px;
+  }
+  .tt-metahub-captain-card__emblem > svg {
+    width: 48px;
+    height: 48px;
+  }
+  .tt-metahub-captain-card__emblem-lock svg {
+    width: 24px;
+    height: 24px;
+  }
+  .tt-metahub-captain-card__body {
+    gap: 4px;
+  }
+  .tt-metahub-captain-card__name {
+    font-size: 18px;
+  }
+  .tt-metahub-captain-card__bonus {
+    font-size: 20px;
+  }
+  .tt-metahub-captain-card__footer {
+    padding-top: 2px;
+  }
+  .tt-metahub-captains .tt-metahub-captain-card__btn {
+    min-height: 44px;
+    padding: 6px 10px;
+    gap: 6px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
+  .tt-metahub-captains .tt-metahub-captain-card__btn .tt-btn__icon svg {
+    width: 18px;
+    height: 18px;
   }
 }
 

@@ -402,6 +402,45 @@ test('камера: reset сбрасывает состояние без зал�
   assertClose(s.focusX, resetFocusX);
 });
 
+test('камера: setViewWidth пересчитывает клэмпы и обзор для окна шире/уже 1280', () => {
+  const wideView = 1472;
+  const cam = new CameraLogic(WORLD_WIDTH / 2);
+  cam.onTurnStart(TANK.playerX);
+  run(cam, CAMERA_CONTROL.focusMoveMs + 16, { tankX: TANK.playerX, projectileX: null });
+  assertClose(cam.snapshot().focusX, CAMERA_VIEW.width / 2);
+  cam.setViewWidth(wideView);
+  assertClose(cam.snapshot().focusX, wideView / 2, 1e-6, 'левый край окна прижат к 0');
+  assertClose(cam.snapshot().appliedFocusX, wideView / 2, 1e-6);
+  cam.triggerOverview();
+  run(cam, CAMERA_CONTROL.overviewZoomMs + 16, { tankX: TANK.playerX, projectileX: null });
+  assertClose(cam.snapshot().overviewZoomFactor, wideView / WORLD_WIDTH, 1e-6);
+  assertClose(cam.snapshot().viewWidth, WORLD_WIDTH, 1e-6);
+  assertClose(cam.snapshot().appliedFocusX, WORLD_WIDTH / 2, 1e-6);
+  // Окно во всю ширину мира: обзор — no-op, фокус в центре.
+  cam.setViewWidth(WORLD_WIDTH);
+  assertClose(cam.snapshot().focusX, WORLD_WIDTH / 2, 1e-6);
+  assertClose(overviewBaseZoomFactor(WORLD_WIDTH, WORLD_WIDTH), 1);
+
+  // Узкое окно (портрет ~1080): диапазон фокуса сужается до [540, 960].
+  const narrow = new CameraLogic(0, { viewWidth: 1080 });
+  assertClose(narrow.snapshot().focusX, 540, 1e-6);
+  narrow.onTurnStart(TANK.enemyX);
+  run(narrow, CAMERA_CONTROL.focusMoveMs + 16, { tankX: TANK.enemyX, projectileX: null });
+  assertClose(narrow.snapshot().focusX, 960, 1e-6);
+  assertClose(clampCameraFocus(99999, 1080, WORLD_WIDTH), 960, 1e-6);
+  // keepTanksInView учитывает фактическую ширину окна (оба танка в кадре).
+  const focused = keepTanksInView(
+    TANK.playerX,
+    TANK.playerX,
+    TANK.enemyX,
+    TANK.visualHalfWidth,
+    1080,
+    WORLD_WIDTH,
+  );
+  assert.ok(focused - 540 <= TANK.playerX - TANK.visualHalfWidth + 1e-6);
+  assert.ok(focused + 540 >= TANK.enemyX + TANK.visualHalfWidth - 1e-6);
+});
+
 test('камера: followLerp и easing — корректные края и монотонность', () => {
   assertClose(followLerp(0, 100, 0, 8), 0);
   assertClose(followLerp(0, 100, 100000, 8), 100, 1e-6);

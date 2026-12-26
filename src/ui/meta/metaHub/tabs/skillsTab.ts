@@ -155,7 +155,10 @@ const SKILLS_CSS = `
   align-content: stretch;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 8px 10px 12px 8px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 8px 10px max(12px, env(safe-area-inset-bottom, 0px)) 8px;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
@@ -349,7 +352,7 @@ const SKILLS_CSS = `
   .tt-metahub-skills__grid {
     grid-template-rows: repeat(3, minmax(min-content, 1fr));
     gap: 8px;
-    padding: 4px 6px 8px 4px;
+    padding: 4px 6px max(12px, env(safe-area-inset-bottom, 0px)) 4px;
   }
   .tt-metahub-skill-card {
     gap: 10px;
@@ -377,41 +380,56 @@ const SKILLS_CSS = `
   }
   .tt-metahub-skills__grid {
     grid-template-rows: repeat(3, minmax(min-content, 1fr));
-    gap: 8px;
-    padding: 4px 6px 8px 4px;
+    gap: 6px;
+    padding: 2px 4px max(12px, env(safe-area-inset-bottom, 0px)) 2px;
   }
   .tt-metahub-skill-card {
     gap: 8px;
-    padding: 8px 10px;
+    padding: 6px 8px;
+    border-radius: 10px;
   }
   .tt-metahub-skill-card__icon {
-    width: 84px;
-    height: 84px;
-    border-radius: 14px;
+    width: 64px;
+    height: 64px;
+    border-radius: 12px;
+    border-width: 2px;
   }
   .tt-metahub-skill-card__icon svg {
-    width: 52px;
-    height: 52px;
+    width: 40px;
+    height: 40px;
   }
   .tt-metahub-skill-card__main {
-    gap: 5px;
+    gap: 3px;
   }
-  .tt-metahub-skill-card__pips {
-    gap: 5px;
+  .tt-metahub-skill-card__name {
+    font-size: 18px;
   }
-  .tt-metahub-skill-pip {
-    width: 18px;
-    height: 18px;
-  }
-  .tt-metahub-skills .tt-metahub-skill-card__footer .tt-btn {
-    height: 58px;
-    min-height: 58px;
-    padding: 6px 10px;
+  .tt-metahub-skill-card__bonus {
     font-size: 20px;
   }
+  .tt-metahub-skill-card__pips {
+    gap: 4px;
+  }
+  .tt-metahub-skill-pip {
+    width: 14px;
+    height: 14px;
+  }
+  .tt-metahub-skills .tt-metahub-skill-card__footer .tt-btn {
+    height: auto;
+    min-height: 44px;
+    padding: 4px 6px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .tt-metahub-skills .tt-metahub-skill-card__footer .tt-btn .tt-btn__label {
+    gap: 1px 6px;
+  }
+  .tt-metahub-skill-card__cost-item {
+    gap: 3px;
+  }
   .tt-metahub-skill-card__cost-item svg {
-    width: 22px;
-    height: 22px;
+    width: 16px;
+    height: 16px;
   }
 }
 

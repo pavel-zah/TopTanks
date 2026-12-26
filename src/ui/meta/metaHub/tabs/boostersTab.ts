@@ -229,7 +229,8 @@ const BOOSTERS_CSS = `
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 4px 4px 6px;
+  touch-action: pan-y;
+  padding: 4px 4px max(12px, env(safe-area-inset-bottom, 0px));
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
@@ -505,73 +506,74 @@ const BOOSTERS_CSS = `
     gap: 4px;
   }
   .tt-metahub-boost__slot {
-    width: 48px;
-    height: 48px;
+    width: 40px;
+    height: 40px;
     padding: 5px;
-    border-radius: 12px;
+    border-radius: 10px;
   }
   .tt-metahub-boost__shop.tt-btn {
-    height: 58px;
-    min-height: 58px;
-    padding: 8px 12px;
-    font-size: 20px;
+    height: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 18px;
   }
   .tt-metahub-boost__scroll {
-    padding: 3px 3px 5px;
+    padding: 3px 3px max(12px, env(safe-area-inset-bottom, 0px));
   }
   .tt-metahub-boost__grid {
-    gap: 8px;
+    gap: 6px;
   }
   .tt-metahub-boost__card {
-    gap: 10px;
-    min-height: 104px;
-    padding: 4px 10px;
-    border-radius: 12px;
+    gap: 8px;
+    min-height: 84px;
+    padding: 4px 8px;
+    border-radius: 10px;
   }
   .tt-metahub-boost__top {
-    min-height: 28px;
+    min-height: 22px;
   }
   .tt-metahub-boost__count {
-    min-width: 44px;
-    padding: 1px 7px;
-    font-size: 28px;
+    min-width: 36px;
+    padding: 1px 6px;
+    font-size: 22px;
   }
   .tt-metahub-boost__badge {
-    padding: 3px 7px;
+    padding: 2px 6px;
     font-size: 16px;
   }
   .tt-metahub-boost__badge svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
   .tt-metahub-boost__icon {
-    width: 96px;
-    height: 96px;
+    width: 72px;
+    height: 72px;
   }
   .tt-metahub-boost__name {
-    font-size: 22px;
+    font-size: 20px;
   }
   .tt-metahub-boost__effect {
-    font-size: 28px;
+    font-size: 24px;
   }
   .tt-metahub-boost__price {
-    gap: 6px;
-    font-size: 28px;
+    gap: 4px;
+    font-size: 22px;
   }
   .tt-metahub-boost__price svg {
-    width: 28px;
-    height: 28px;
+    width: 22px;
+    height: 22px;
   }
   .tt-metahub-boost__actions {
-    gap: 8px;
+    gap: 6px;
   }
   .tt-metahub-boost__btn.tt-btn {
-    height: 58px;
-    min-height: 58px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    font-size: 20px;
-    letter-spacing: 0.02em;
+    height: 44px;
+    min-height: 44px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    font-size: 18px;
+    letter-spacing: 0.01em;
   }
 }
 
@@ -600,7 +602,7 @@ const BOOSTERS_CSS = `
     padding: 8px 12px;
   }
   .tt-metahub-boost__scroll {
-    padding: 4px 3px 6px;
+    padding: 4px 3px max(12px, env(safe-area-inset-bottom, 0px));
   }
   .tt-metahub-boost__card {
     grid-template-columns: auto minmax(0, 1fr);

@@ -229,7 +229,7 @@ const PROGRESSION_CSS = `
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
-  padding: 10px 8px 12px;
+  padding: 10px 8px max(12px, env(safe-area-inset-bottom, 0px));
   scroll-padding-left: 8px;
   scroll-padding-right: 8px;
   scrollbar-width: thin;
@@ -837,7 +837,7 @@ const PROGRESSION_CSS = `
     height: 18px;
   }
   .tt-metahub-prog__scroll {
-    padding: 2px 4px 3px;
+    padding: 2px 4px max(12px, env(safe-area-inset-bottom, 0px));
   }
   .tt-metahub-prog__col {
     gap: 3px;
@@ -906,14 +906,14 @@ const PROGRESSION_CSS = `
     line-height: 1;
   }
   .tt-metahub-prog__rail {
-    height: clamp(34px, 8vh, 56px);
+    height: clamp(36px, 8vh, 56px);
   }
   .tt-metahub-prog__line {
     height: clamp(10px, 1.6vh, 14px);
   }
   .tt-metahub-prog__node {
-    width: clamp(36px, 7.4vh, 56px);
-    height: clamp(36px, 7.4vh, 56px);
+    width: clamp(32px, 7.4vh, 56px);
+    height: clamp(32px, 7.4vh, 56px);
   }
   .tt-metahub-prog__node-num {
     font-size: clamp(20px, 2.8vh, 24px);
@@ -941,6 +941,143 @@ const PROGRESSION_CSS = `
   .tt-metahub-prog__status svg {
     width: 20px;
     height: 20px;
+  }
+}
+
+/* --- Очень низкий ландшафт (844x280): вся колонка помещается в экран ------ */
+
+@media (max-height: 460px) {
+  .tt-metahub-prog {
+    gap: 4px;
+  }
+  .tt-metahub-prog__head {
+    min-height: 38px;
+    padding: 2px 6px;
+    gap: 4px;
+  }
+  .tt-metahub-prog__level {
+    min-height: 38px;
+    gap: 4px;
+    padding: 1px 6px 1px 4px;
+    border-radius: 10px;
+  }
+  .tt-metahub-prog__level-star {
+    width: 24px;
+    height: 24px;
+  }
+  .tt-metahub-prog__level-num {
+    font-size: 22px;
+    letter-spacing: 0.01em;
+  }
+  .tt-metahub-prog__xp-bar {
+    flex: 0 0 30px;
+    width: 30px;
+    height: 8px;
+  }
+  .tt-metahub-prog__xp-text {
+    display: none;
+  }
+  .tt-metahub-prog__counter {
+    min-height: 38px;
+    padding: 3px 6px;
+    gap: 4px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .tt-metahub-prog__counter-icon {
+    width: 16px;
+    height: 16px;
+  }
+  .tt-metahub-prog__scroll {
+    padding: 0 4px max(12px, env(safe-area-inset-bottom, 0px));
+  }
+  .tt-metahub-prog__col {
+    gap: 2px;
+    flex-basis: clamp(144px, 22cqw, 196px);
+    width: clamp(144px, 22cqw, 196px);
+  }
+  .tt-metahub-prog__card {
+    width: calc(100% - 6px);
+    min-height: 78px;
+    gap: 1px;
+    padding: 2px 5px 3px;
+    border-radius: 10px;
+    box-shadow:
+      0 4px 10px rgba(2, 6, 23, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  .tt-metahub-prog__card.is-available {
+    box-shadow:
+      0 0 0 2px #fde047,
+      0 4px 10px rgba(2, 6, 23, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .tt-metahub-prog__card-top {
+    top: 2px;
+    left: 4px;
+    right: 4px;
+  }
+  .tt-metahub-prog__card-level {
+    padding: 1px 4px;
+    border-radius: 6px;
+    font-size: 16px;
+    line-height: 1.05;
+  }
+  .tt-metahub-prog__stamp {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+  }
+  .tt-metahub-prog__card-body {
+    gap: 0;
+    padding-top: 17px;
+  }
+  .tt-metahub-prog__card-icon {
+    width: clamp(36px, 13vh, 48px);
+    height: clamp(36px, 13vh, 48px);
+    border-radius: 10px;
+    filter: drop-shadow(0 4px 5px rgba(2, 6, 23, 0.42));
+  }
+  .tt-metahub-prog__card-value {
+    font-size: 18px;
+    line-height: 1.05;
+  }
+  .tt-metahub-prog__rail {
+    height: 26px;
+  }
+  .tt-metahub-prog__line {
+    height: 8px;
+  }
+  .tt-metahub-prog__node {
+    width: 24px;
+    height: 24px;
+  }
+  .tt-metahub-prog__node-num {
+    font-size: 16px;
+  }
+  .tt-metahub-prog__action {
+    width: calc(100% - 6px);
+    min-height: 42px;
+  }
+  .tt-metahub-prog__claim.tt-btn {
+    height: 42px;
+    min-height: 42px;
+    padding: 4px 6px;
+    gap: 3px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .tt-metahub-prog__status {
+    height: 42px;
+    min-height: 42px;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .tt-metahub-prog__status svg {
+    width: 16px;
+    height: 16px;
   }
 }
 

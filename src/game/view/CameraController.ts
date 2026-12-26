@@ -11,7 +11,7 @@ import type { ViewportMetrics } from './viewportLayout';
 export class CameraController {
   private readonly camera: Phaser.Cameras.Scene2D.Camera;
   private readonly logic: CameraLogic;
-  /** Базовый зум «по ширине» (пиксели буфера / CAMERA_VIEW.width) из viewport-метрик. */
+  /** Базовый зум из viewport-метрик (учитывает высоту экрана/кадрирование). */
   private baseZoom = 1;
   /** Вертикальный центр окна в мировых координатах (по раскладке viewport). */
   private centerY = GAME.height / 2;
@@ -53,6 +53,9 @@ export class CameraController {
   /** Новые метрики viewport (resize/поворот): сохраняет фокус/режим, пересчитывает zoom/центр. */
   setViewport(metrics: ViewportMetrics): void {
     if (this.destroyed) return;
+    // Базовая ширина окна мира могла измениться (умное кадрирование по высоте):
+    // передаём её в CameraLogic, чтобы клэмпы/обзор считались от фактического окна.
+    this.logic.setViewWidth(metrics.visibleWorldWidth);
     this.baseZoom =
       Number.isFinite(metrics.zoom) && metrics.zoom > 0 ? metrics.zoom : 1;
     const top = Number.isFinite(metrics.worldTop) ? metrics.worldTop : 0;

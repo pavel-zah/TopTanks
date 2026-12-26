@@ -305,11 +305,12 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: 2px 2px 2px 16px;
+  padding: 2px 2px max(12px, env(safe-area-inset-bottom, 0px)) 16px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
@@ -919,6 +920,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
@@ -1343,55 +1346,56 @@
   }
 
   .tt-metahub__sidebar {
-    flex-basis: 196px;
-    width: 196px;
-    padding: 6px 5px 6px 6px;
-    gap: 4px;
-    border-radius: 12px;
+    flex: 0 0 var(--tt-mobile-sidebar-w);
+    width: var(--tt-mobile-sidebar-w);
+    padding: 5px 4px 5px 5px;
+    gap: 3px;
+    border-radius: 10px;
     box-shadow:
-      0 10px 22px rgba(2, 6, 23, 0.45),
+      0 8px 18px rgba(2, 6, 23, 0.45),
       inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   .tt-metahub__tabs {
-    gap: 4px;
+    gap: 3px;
   }
 
   .tt-metahub__tab {
-    gap: 6px;
-    padding: 3px 6px;
-    border-radius: 12px;
-    font-size: 16px;
-    letter-spacing: 0.02em;
+    gap: 4px;
+    padding: 2px 3px;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.05;
+    letter-spacing: 0.01em;
   }
 
   .tt-metahub__tab-icon {
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
   }
 
   .tt-metahub__tab-icon svg {
-    width: 19px;
-    height: 19px;
+    width: 16px;
+    height: 16px;
   }
 
   .tt-metahub__tab.is-active {
-    transform: translateX(14px);
+    transform: translateX(10px);
     box-shadow:
       0 0 0 2px rgba(255, 255, 255, 0.85),
-      0 4px 0 var(--tt-blue-edge),
-      0 7px 12px rgba(2, 6, 23, 0.45),
+      0 3px 0 var(--tt-blue-edge),
+      0 6px 10px rgba(2, 6, 23, 0.45),
       inset 0 2px 0 rgba(255, 255, 255, 0.5);
   }
 
   .tt-metahub__content {
-    padding: 0 0 0 10px;
+    padding: 0 0 max(12px, env(safe-area-inset-bottom, 0px)) 10px;
   }
 
   /* Профиль: компактные сланцевые панели, шрифт не ниже 16px. */
   .tt-profile-tab {
-    gap: 6px;
+    gap: 5px;
   }
 
   .tt-profile-head {
@@ -1546,7 +1550,7 @@
 
   .tt-profile-table-panel {
     min-height: 100px;
-    padding: 6px 8px 8px;
+    padding: 6px 8px;
     gap: 4px;
   }
 
@@ -1673,6 +1677,20 @@
   .tt-profile-rule {
     padding: 8px 10px;
     font-size: 16px;
+  }
+}
+
+/* Очень низкий ландшафт (844x280, 640x360): профиль прокручивается целиком,
+   таблица лиги получает фиксированную высоту и скроллится внутри. */
+@media (max-height: 350px), (max-width: 700px) and (max-height: 380px) {
+  .tt-profile-tab {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  .tt-profile-table-panel {
+    flex: 0 0 auto;
+    height: 132px;
   }
 }
 

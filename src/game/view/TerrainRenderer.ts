@@ -3,7 +3,7 @@
 // Физическая маска в core/terrainMask.ts не меняется: рендер только читает её.
 
 import type Phaser from 'phaser';
-import { TERRAIN_RENDER } from '../constants';
+import { TERRAIN_RENDER, VERTICAL_BLEED } from '../constants';
 import { TERRAIN_CELL } from '../core/terrainMask';
 import type { DirtyCells, TerrainCell, TerrainMask } from '../core/terrainMask';
 import { DEPTH, THEME } from '../../ui/theme';
@@ -173,6 +173,7 @@ export class TerrainRenderer {
   private readonly mask: TerrainMask;
   private readonly texture: Phaser.Textures.CanvasTexture;
   private readonly context: CanvasRenderingContext2D;
+  private readonly underlayImage: Phaser.GameObjects.Image;
   private readonly image: Phaser.GameObjects.Image;
   private readonly groundPattern: CanvasPattern | null;
   private readonly rockPattern: CanvasPattern | null;
@@ -204,6 +205,10 @@ export class TerrainRenderer {
     // поэтому частичные перерисовки не дают швов.
     this.groundPattern = this.context.createPattern(this.createGroundPattern(), 'repeat');
     this.rockPattern = this.context.createPattern(this.createRockPattern(), 'repeat');
+
+    // Тёмная земляная подложка за рельефом: кратеры (destination-out) открывают её,
+    // а ниже дна мира она продолжает грунт до GAME.height + VERTICAL_BLEED.ground.
+    this.underlayImage = this.createUnderlayTexture();
 
     this.image = scene.add
       .image(0, 0, key)
@@ -268,10 +273,51 @@ export class TerrainRenderer {
     if (this.destroyed) return;
     this.destroyed = true;
     this.decals.length = 0;
+    this.underlayImage.destroy();
     this.image.destroy();
+    if (this.scene.textures.exists(TERRAIN_RENDER.underlayTextureKey)) {
+      this.scene.textures.remove(TERRAIN_RENDER.underlayTextureKey);
+    }
     if (this.scene.textures.exists(TERRAIN_RENDER.textureKey)) {
       this.scene.textures.remove(TERRAIN_RENDER.textureKey);
     }
+  }
+
+  /**
+   * Статичная непрозрачная подложка (DEPTH.TERRAIN - 0.5): тёмный грунт от сглаженного
+   * силуэта поверхности вниз плюс сплошная полоса от rockTopY до GAME.height + запас.
+   */
+  private createUnderlayTexture(): Phaser.GameObjects.Image {
+    const key = TERRAIN_RENDER.underlayTextureKey;
+    const mask = this.mask;
+    const fullHeight = mask.height + VERTICAL_BLEED.ground;
+    if (this.scene.textures.exists(key)) {
+      this.scene.textures.remove(key);
+    }
+    const texture = this.scene.textures.createCanvas(key, mask.width, fullHeight);
+    if (!texture) {
+      throw new Error(`Не удалось создать текстуру подложки рельефа "${key}".`);
+    }
+    const ctx = texture.getContext();
+    const earth = mixHex(this.colors.groundBase, this.colors.rockDark, 0.55);
+    const gradient = ctx.createLinearGradient(0, 0, 0, fullHeight);
+    gradient.addColorStop(0, mixHex(earth, '#000000', 0.62));
+    gradient.addColorStop(1, mixHex(earth, '#000000', 0.82));
+    ctx.fillStyle = gradient;
+
+    const surface = this.computeSurface();
+    for (const run of surface.runs) {
+      this.traceGroundPath(ctx, surface.heights, run.start, run.end, fullHeight);
+      ctx.fill();
+    }
+    const bandTop = Math.min(mask.rockTopY, fullHeight);
+    ctx.fillRect(0, bandTop, mask.width, Math.max(0, fullHeight - bandTop));
+    texture.refresh();
+
+    return this.scene.add
+      .image(0, 0, key)
+      .setOrigin(0, 0)
+      .setDepth(DEPTH.TERRAIN - 0.5);
   }
 
   /** Границы dirty-региона в пикселях: запас в ячейках, 12 px и область кратера. */
@@ -416,11 +462,11 @@ export class TerrainRenderer {
     heights: Float32Array,
     startCol: number,
     endCol: number,
+    bottomY: number = this.mask.rockTopY + TERRAIN_ART.groundBottomOverlap,
   ): void {
     const cellSize = this.mask.cellSize;
     const xLeft = startCol * cellSize;
     const xRight = (endCol + 1) * cellSize;
-    const bottomY = this.mask.rockTopY + TERRAIN_ART.groundBottomOverlap;
 
     ctx.beginPath();
     this.traceTopCurve(ctx, heights, startCol, endCol, 0);
@@ -1093,6 +1139,21 @@ function hashCrater(x: number, y: number, radius: number): number {
   const hy = Math.imul(Math.round(y * 17), 19349663);
   const hr = Math.imul(Math.round(radius * 19), 83492791);
   return (hx ^ hy ^ hr) >>> 0;
+}
+
+/** Смешивает два '#rrggbb': t=0 — первый, t=1 — второй. */
+function mixHex(hexA: string, hexB: string, t: number): string {
+  const k = Math.min(Math.max(t, 0), 1);
+  const a = Number.parseInt(hexA.replace('#', ''), 16);
+  const b = Number.parseInt(hexB.replace('#', ''), 16);
+  const channel = (shift: number): string => {
+    const from = (a >> shift) & 0xff;
+    const to = (b >> shift) & 0xff;
+    return Math.round(from + (to - from) * k)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(16)}${channel(8)}${channel(0)}`;
 }
 
 /** '#rrggbb' -> CSS rgba() с заданной прозрачностью. */

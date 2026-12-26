@@ -8,6 +8,7 @@ import type { MetaStoreState } from './meta/store/MetaStore.ts';
 import { getPlatformAdapter } from './game/platform/PlatformAdapter';
 import { audio } from './game/view/AudioService';
 import { installVkLifecycle } from './platform/vkLifecycle.ts';
+import { installAppHeight, installAutoFullscreen } from './utils/fullscreen.ts';
 
 // Legacy-адаптер платформы (S1+ использует StorageService); оставлен для совместимости.
 const platform = getPlatformAdapter();
@@ -93,6 +94,9 @@ async function boot(): Promise<void> {
 
   installAudioUnlock();
   installContextMenuGuard();
+  // Динамическая высота вьюпорта (--app-height) и авто-вход в fullscreen по первому жесту.
+  installAppHeight();
+  installAutoFullscreen();
 
   // Шрифты грузим параллельно с инициализацией хранилища и прогресса.
   void waitForFonts(FONT_LOAD_TIMEOUT_MS);

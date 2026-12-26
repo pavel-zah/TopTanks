@@ -109,12 +109,30 @@ export const TERRAIN = {
 // Параметры отрисовки 2D-рельефа (используются только во view/TerrainRenderer.ts).
 export const TERRAIN_RENDER = {
   textureKey: 'terrain-mask',
+  underlayTextureKey: 'terrain-underlay',
   depth: 1,
   surfaceEdgeHeight: 1,
   rockEdgeHeight: 2,
   waterlineHeight: 3,
   acidDeepOffset: 12,
 } as const;
+
+// Запас отрисовки мира за пределами логического поля (px): небо выше y=0 и
+// глубина грунта/кислоты ниже GAME.height, чтобы камера и тряска не открывали пустоту.
+export const VERTICAL_BLEED = {
+  sky: 400,
+  ground: 400,
+} as const;
+
+// Умное кадрирование камеры по высоте: целевая видимая высота мира (~680 px:
+// небо, рельеф и кислота в кадре) и предел при максимальном отдалении (640 + 2×400).
+export const CAMERA_FRAMING = {
+  targetVisibleWorldHeight: 680,
+  maxVisibleWorldHeight: 1440,
+} as const;
+
+// Запас подложки-backdrop вокруг видимого окна камеры на время тряски (мир. px).
+export const BACKDROP_BLEED = 48;
 
 export const TANK = {
   // Стартовые позиции на компактной карте: дистанция 900 px, оба танка в окне 1280 px

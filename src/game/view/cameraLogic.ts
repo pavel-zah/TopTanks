@@ -169,7 +169,8 @@ export function followLerp(
  */
 export class CameraLogic {
   private readonly worldWidth: number;
-  private readonly viewWidth: number;
+  /** Ширина базового окна в мировых px (из viewport-метрик; по умолчанию CAMERA_VIEW.width). */
+  private viewWidth: number;
 
   private mode: CameraMode = 'follow';
   private focusX: number;
@@ -199,6 +200,24 @@ export class CameraLogic {
     this.holdX = this.focusX;
     this.moveFromX = this.focusX;
     this.moveToX = this.focusX;
+  }
+
+  /**
+   * Обновляет ширину базового окна под текущий viewport (resize/поворот):
+   * пересчитывает допустимый клэмп фокуса, не сбрасывая режим/обзор.
+   */
+  setViewWidth(viewWidth: number): void {
+    const next = Math.min(this.worldWidth, safePositive(viewWidth, CAMERA_VIEW.width));
+    if (Math.abs(next - this.viewWidth) < 1e-6) return;
+    this.viewWidth = next;
+    this.focusX = this.clampBaseFocus(this.focusX);
+    this.followTargetX = this.clampBaseFocus(this.followTargetX);
+    this.holdX = this.clampBaseFocus(this.holdX);
+    this.moveFromX = this.clampBaseFocus(this.moveFromX);
+    this.moveToX = this.clampBaseFocus(this.moveToX);
+    if (this.pendingHoldX !== null) {
+      this.pendingHoldX = this.clampBaseFocus(this.pendingHoldX);
+    }
   }
 
   /** Полный сброс (рестарт сцены, выход в меню): камера сразу в focusX, без твинов. */

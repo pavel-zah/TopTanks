@@ -12,6 +12,9 @@ export type Button3DScheme =
   | 'danger'
   | 'gold';
 
+/** Векторные иконки компактных HUD-кнопок (пауза — две полосы, обзор — глаз). */
+export type ButtonGlyph = 'pause' | 'overview';
+
 export interface Button3DOptions {
   /** Центр кнопки по X в координатах сцены. */
   x: number;
@@ -30,6 +33,8 @@ export interface Button3DOptions {
   iconTexture?: string;
   /** Размер иконки по большей стороне; по умолчанию ~половина высоты кнопки. */
   iconSize?: number;
+  /** Векторная иконка вместо подписи (для квадратных сенсорных кнопок HUD). */
+  glyph?: ButtonGlyph;
   enabled?: boolean;
 }
 
@@ -242,6 +247,45 @@ function drawButtonSurface(
   }
 }
 
+// Пропорции векторных иконок компактных кнопок HUD (от высоты кнопки).
+const GLYPH = {
+  color: 0xf8fafc,
+  sizeRatio: 0.46,
+  lineWidthRatio: 0.055,
+  pauseBarWidthRatio: 0.26,
+  pauseBarHeightRatio: 0.72,
+  pauseBarGapRatio: 0.18,
+  eyeWidthRatio: 1.15,
+  eyeHeightRatio: 0.64,
+  pupilRadiusRatio: 0.24,
+} as const;
+
+// Рисует иконку паузы (две вертикальные полосы) или обзора (глаз) по центру (0,0).
+function drawButtonGlyph(
+  g: Phaser.GameObjects.Graphics,
+  glyph: ButtonGlyph,
+  buttonHeight: number,
+): void {
+  const size = Math.max(12, buttonHeight * GLYPH.sizeRatio);
+  g.clear();
+  if (glyph === 'pause') {
+    const barWidth = size * GLYPH.pauseBarWidthRatio;
+    const barHeight = size * GLYPH.pauseBarHeightRatio;
+    const gap = size * GLYPH.pauseBarGapRatio;
+    g.fillStyle(GLYPH.color, 1);
+    g.fillRoundedRect(-gap / 2 - barWidth, -barHeight / 2, barWidth, barHeight, barWidth * 0.3);
+    g.fillRoundedRect(gap / 2, -barHeight / 2, barWidth, barHeight, barWidth * 0.3);
+    return;
+  }
+  const eyeWidth = size * GLYPH.eyeWidthRatio;
+  const eyeHeight = size * GLYPH.eyeHeightRatio;
+  const lineWidth = Math.max(2, buttonHeight * GLYPH.lineWidthRatio);
+  g.lineStyle(lineWidth, GLYPH.color, 1);
+  g.strokeEllipse(0, 0, eyeWidth, eyeHeight, 18);
+  g.fillStyle(GLYPH.color, 1);
+  g.fillCircle(0, 0, size * GLYPH.pupilRadiusRatio);
+}
+
 // Подложка HUD: чистое тёмное затемнение (Dark Scrim) без рамки и верхнего блика.
 function drawPillBackground(
   g: Phaser.GameObjects.Graphics,
@@ -303,11 +347,18 @@ export function create3DButton(scene: Phaser.Scene, opts: Button3DOptions): Butt
   drawButtonSurface(background, width, height, opts.radius, scheme);
   visual.add(background);
 
+  const glyph = opts.glyph ?? null;
   const label = scene.add
-    .text(0, 0, opts.label ?? '', textStyle(fontSize, scheme.text))
+    .text(0, 0, glyph ? '' : (opts.label ?? ''), textStyle(fontSize, scheme.text))
     .setOrigin(0.5, 0.5);
   if (scheme.textStroke) {
     label.setStroke(scheme.textStroke, Math.max(2, Math.round(fontSize * 0.16)));
+  }
+  let glyphGraphics: Phaser.GameObjects.Graphics | null = null;
+  if (glyph) {
+    glyphGraphics = scene.add.graphics();
+    drawButtonGlyph(glyphGraphics, glyph, height);
+    visual.add(glyphGraphics);
   }
   visual.add(label);
 
@@ -333,6 +384,11 @@ export function create3DButton(scene: Phaser.Scene, opts: Button3DOptions): Butt
 
   // Центрирует иконку и подпись по горизонтали и вертикали лицевой части.
   const layoutContent = (): void => {
+    if (glyphGraphics) {
+      glyphGraphics.setPosition(0, centerY);
+      label.setVisible(false);
+      return;
+    }
     const hasLabel = label.text.length > 0;
     const hasIcon = icon !== null;
     const gap = hasIcon && hasLabel ? BUTTON_3D.iconGap : 0;
@@ -407,6 +463,10 @@ export function create3DButton(scene: Phaser.Scene, opts: Button3DOptions): Butt
       applyInputState();
     },
     setLabel(text: string): void {
+      // Кнопки с векторной иконкой не показывают текстовую подпись.
+      if (glyph) {
+        return;
+      }
       label.setText(text);
       layoutContent();
     },

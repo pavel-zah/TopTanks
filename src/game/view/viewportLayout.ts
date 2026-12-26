@@ -2,7 +2,7 @@
 // внутри мира WORLD_WIDTH×GAME.height), боевой HUD по CSS-якорям с учётом safe-area и сцена оверлеев.
 // Модуль не зависит от Phaser/DOM, чтобы его можно было проверить в node --test.
 
-import { CAMERA_VIEW, GAME, MOVEMENT, WORLD_WIDTH } from '../constants.ts';
+import { CAMERA_FRAMING, CAMERA_VIEW, GAME, MOVEMENT, WORLD_WIDTH } from '../constants.ts';
 
 /** Отступы safe-area в CSS-пикселях (на десктопе — нули). */
 export interface SafeAreaInsets {
@@ -24,6 +24,8 @@ export interface ViewportMetrics {
   pixelHeight: number;
   /** Масштаб мира: физических пикселей canvas на логическую единицу мира. */
   zoom: number;
+  /** Базовая видимая ширина мира по X (pixelWidth / zoom, не больше WORLD_WIDTH), без зума обзора. */
+  visibleWorldWidth: number;
   /** Видимая область мира в логических координатах. */
   worldLeft: number;
   worldTop: number;
@@ -53,6 +55,12 @@ export interface HudLayout {
   scale: number;
   /** Масштаб нижних элементов управления (на сенсоре чуть крупнее, на узких экранах ужимается под ширину). */
   controlScale: number;
+  /** HUD сенсорного устройства (включает квадратные иконки паузы/обзора и утолщённую шкалу топлива). */
+  touchControls: boolean;
+  /** Пауза и обзор отрисованы компактными квадратными кнопками-иконками (сенсор). */
+  chromeIconButtons: boolean;
+  /** «ОГОНЬ!» и переключатель оружия используют сенсорные clamp-размеры (126–140×54–60). */
+  compactTouchControls: boolean;
   // Верхние HP-полосы и подписи.
   hpLeftX: number;
   hpRightX: number;
@@ -69,6 +77,8 @@ export interface HudLayout {
   hpLabelSize: number;
   utilityY: number;
   utilitySize: number;
+  /** Нижняя граница резерва под ряд иконок активных бустеров в верхнем левом углу. */
+  boosterRowBottom: number;
   // Центральная таблетка статуса хода.
   centerX: number;
   centerPillY: number;
@@ -142,8 +152,10 @@ export interface HudLayout {
   fuelY: number;
   fuelPillWidth: number;
   fuelHeight: number;
-  /** Совместимость с прежним API: топливо больше не над группой, а в верхней правой зоне. */
+  /** Совместимость с прежним API: топливо больше не над группой, а в верхней правой или левой зоне. */
   fuelAboveGroup: boolean;
+  /** На сенсоре топливо перенесено в левую зону над УГОЛ/СИЛА (между бустерами и шкалой силы). */
+  fuelLeftZone: boolean;
   /** На очень узком экране панель топлива уходит под панель удара (не помещается справа от танка). */
   fuelBelowStrike: boolean;
   fuelPillRadius: number;
@@ -364,6 +376,17 @@ const HUD_DESIGN = {
   groupGapToRightStick: 10,
   // Минимальный зазор между левой зоной захвата стика и группой кнопок при расчёте нижнего масштаба.
   bottomRowMinGap: 4,
+  // Сенсорные ограничения нижнего ряда: «ОГОНЬ!» 126–140×54–60, переключатель 80–95×ту же высоту.
+  touchFireMinWidth: 126,
+  touchFireMaxWidth: 140,
+  touchFireMinHeight: 54,
+  touchFireMaxHeight: 60,
+  touchToggleMinWidth: 80,
+  touchToggleMaxWidth: 95,
+  // Сенсорные квадратные кнопки паузы и обзора (40–44 CSS px) в верхнем правом углу.
+  touchChromeButtonSize: 42,
+  touchChromeButtonGap: 6,
+  touchChromeGapBelowTop: 6,
   // Кнопка выбора оружия: Dark Scrim высотой 80 (как «ОГОНЬ!»), иконка 58×58 по центру.
   weaponToggleIconSize: 58,
   weaponToggleIconRadius: 8,
@@ -444,20 +467,112 @@ const BOTTOM_ROW_REQUIRED_DESIGN_WIDTH =
   Math.max(0, HUD_DESIGN.groupGapToRightStick - HUD_DESIGN.stickHitPadding) +
   HUD_DESIGN.bottomRowMinGap;
 
+// Суммарный коэффициент design px, который занимают стики и зазор до группы кнопок
+// в бюджете ширины между зонами захвата (нужен для проверки сенсорных минимумов).
+const TOUCH_ROW_STICK_DESIGN_WIDTH =
+  2 * HUD_DESIGN.stickMargin +
+  4 * HUD_DESIGN.stickBaseRadius +
+  HUD_DESIGN.stickHitPadding +
+  HUD_DESIGN.groupGapToRightStick;
+// Минимальный зазор (CSS px) между группой кнопок и зоной захвата левого стика.
+const TOUCH_ROW_SAFETY_MARGIN = 2;
+
+// Резерв под ряд иконок бустеров (совпадает с BOOSTER_HUD в GameScene).
+const BOOSTER_HUD_RESERVE = {
+  iconSize: 24,
+  minIconSize: 14,
+  padding: 3,
+  rowGapFromUtility: 1.6,
+} as const;
+
+// Консервативные ширины текста топлива в долях кегля (Rubik bold 700/800):
+// «ТОПЛИВО» ≈ 5.04em, «FUEL» ≈ 2.58em, три цифры ≈ 2.08em. Запас исключает
+// наложение подписи и числа при любых значениях топлива.
+export const FUEL_TEXT_METRICS = {
+  labelWidthRatio: 5.2,
+  valueWidthRatio: 2.2,
+  touchLabelValueGap: 4,
+  desktopLabelValueGap: 6,
+  minValueSize: 16,
+} as const;
+
+// Параметры сенсорной горизонтальной панели топлива в левой зоне (CSS px).
+const TOUCH_FUEL = {
+  outerGap: 4,
+  paddingX: 5,
+  paddingY: 4,
+  iconTile: 24,
+  iconScale: 0.78,
+  iconGap: 4,
+  labelValueGap: FUEL_TEXT_METRICS.touchLabelValueGap,
+  valueBarGap: 5,
+  minLabelBarWidth: 34,
+  targetLabelBarWidth: 52,
+  minCompactBarWidth: 20,
+  targetCompactBarWidth: 46,
+  maxExtraOffset: 12,
+  minBarHeight: 14,
+  maxBarHeight: 16,
+  barHeightDesign: 24,
+  minLabelSize: 12,
+  maxLabelSize: 14,
+  labelSizeDesign: 16,
+  minValueSize: 16,
+  maxValueSize: 18,
+  valueSizeDesign: 22,
+} as const;
+
+function computeBoosterRowBottom(
+  utilityY: number,
+  utilitySize: number,
+  scale: number,
+): number {
+  const iconSize = Math.max(
+    BOOSTER_HUD_RESERVE.minIconSize,
+    BOOSTER_HUD_RESERVE.iconSize * scale,
+  );
+  const pad = BOOSTER_HUD_RESERVE.padding * scale;
+  const frameSize = iconSize + pad * 2;
+  const centerY =
+    utilityY +
+    utilitySize * BOOSTER_HUD_RESERVE.rowGapFromUtility +
+    pad +
+    iconSize / 2;
+  return centerY + frameSize / 2;
+}
+
 const EMPTY_SAFE_AREA: SafeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 // Максимальный вылет танка игрока вправо от root.x в мировых px: корпус/тень ±43,
 // ствол 52 px плюс сдвиг пивота башни от наклона корпуса до 35° (30·sin35° ≈ 17) → ~70 + запас.
 const TANK_FUEL_RIGHT_REACH = 72;
-const CAMERA_MAX_WORLD_LEFT = Math.max(0, WORLD_WIDTH - CAMERA_VIEW.width);
-// Доля ширины экрана, правее которой танк игрока не появляется при движении по полю
-// движения и фокусе камеры на активном танке (clampCameraFocus/keepTanksInView).
-const TANK_SCREEN_RIGHT_RATIO =
-  (MOVEMENT.maxX + TANK_FUEL_RIGHT_REACH - CAMERA_MAX_WORLD_LEFT) /
-  CAMERA_VIEW.width;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
+}
+
+/** Нормализует базовую видимую ширину мира (окно камеры может быть шире 1280, до 1500). */
+export function normalizeBaseVisibleWorldWidth(visibleWorldWidth?: number): number {
+  const raw =
+    visibleWorldWidth !== undefined &&
+    Number.isFinite(visibleWorldWidth) &&
+    visibleWorldWidth > 0
+      ? visibleWorldWidth
+      : CAMERA_VIEW.width;
+  return clamp(raw, 1, WORLD_WIDTH);
+}
+
+/**
+ * Доля ширины экрана, правее которой танк игрока не появляется при движении по полю
+ * и фокусе камеры на активном танке для заданной базовой ширины окна камеры.
+ * При 1280 это прежние 0.8453; при 1500 (ультраширокий/низкий ландшафт) — 0.868.
+ */
+export function tankScreenRightRatio(
+  visibleWorldWidth: number = CAMERA_VIEW.width,
+): number {
+  const view = normalizeBaseVisibleWorldWidth(visibleWorldWidth);
+  const maxWorldLeft = Math.max(0, WORLD_WIDTH - view);
+  return Math.max(0, (MOVEMENT.maxX + TANK_FUEL_RIGHT_REACH - maxWorldLeft) / view);
 }
 
 /** Размер шрифта в CSS-пикселях: целый и не меньше 8px, чтобы оставался читаемым. */
@@ -528,9 +643,10 @@ export function computeCameraViewRect(
 }
 
 /**
- * Камера «по ширине»: показывает окно CAMERA_VIEW.width логических px, ограниченное [0, WORLD_WIDTH].
- * canvas заполняет окно без чёрных полос. Если видимая высота меньше мира, режется только небо,
- * если больше — мир центрируется по вертикали, а поля закрываются фоном (небо/кислота).
+ * Камера с умным кадрированием по высоте: zoom подбирается так, чтобы по вертикали
+ * в кадр попадало ~CAMERA_FRAMING.targetVisibleWorldHeight мира (небо + рельеф + кислота),
+ * но окно не становилось уже доступной ширины мира и не превышало maxVisibleWorldHeight
+ * (запас на тряску в пределах VERTICAL_BLEED). canvas всегда заполнен фоном без полос.
  */
 export function computeViewportMetrics(
   cssWidth: number,
@@ -564,8 +680,15 @@ export function computeViewportMetricsFromPixels(
   const safeCssHeight = Math.max(1, cssHeight);
   const safePixelWidth = Math.max(1, pixelWidth);
   const safePixelHeight = Math.max(1, pixelHeight);
-  const zoom = safePixelWidth / CAMERA_VIEW.width;
-  const visibleWorldWidth = Math.min(CAMERA_VIEW.width, WORLD_WIDTH);
+  // Умное кадрирование по высоте: на низком ландшафте приближаем (frameZoom), но не
+  // сильнее ширины окна CAMERA_VIEW и не дальше всей ширины мира; отдаление ограничено
+  // maxVisibleWorldHeight, чтобы не выйти за запас отрисовки VERTICAL_BLEED.
+  const widthZoom = safePixelWidth / CAMERA_VIEW.width;
+  const worldZoom = safePixelWidth / WORLD_WIDTH;
+  const frameZoom = safePixelHeight / CAMERA_FRAMING.targetVisibleWorldHeight;
+  const bleedCapZoom = safePixelHeight / CAMERA_FRAMING.maxVisibleWorldHeight;
+  const zoom = Math.max(bleedCapZoom, Math.min(widthZoom, Math.max(frameZoom, worldZoom)));
+  const visibleWorldWidth = Math.min(WORLD_WIDTH, safePixelWidth / zoom);
   const worldLeft = clampCameraLeft(focusX, visibleWorldWidth, WORLD_WIDTH);
   const worldRight = worldLeft + visibleWorldWidth;
   const visibleWorldHeight = safePixelHeight / zoom;
@@ -593,6 +716,7 @@ export function computeViewportMetricsFromPixels(
     pixelWidth: safePixelWidth,
     pixelHeight: safePixelHeight,
     zoom,
+    visibleWorldWidth,
     worldLeft,
     worldTop,
     worldRight,
@@ -609,6 +733,8 @@ export function computeHudLayout(input: {
   safe?: Partial<SafeAreaInsets>;
   touch: boolean;
   weaponRows: number;
+  /** Базовая видимая ширина мира из ViewportMetrics (по умолчанию CAMERA_VIEW.width). */
+  visibleWorldWidth?: number;
 }): HudLayout {
   const cssWidth = Math.max(1, input.cssWidth);
   const cssHeight = Math.max(1, input.cssHeight);
@@ -626,7 +752,37 @@ export function computeHudLayout(input: {
   // Нижний ряд ужимается только если увеличенные стики и группа не помещаются по ширине.
   const bottomFitScale =
     (innerW * (1 - 2 * STICK_SHIFT_X_RATIO)) / BOTTOM_ROW_REQUIRED_DESIGN_WIDTH;
-  const controlScale = Math.max(0.01, Math.min(chromeControlScale, bottomFitScale));
+  let controlScale = Math.max(0.01, Math.min(chromeControlScale, bottomFitScale));
+  // На сенсоре «ОГОНЬ!» и переключатель имеют минимумы 126×54 и 80×54 CSS px.
+  // Если при обычном controlScale они не помещаются между зонами стиков,
+  // слегка уменьшаем стики (но не ниже scale), чтобы сохранить удобные кнопки.
+  let compactTouchControls = false;
+  if (input.touch) {
+    const touchRowBudget = (cc: number): number =>
+      innerW * (1 - 2 * STICK_SHIFT_X_RATIO) -
+      TOUCH_ROW_SAFETY_MARGIN -
+      TOUCH_ROW_STICK_DESIGN_WIDTH * cc;
+    const touchMinGroupWidth = (cc: number): number =>
+      HUD_DESIGN.touchToggleMinWidth +
+      HUD_DESIGN.toggleFireGap * cc +
+      HUD_DESIGN.touchFireMinWidth;
+    if (touchMinGroupWidth(controlScale) <= touchRowBudget(controlScale) + 1e-6) {
+      compactTouchControls = true;
+    } else {
+      const cCap =
+        (innerW * (1 - 2 * STICK_SHIFT_X_RATIO) -
+          TOUCH_ROW_SAFETY_MARGIN -
+          HUD_DESIGN.touchToggleMinWidth -
+          HUD_DESIGN.touchFireMinWidth) /
+        (TOUCH_ROW_STICK_DESIGN_WIDTH + HUD_DESIGN.toggleFireGap);
+      if (cCap >= scale && cCap > 0.01) {
+        controlScale = Math.min(controlScale, cCap);
+        compactTouchControls =
+          touchMinGroupWidth(controlScale) <= touchRowBudget(controlScale) + 1e-6;
+      }
+    }
+  }
+  const chromeIconButtons = input.touch;
 
   // --- Верхняя панель ---
   const hpBarWidth = HUD_DESIGN.hpBarWidth * scale;
@@ -643,6 +799,7 @@ export function computeHudLayout(input: {
   const hpLabelSize = fontSize(HUD_DESIGN.hpLabelSize, scale);
   const utilityY = safe.top + HUD_DESIGN.utilityY * scale;
   const utilitySize = fontSize(HUD_DESIGN.utilitySize, scale);
+  const boosterRowBottom = computeBoosterRowBottom(utilityY, utilitySize, scale);
 
   const centerX = safe.left + innerW / 2;
   const centerPillY = safe.top + HUD_DESIGN.centerPillY * scale;
@@ -673,26 +830,69 @@ export function computeHudLayout(input: {
   const timerBarHeight = Math.max(2, HUD_DESIGN.timerBarHeight * scale);
   const timerBarInsetBottom = HUD_DESIGN.timerBarInsetBottom * scale;
 
-  const pauseWidth = HUD_DESIGN.pauseWidth * chromeControlScale;
-  const pauseHeight = HUD_DESIGN.pauseHeight * chromeControlScale;
-  const pauseRight = cssWidth - safe.right - HUD_DESIGN.timerRightMargin * scale;
-  const pauseX = pauseRight - pauseWidth / 2;
-  const pauseY =
-    timerY + timerHeight + HUD_DESIGN.pauseGapAbove * scale + pauseHeight / 2;
-  const pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, chromeControlScale);
-  const pauseRadius = Math.min(10 * scale, 14, pauseHeight / 2);
+  let pauseWidth: number;
+  let pauseHeight: number;
+  let pauseX: number;
+  let pauseY: number;
+  let pauseRadius: number;
+  let pauseFontSize: number;
+  let viewButtonWidth: number;
+  let viewButtonHeight: number;
+  let viewButtonX: number;
+  let viewButtonY: number;
+  let viewButtonRadius: number;
+  let viewButtonFontSize: number;
 
-  // Кнопка «Обзор»: колонка под паузой, выровненная по её правому краю.
-  const viewButtonWidth = HUD_DESIGN.viewWidth * chromeControlScale;
-  const viewButtonHeight = HUD_DESIGN.viewHeight * chromeControlScale;
-  const viewButtonX = pauseRight - viewButtonWidth / 2;
-  const viewButtonY =
-    pauseY +
-    pauseHeight / 2 +
-    HUD_DESIGN.viewGapBelowPause * scale +
-    viewButtonHeight / 2;
-  const viewButtonRadius = Math.min(10 * chromeControlScale, 14, viewButtonHeight / 2);
-  const viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, chromeControlScale);
+  if (chromeIconButtons) {
+    // Сенсор: две квадратные кнопки-иконки рядом в правом верхнем углу,
+    // под таймером и по правому краю вражеской HP-полосы.
+    const side = HUD_DESIGN.touchChromeButtonSize;
+    const gap = HUD_DESIGN.touchChromeButtonGap;
+    const gapBelow = HUD_DESIGN.touchChromeGapBelowTop;
+    const hpRightEdge = hpRightX + hpBarWidth;
+    pauseWidth = side;
+    pauseHeight = side;
+    viewButtonWidth = side;
+    viewButtonHeight = side;
+    viewButtonX = hpRightEdge - side / 2;
+    pauseX = viewButtonX - side - gap;
+    const pairLeft = pauseX - side / 2;
+    let pairTop = timerY + timerHeight + gapBelow;
+    const overlapsWindHorizontally =
+      pairLeft < windCenterX + windBarWidth / 2 &&
+      hpRightEdge > windCenterX - windBarWidth / 2;
+    if (overlapsWindHorizontally) {
+      pairTop = Math.max(pairTop, windBarY + windBarHeight + gapBelow);
+    }
+    pauseY = pairTop + side / 2;
+    viewButtonY = pauseY;
+    pauseRadius = Math.min(10, side / 2);
+    viewButtonRadius = pauseRadius;
+    // Кегль не используется (кнопки рисуют векторные иконки), но остаётся валидным.
+    pauseFontSize = 8;
+    viewButtonFontSize = 8;
+  } else {
+    // Десктоп: прежняя колонка текстовых кнопок «ПАУЗА» и «ОБЗОР».
+    pauseWidth = HUD_DESIGN.pauseWidth * chromeControlScale;
+    pauseHeight = HUD_DESIGN.pauseHeight * chromeControlScale;
+    const pauseRight = cssWidth - safe.right - HUD_DESIGN.timerRightMargin * scale;
+    pauseX = pauseRight - pauseWidth / 2;
+    pauseY =
+      timerY + timerHeight + HUD_DESIGN.pauseGapAbove * scale + pauseHeight / 2;
+    pauseFontSize = fontSize(HUD_DESIGN.pauseFontSize, chromeControlScale);
+    pauseRadius = Math.min(10 * scale, 14, pauseHeight / 2);
+
+    viewButtonWidth = HUD_DESIGN.viewWidth * chromeControlScale;
+    viewButtonHeight = HUD_DESIGN.viewHeight * chromeControlScale;
+    viewButtonX = pauseRight - viewButtonWidth / 2;
+    viewButtonY =
+      pauseY +
+      pauseHeight / 2 +
+      HUD_DESIGN.viewGapBelowPause * scale +
+      viewButtonHeight / 2;
+    viewButtonRadius = Math.min(10 * chromeControlScale, 14, viewButtonHeight / 2);
+    viewButtonFontSize = fontSize(HUD_DESIGN.viewFontSize, chromeControlScale);
+  }
 
   // Нижняя граница верхнего HUD: под ней начинаются панель удара и топливный виджет.
   const topHudBottom = Math.max(
@@ -723,19 +923,69 @@ export function computeHudLayout(input: {
   const rightStickBaseLeft = rightStickX - stickBaseRadius;
 
   // --- Кнопка выбора оружия и «ОГОНЬ!» (прижаты к правому стику) ---
-  const toggleIconSize = HUD_DESIGN.weaponToggleIconSize * c;
-  const toggleArrowSize = HUD_DESIGN.weaponToggleArrowSize * c;
-  const togglePadLeft = HUD_DESIGN.weaponTogglePadLeft * c;
-  const togglePadRight = HUD_DESIGN.weaponTogglePadRight * c;
-  const togglePadTop = HUD_DESIGN.weaponTogglePadTop * c;
-  const togglePadBottom = HUD_DESIGN.weaponTogglePadBottom * c;
-  const toggleArrowGap = HUD_DESIGN.weaponToggleArrowGap * c;
-  const weaponToggleWidth =
-    togglePadLeft + toggleArrowSize + toggleArrowGap + toggleIconSize + togglePadRight;
-  const weaponToggleHeight = togglePadTop + toggleIconSize + togglePadBottom;
-  const fireWidth = HUD_DESIGN.fireWidth * c;
-  const fireHeight = HUD_DESIGN.fireHeight * c;
   const toggleFireGap = HUD_DESIGN.toggleFireGap * c;
+  let toggleIconSize: number;
+  let toggleArrowSize: number;
+  let weaponToggleWidth: number;
+  let weaponToggleHeight: number;
+  let fireWidth: number;
+  let fireHeight: number;
+  let toggleIconOffsetX: number;
+  let toggleIconOffsetY: number;
+  let toggleArrowOffsetX: number;
+  let toggleArrowOffsetY: number;
+
+  if (compactTouchControls) {
+    // Сенсор: «ОГОНЬ!» 126–140×54–60, переключатель 80–95 той же высоты,
+    // иконка и стрелки собраны в центре кнопки.
+    fireWidth = clamp(
+      HUD_DESIGN.fireWidth * c,
+      HUD_DESIGN.touchFireMinWidth,
+      HUD_DESIGN.touchFireMaxWidth,
+    );
+    fireHeight = clamp(
+      HUD_DESIGN.fireHeight * c,
+      HUD_DESIGN.touchFireMinHeight,
+      HUD_DESIGN.touchFireMaxHeight,
+    );
+    weaponToggleWidth = clamp(
+      WEAPON_TOGGLE_DESIGN_WIDTH * c,
+      HUD_DESIGN.touchToggleMinWidth,
+      HUD_DESIGN.touchToggleMaxWidth,
+    );
+    weaponToggleHeight = fireHeight;
+    toggleIconSize = weaponToggleHeight * 0.68;
+    toggleArrowSize = toggleIconSize * 0.42;
+    const toggleArrowGap = toggleIconSize * 0.11;
+    const contentWidth = toggleArrowSize + toggleArrowGap + toggleIconSize;
+    toggleArrowOffsetX = -contentWidth / 2 + toggleArrowSize / 2;
+    toggleIconOffsetX =
+      -contentWidth / 2 + toggleArrowSize + toggleArrowGap + toggleIconSize / 2;
+    toggleIconOffsetY = 0;
+    toggleArrowOffsetY = 0;
+  } else {
+    // Десктоп (и крошечный портрет, где сенсорные минимумы не помещаются): прежняя геометрия.
+    toggleIconSize = HUD_DESIGN.weaponToggleIconSize * c;
+    toggleArrowSize = HUD_DESIGN.weaponToggleArrowSize * c;
+    const togglePadLeft = HUD_DESIGN.weaponTogglePadLeft * c;
+    const togglePadRight = HUD_DESIGN.weaponTogglePadRight * c;
+    const togglePadTop = HUD_DESIGN.weaponTogglePadTop * c;
+    const togglePadBottom = HUD_DESIGN.weaponTogglePadBottom * c;
+    const toggleArrowGap = HUD_DESIGN.weaponToggleArrowGap * c;
+    weaponToggleWidth =
+      togglePadLeft + toggleArrowSize + toggleArrowGap + toggleIconSize + togglePadRight;
+    weaponToggleHeight = togglePadTop + toggleIconSize + togglePadBottom;
+    fireWidth = HUD_DESIGN.fireWidth * c;
+    fireHeight = HUD_DESIGN.fireHeight * c;
+    toggleIconOffsetX =
+      weaponToggleWidth / 2 - togglePadRight - toggleIconSize / 2;
+    toggleIconOffsetY =
+      -weaponToggleHeight / 2 + togglePadTop + toggleIconSize / 2;
+    toggleArrowOffsetX =
+      -weaponToggleWidth / 2 + togglePadLeft + toggleArrowSize / 2;
+    toggleArrowOffsetY = toggleIconOffsetY;
+  }
+
   const groupWidth = weaponToggleWidth + toggleFireGap + fireWidth;
   const minGroupCenterX = safe.left + groupWidth / 2 + 8 * c;
   const maxGroupCenterX =
@@ -748,14 +998,12 @@ export function computeHudLayout(input: {
   const weaponToggleY = groupBottom - weaponToggleHeight / 2;
   const fireX = groupLeft + weaponToggleWidth + toggleFireGap + fireWidth / 2;
   const fireY = groupBottom - fireHeight / 2;
+  // Кегль «ОГОНЬ!» пропорционален фактической высоте кнопки (на десктопе = 34 * c).
+  const fireFontSize = Math.max(
+    8,
+    Math.round((HUD_DESIGN.fireFontSize * fireHeight) / HUD_DESIGN.fireHeight),
+  );
 
-  const toggleIconOffsetX =
-    weaponToggleWidth / 2 - togglePadRight - toggleIconSize / 2;
-  const toggleIconOffsetY =
-    -weaponToggleHeight / 2 + togglePadTop + toggleIconSize / 2;
-  const toggleArrowOffsetX =
-    -weaponToggleWidth / 2 + togglePadLeft + toggleArrowSize / 2;
-  const toggleArrowOffsetY = toggleIconOffsetY;
   const toggleBadgeSize = Math.max(
     12,
     Math.min(toggleIconSize * 0.55, HUD_DESIGN.weaponToggleBadgeSize * c),
@@ -910,80 +1158,305 @@ export function computeHudLayout(input: {
   const strikeUndoY = strikeButtonRowY;
   const strikeClearY = strikeButtonRowY;
 
-  // --- Топливо: верхняя правая полоса, свободная от танка игрока и элементов HUD ---
-  const fuelPaddingX = clamp(HUD_DESIGN.fuelPaddingX * c, 5, 10);
-  const fuelPaddingY = clamp(HUD_DESIGN.fuelPaddingY * c, 6, 8);
-  const fuelIconGap = clamp(HUD_DESIGN.fuelIconGap * c, 4, 10);
-  const fuelIconTileSize = clamp(HUD_DESIGN.fuelIconTileSize * c, 28, 38);
-  const fuelIconSize = Math.round(fuelIconTileSize * HUD_DESIGN.fuelIconScale);
-  const fuelIconTileRadius = clamp(HUD_DESIGN.fuelIconTileRadius * c, 5, 8);
-  const fuelValueSize = clamp(Math.round(HUD_DESIGN.fuelValueSize * c), 16, 28);
-  const fuelLabelSize = clamp(Math.round(HUD_DESIGN.fuelLabelSize * c), 12, 14);
-  const fuelBarGap = clamp(HUD_DESIGN.fuelBarGap * c, 4, 6);
-  const fuelBarHeight = clamp(HUD_DESIGN.fuelBarHeight * c, 12, 16);
-  const fuelPanelHeight =
-    fuelPaddingY * 2 + fuelIconTileSize + fuelBarGap + fuelBarHeight;
-  const fuelPillRadius = clamp(HUD_DESIGN.fuelPillRadius * c, 8, 10);
+  // --- Топливо ---
+  // Десктоп: прежняя верхняя правая полоса, свободная от танка игрока.
+  // Сенсор: компактная горизонтальная панель в левой зоне между бустерами и УГОЛ/СИЛА;
+  // если слева не помещается — верхняя правая полоса под кнопками, иначе под панелью удара.
+  const baseVisibleWorldWidth = normalizeBaseVisibleWorldWidth(input.visibleWorldWidth);
   const fuelEdgeInset = Math.max(4, HUD_DESIGN.fuelEdgeInset * c);
   const fuelTankGap = HUD_DESIGN.fuelTankGap * c;
   const fuelRightEdge = cssWidth - safe.right - fuelEdgeInset;
-  const fuelTankBoundary = cssWidth * TANK_SCREEN_RIGHT_RATIO + fuelTankGap;
+  const fuelTankBoundary =
+    cssWidth * tankScreenRightRatio(baseVisibleWorldWidth) + fuelTankGap;
   const fuelStripRoom = Math.max(0, fuelRightEdge - fuelTankBoundary);
-  const fuelCompactMinWidth =
-    fuelPaddingX * 2 +
-    fuelIconTileSize +
-    fuelIconGap +
-    fuelValueSize * HUD_DESIGN.fuelCompactValueWidthRatio;
   const fuelTopAtTopHud = topHudBottom + HUD_DESIGN.fuelTopGap;
-  const fuelFitsTopRight =
-    fuelStripRoom >= fuelCompactMinWidth &&
-    fuelTopAtTopHud + fuelPanelHeight <=
-      stickY - stickHitRadius - fuelTankGap;
-  let fuelPillWidth: number;
-  let fuelPillX: number;
-  let fuelTop: number;
-  if (fuelFitsTopRight) {
-    fuelPillWidth = Math.min(HUD_DESIGN.fuelWidth * c, fuelStripRoom);
-    fuelPillX = fuelRightEdge - fuelPillWidth / 2;
-    fuelTop = fuelTopAtTopHud;
-  } else {
-    // Очень узкий портрет: справа от танка места нет — ставим компакт под панелью удара.
-    const fallbackLeft = safe.left + fuelEdgeInset;
-    const fallbackRight = cssWidth - safe.right - fuelEdgeInset;
-    fuelPillWidth = Math.min(
-      HUD_DESIGN.fuelWidth * c,
-      Math.max(1, fallbackRight - fallbackLeft),
+
+  let fuelLeftZone = false;
+  let fuelBelowStrike = false;
+  let fuelPillWidth = 1;
+  let fuelPillX = 0;
+  let fuelTop = 0;
+  let fuelY = 0;
+  let fuelHeight = 1;
+  let fuelPillRadius = clamp(HUD_DESIGN.fuelPillRadius * c, 8, 10);
+  let fuelLabelX = 0;
+  let fuelLabelY = 0;
+  let fuelLabelSize = 12;
+  let fuelCompact = false;
+  let fuelValueX = 0;
+  let fuelValueY = 0;
+  let fuelValueSize = 16;
+  let fuelIconX = 0;
+  let fuelIconY = 0;
+  let fuelIconSize = 22;
+  let fuelIconTileX = 0;
+  let fuelIconTileY = 0;
+  let fuelIconTileSize = 24;
+  let fuelIconTileRadius = 6;
+  let fuelBarX = 0;
+  let fuelBarY = 0;
+  let fuelBarWidth = 1;
+  let fuelBarHeight = 14;
+  let fuelBarRadius = 7;
+  let fuelBarMarginX = 5;
+
+  if (input.touch) {
+    // Сенсорная панель: [иконка][подпись+число или число][толстая шкала] в одну строку.
+    const padX = TOUCH_FUEL.paddingX;
+    const padY = TOUCH_FUEL.paddingY;
+    const tileSize = TOUCH_FUEL.iconTile;
+    const plateHeight = padY * 2 + tileSize;
+    const labelSize = clamp(
+      Math.round(TOUCH_FUEL.labelSizeDesign * c),
+      TOUCH_FUEL.minLabelSize,
+      TOUCH_FUEL.maxLabelSize,
     );
-    fuelPillX = safe.left + innerW / 2;
-    fuelTop =
-      strikePanelY + strikePanelHeight / 2 + HUD_DESIGN.fuelStackGap * c;
+    const valueSize = clamp(
+      Math.round(TOUCH_FUEL.valueSizeDesign * c),
+      TOUCH_FUEL.minValueSize,
+      TOUCH_FUEL.maxValueSize,
+    );
+    const barHeight = clamp(
+      Math.round(TOUCH_FUEL.barHeightDesign * c),
+      TOUCH_FUEL.minBarHeight,
+      TOUCH_FUEL.maxBarHeight,
+    );
+    const labelWidth = labelSize * FUEL_TEXT_METRICS.labelWidthRatio;
+    const valueWidth = valueSize * FUEL_TEXT_METRICS.valueWidthRatio;
+    const valueBlock =
+      padX * 2 +
+      tileSize +
+      TOUCH_FUEL.iconGap +
+      valueWidth +
+      TOUCH_FUEL.valueBarGap;
+    const minLabelWidth =
+      valueBlock +
+      labelWidth +
+      TOUCH_FUEL.labelValueGap +
+      TOUCH_FUEL.minLabelBarWidth;
+    const desiredLabelWidth =
+      valueBlock +
+      labelWidth +
+      TOUCH_FUEL.labelValueGap +
+      TOUCH_FUEL.targetLabelBarWidth;
+    const minCompactWidth = valueBlock + TOUCH_FUEL.minCompactBarWidth;
+    const desiredCompactWidth =
+      valueBlock + TOUCH_FUEL.targetCompactBarWidth;
+
+    const aimPillLeftEdge = anglePillX - aimPillWidth / 2;
+    const aimPillsRightEdge = powerPillX + aimPillWidth / 2;
+    const powerScaleTopEdge =
+      powerScaleY - powerScaleHeight / 2 - powerScaleTickOverhang;
+    const strikeLeftEdge = strikePanelX - strikePanelWidth / 2;
+    const bandTop = boosterRowBottom + TOUCH_FUEL.outerGap;
+    const bandBottom = powerScaleTopEdge - TOUCH_FUEL.outerGap;
+    const bandHeight = bandBottom - bandTop;
+
+    // Вариант A: над УГОЛ/СИЛА (между бустерами и шкалой силы).
+    // Вариант B: справа от пилюль на той же высоте (когда safe-bottom поднял пилюли
+    // и вертикальная полоса над ними слишком узкая, напр. 844×280 с safe 44/0/21).
+    let placementLeft = aimPillLeftEdge;
+    let placementTop = bandTop;
+    let placementWidth = strikeLeftEdge - TOUCH_FUEL.outerGap - aimPillLeftEdge;
+    let hasLeftPlacement = false;
+    if (
+      bandHeight >= plateHeight - 1e-6 &&
+      placementWidth >= minCompactWidth - 1e-6
+    ) {
+      const extraOffset = Math.min(
+        TOUCH_FUEL.maxExtraOffset,
+        Math.max(0, (bandHeight - plateHeight) / 2),
+      );
+      placementTop = bandTop + extraOffset;
+      hasLeftPlacement = true;
+    } else {
+      const besideLeft = aimPillsRightEdge + TOUCH_FUEL.outerGap;
+      const besideWidth = strikeLeftEdge - TOUCH_FUEL.outerGap - besideLeft;
+      const besideBottomLimit = stickY - stickHitRadius - TOUCH_FUEL.outerGap;
+      if (
+        besideWidth >= minCompactWidth - 1e-6 &&
+        bandTop + plateHeight <= besideBottomLimit + 1e-6
+      ) {
+        placementLeft = besideLeft;
+        placementTop = bandTop;
+        placementWidth = besideWidth;
+        hasLeftPlacement = true;
+      }
+    }
+
+    if (hasLeftPlacement) {
+      fuelLeftZone = true;
+      const withLabel = placementWidth >= minLabelWidth - 1e-6;
+      fuelCompact = !withLabel;
+      fuelPillWidth = withLabel
+        ? Math.min(desiredLabelWidth, placementWidth)
+        : Math.min(desiredCompactWidth, placementWidth);
+      fuelTop = placementTop;
+      fuelHeight = plateHeight;
+      fuelPillX = placementLeft + fuelPillWidth / 2;
+      fuelY = fuelTop + plateHeight / 2;
+      fuelPillRadius = clamp(HUD_DESIGN.fuelPillRadius * c, 8, 10);
+      fuelLabelSize = labelSize;
+      fuelValueSize = valueSize;
+      fuelBarHeight = barHeight;
+      fuelBarRadius = Math.min(
+        barHeight / 2,
+        Math.max(3, HUD_DESIGN.fuelBarRadius * c),
+      );
+      fuelBarMarginX = padX;
+      fuelIconTileSize = tileSize;
+      fuelIconSize = Math.round(tileSize * TOUCH_FUEL.iconScale);
+      fuelIconTileRadius = clamp(HUD_DESIGN.fuelIconTileRadius * c, 5, 8);
+      const plateLeft = placementLeft;
+      const plateRight = plateLeft + fuelPillWidth;
+      fuelIconTileX = plateLeft + padX + tileSize / 2;
+      fuelIconTileY = fuelY;
+      fuelIconX = fuelIconTileX;
+      fuelIconY = fuelY;
+      const textLeft = plateLeft + padX + tileSize + TOUCH_FUEL.iconGap;
+      if (withLabel) {
+        fuelLabelX = textLeft;
+        fuelValueX =
+          textLeft +
+          labelWidth +
+          TOUCH_FUEL.labelValueGap +
+          valueWidth;
+        fuelBarX = fuelValueX + TOUCH_FUEL.valueBarGap;
+      } else {
+        fuelLabelX = textLeft;
+        fuelValueX = textLeft + valueWidth;
+        fuelBarX = fuelValueX + TOUCH_FUEL.valueBarGap;
+      }
+      fuelBarWidth = Math.max(1, plateRight - padX - fuelBarX);
+      fuelLabelY = fuelY;
+      fuelValueY = fuelY;
+      fuelBarY = fuelY;
+    }
   }
-  const fuelBelowStrike = !fuelFitsTopRight;
-  const fuelY = fuelTop + fuelPanelHeight / 2;
+
+  if (!fuelLeftZone) {
+    // Верхняя правая полоса (десктоп без изменений) или компакт под панелью удара.
+    const paddingX = clamp(HUD_DESIGN.fuelPaddingX * c, 5, 10);
+    const paddingY = clamp(HUD_DESIGN.fuelPaddingY * c, 6, 8);
+    const iconGap = clamp(HUD_DESIGN.fuelIconGap * c, 4, 10);
+    const tileSize = clamp(HUD_DESIGN.fuelIconTileSize * c, 28, 38);
+    const iconSize = Math.round(tileSize * HUD_DESIGN.fuelIconScale);
+    const tileRadius = clamp(HUD_DESIGN.fuelIconTileRadius * c, 5, 8);
+    const valueSize = clamp(Math.round(HUD_DESIGN.fuelValueSize * c), 16, 28);
+    const labelSize = clamp(Math.round(HUD_DESIGN.fuelLabelSize * c), 12, 14);
+    const barGap = clamp(HUD_DESIGN.fuelBarGap * c, 4, 6);
+    const barHeight = input.touch
+      ? clamp(
+          Math.round(TOUCH_FUEL.barHeightDesign * c),
+          TOUCH_FUEL.minBarHeight,
+          TOUCH_FUEL.maxBarHeight,
+        )
+      : clamp(HUD_DESIGN.fuelBarHeight * c, 12, 16);
+    const panelHeight = paddingY * 2 + tileSize + barGap + barHeight;
+    const pillRadius = clamp(HUD_DESIGN.fuelPillRadius * c, 8, 10);
+    const compactMinWidth =
+      paddingX * 2 +
+      tileSize +
+      iconGap +
+      valueSize * FUEL_TEXT_METRICS.valueWidthRatio;
+    const topRightPillWidth = Math.min(HUD_DESIGN.fuelWidth * c, fuelStripRoom);
+    const topRightLeft = fuelRightEdge - topRightPillWidth;
+    const topRightOverlapsStrike =
+      topRightLeft < strikePanelX + strikePanelWidth / 2 - 0.5 &&
+      fuelRightEdge > strikePanelX - strikePanelWidth / 2 + 0.5 &&
+      fuelTopAtTopHud < strikePanelY + strikePanelHeight / 2 - 0.5 &&
+      fuelTopAtTopHud + panelHeight > strikePanelY - strikePanelHeight / 2 + 0.5;
+    const fitsTopRight =
+      fuelStripRoom >= compactMinWidth &&
+      fuelTopAtTopHud + panelHeight <= stickY - stickHitRadius - fuelTankGap &&
+      !topRightOverlapsStrike;
+    let pillWidth: number;
+    let pillX: number;
+    let top: number;
+    if (fitsTopRight) {
+      pillWidth = topRightPillWidth;
+      pillX = fuelRightEdge - pillWidth / 2;
+      top = fuelTopAtTopHud;
+    } else {
+      const fallbackLeft = safe.left + fuelEdgeInset;
+      const fallbackRight = cssWidth - safe.right - fuelEdgeInset;
+      pillWidth = Math.min(
+        HUD_DESIGN.fuelWidth * c,
+        Math.max(1, fallbackRight - fallbackLeft),
+      );
+      pillX = safe.left + innerW / 2;
+      top = strikePanelY + strikePanelHeight / 2 + HUD_DESIGN.fuelStackGap * c;
+    }
+    fuelBelowStrike = !fitsTopRight;
+    fuelPillWidth = pillWidth;
+    fuelPillX = pillX;
+    fuelTop = top;
+    fuelHeight = panelHeight;
+    fuelY = top + panelHeight / 2;
+    fuelPillRadius = pillRadius;
+    fuelLabelSize = labelSize;
+    fuelValueSize = valueSize;
+    fuelIconTileSize = tileSize;
+    fuelIconSize = iconSize;
+    fuelIconTileRadius = tileRadius;
+    fuelBarHeight = barHeight;
+    fuelBarRadius = Math.min(
+      barHeight / 2,
+      Math.max(3, HUD_DESIGN.fuelBarRadius * c),
+    );
+    fuelBarMarginX = paddingX;
+    const startX = pillX - pillWidth / 2;
+    const contentLeft = startX + paddingX;
+    const contentRight = startX + pillWidth - paddingX;
+    const topRowCenterY = top + paddingY + tileSize / 2;
+    fuelIconX = contentLeft + tileSize / 2;
+    fuelIconY = topRowCenterY;
+    fuelIconTileX = fuelIconX;
+    fuelIconTileY = fuelIconY;
+    const rightColLeft = contentLeft + tileSize + iconGap;
+    const rightColWidth = Math.max(0, contentRight - rightColLeft);
+    // Подпись и число в одной строке: гарантируем зазор по консервативным ширинам
+    // Rubik bold. Если подпись не помещается — слегка уменьшаем число, иначе
+    // оставляем компактный режим (иконка + число + шкала).
+    const requiredLabelWidth = labelSize * FUEL_TEXT_METRICS.labelWidthRatio;
+    const requiredValueWidthRatio = FUEL_TEXT_METRICS.valueWidthRatio;
+    let labelShown = rightColWidth >= HUD_DESIGN.fuelCompactThreshold;
+    let fittedValueSize = valueSize;
+    if (labelShown) {
+      if (
+        requiredLabelWidth +
+          FUEL_TEXT_METRICS.desktopLabelValueGap +
+          fittedValueSize * requiredValueWidthRatio >
+        rightColWidth + 1e-6
+      ) {
+        const maxFitValueSize = Math.floor(
+          (rightColWidth -
+            requiredLabelWidth -
+            FUEL_TEXT_METRICS.desktopLabelValueGap) /
+            requiredValueWidthRatio +
+            1e-6,
+        );
+        if (maxFitValueSize >= FUEL_TEXT_METRICS.minValueSize) {
+          fittedValueSize = Math.min(fittedValueSize, maxFitValueSize);
+        } else {
+          labelShown = false;
+        }
+      }
+    }
+    fuelCompact = !labelShown;
+    if (labelShown) {
+      fuelValueSize = fittedValueSize;
+    }
+    fuelLabelX = rightColLeft;
+    fuelLabelY = topRowCenterY;
+    fuelValueX = contentRight;
+    fuelValueY = topRowCenterY;
+    fuelBarX = contentLeft;
+    fuelBarWidth = Math.max(1, pillWidth - paddingX * 2);
+    fuelBarY = top + paddingY + tileSize + barGap + barHeight / 2;
+  }
+  const fuelAboveGroup = false;
   const fuelStartX = fuelPillX - fuelPillWidth / 2;
-  const fuelContentLeft = fuelStartX + fuelPaddingX;
-  const fuelContentRight = fuelStartX + fuelPillWidth - fuelPaddingX;
-  const fuelTopRowCenterY = fuelTop + fuelPaddingY + fuelIconTileSize / 2;
-  const fuelIconX = fuelContentLeft + fuelIconTileSize / 2;
-  const fuelIconY = fuelTopRowCenterY;
-  const fuelIconTileX = fuelIconX;
-  const fuelIconTileY = fuelIconY;
-  const fuelRightColLeft = fuelContentLeft + fuelIconTileSize + fuelIconGap;
-  const fuelRightColWidth = Math.max(0, fuelContentRight - fuelRightColLeft);
-  const fuelCompact = fuelRightColWidth < HUD_DESIGN.fuelCompactThreshold;
-  const fuelLabelX = fuelRightColLeft;
-  const fuelLabelY = fuelTopRowCenterY;
-  const fuelValueX = fuelContentRight;
-  const fuelValueY = fuelTopRowCenterY;
-  const fuelBarX = fuelContentLeft;
-  const fuelBarWidth = Math.max(1, fuelPillWidth - fuelPaddingX * 2);
-  const fuelBarY =
-    fuelTop + fuelPaddingY + fuelIconTileSize + fuelBarGap + fuelBarHeight / 2;
-  const fuelBarRadius = Math.min(
-    fuelBarHeight / 2,
-    Math.max(3, HUD_DESIGN.fuelBarRadius * c),
-  );
-  const fuelBarMarginX = fuelPaddingX;
 
   return {
     cssWidth,
@@ -991,6 +1464,9 @@ export function computeHudLayout(input: {
     safe,
     scale,
     controlScale: c,
+    touchControls: input.touch,
+    chromeIconButtons,
+    compactTouchControls,
     hpLeftX,
     hpRightX,
     hpBarY,
@@ -1006,6 +1482,7 @@ export function computeHudLayout(input: {
     hpLabelSize,
     utilityY,
     utilitySize,
+    boosterRowBottom,
     centerX,
     centerPillY,
     centerPillWidth,
@@ -1071,8 +1548,9 @@ export function computeHudLayout(input: {
     fuelPillX,
     fuelY,
     fuelPillWidth,
-    fuelHeight: fuelPanelHeight,
-    fuelAboveGroup: false,
+    fuelHeight,
+    fuelAboveGroup,
+    fuelLeftZone,
     fuelBelowStrike,
     fuelPillRadius,
     fuelLabelX,
@@ -1117,7 +1595,7 @@ export function computeHudLayout(input: {
     fireWidth,
     fireHeight,
     fireRadius: HUD_DESIGN.fireRadius * c,
-    fireFontSize: fontSize(HUD_DESIGN.fireFontSize, c),
+    fireFontSize,
     strikePanelX,
     strikePanelY,
     strikePanelWidth,
