@@ -37,7 +37,9 @@ import type {
   PvpTerrainPreset,
 } from '../../../game/pvpConfig.ts';
 import { getTankConfig } from '../../../meta/config/index.ts';
+import { getSelectedSkinId } from '../../../meta/logic/skins.ts';
 import { tr } from '../../../i18n.ts';
+import { showInviteBox } from '../../../platform/vkPlatform.ts';
 import {
   biomeCssVars,
   biomeSceneSvg,
@@ -689,16 +691,19 @@ export const mount: ScreenMount = (
     element.style.setProperty('--pvp-accent-rgb', accentRgb);
 
     let lastTankId: string | null = null;
+    let lastSkinKey = '';
 
     function update(tankId: string): void {
-      if (lastTankId === tankId) {
+      const skin = getSelectedSkinId(ctx.store.getState().progress, tankId);
+      if (lastTankId === tankId && lastSkinKey === skin) {
         return;
       }
       lastTankId = tankId;
+      lastSkinKey = skin;
       const tankConfig = getTankConfig(tankId);
       const stats = tankConfig?.baseStats ?? { hp: 0, damage: 0, fuel: 0 };
       clear(previewEl);
-      previewEl.append(tankSvg(tankId, { width: PVP_TANK_SVG_WIDTH }));
+      previewEl.append(tankSvg(tankId, { width: PVP_TANK_SVG_WIDTH, skin }));
       const tankName = tankConfig?.name ?? tr('Танк', 'Tank');
       nameEl.textContent = tankName;
       hpStat.fill.style.width = statPercent(stats.hp, PVP_STAT_MAX.hp);
@@ -968,6 +973,25 @@ export const mount: ScreenMount = (
   );
   buttons.push(backButton);
 
+  const inviteButton = createButton3D({
+    label: tr('ПРИГЛАСИТЬ ДРУГА', 'INVITE FRIEND'),
+    scheme: 'blue',
+    size: 'md',
+    icon: 'profile',
+    className: 'tt-pvp__invite-btn',
+    onClick: () => {
+      if (destroyed) {
+        return;
+      }
+      void showInviteBox();
+    },
+  });
+  inviteButton.element.title = tr(
+    'Пригласить друга сыграть в Дуэль 1v1',
+    'Invite a friend to a 1v1 duel',
+  );
+  buttons.push(inviteButton);
+
   const startButton = createButton3D({
     label: tr('В БОЙ', 'TO BATTLE'),
     scheme: 'green',
@@ -988,7 +1012,12 @@ export const mount: ScreenMount = (
   const footer = el(
     'footer',
     { className: 'tt-pvp__footer' },
-    el('div', { className: 'tt-pvp__footer-left' }, backButton.element),
+    el(
+      'div',
+      { className: 'tt-pvp__footer-left' },
+      backButton.element,
+      inviteButton.element,
+    ),
     el('div', { className: 'tt-pvp__footer-center' }, settingsButton),
     el('div', { className: 'tt-pvp__footer-right' }, startButton.element),
   );

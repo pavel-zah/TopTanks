@@ -26,7 +26,8 @@ import {
   isGiftLevel,
 } from '../../../meta/config/index.ts';
 import { getDailyMissionsSummary } from '../../../meta/logic/selectors.ts';
-import { getBattleModifiers, getPlayerLevelProgress } from '../../../meta/logic/progression.ts';
+import { getPlayerLevelProgress } from '../../../meta/logic/progression.ts';
+import { getSelectedSkinId } from '../../../meta/logic/skins.ts';
 import { MAP_CHEST_WINS_REQUIRED } from '../../../meta/logic/rewards.ts';
 import { DAILY_MISSIONS_COUNT } from '../../../meta/logic/missions.ts';
 import {
@@ -37,7 +38,7 @@ import {
   shouldShowProgressBadge,
   shouldShowShopBadge,
 } from '../../../meta/logic/selectors.ts';
-import type { GameProgress } from '../../../meta/types.ts';
+import type { GameProgress, SkinId } from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
 import {
   isFullscreenActive,
@@ -987,6 +988,76 @@ const CAMPAIGN_MAP_CSS = `
   }
 }
 
+/* Pending CTA: крупная пульсирующая кнопка «ОТКРЫТЬ СУНДУК (N)». */
+.tt-map-pending-chest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 62px;
+  padding: 9px 10px;
+  border: 2px solid rgba(253, 224, 71, 0.85);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #a3e635 0%, #65a30d 55%, #4d7c0f 100%);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  font-size: clamp(16px, 2vw, 22px);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  box-shadow:
+    0 5px 0 #365314,
+    0 0 0 4px rgba(253, 224, 71, 0.25),
+    0 8px 18px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.4);
+  animation: tt-map-pending-pulse 1.6s ease-in-out infinite;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.tt-map-pending-chest[hidden] { display: none; }
+.tt-map-pending-chest svg {
+  display: block;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
+}
+.tt-map-pending-chest:hover { filter: brightness(1.08); }
+.tt-map-pending-chest:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 2px 0 #365314,
+    0 0 0 3px rgba(253, 224, 71, 0.2),
+    0 6px 14px rgba(2, 6, 23, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.34);
+}
+.tt-map-pending-chest:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+@keyframes tt-map-pending-pulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow:
+      0 5px 0 #365314,
+      0 0 0 4px rgba(253, 224, 71, 0.25),
+      0 8px 18px rgba(2, 6, 23, 0.45),
+      inset 0 2px 0 rgba(255, 255, 255, 0.4);
+  }
+  50% {
+    transform: scale(1.035);
+    box-shadow:
+      0 5px 0 #365314,
+      0 0 0 9px rgba(253, 224, 71, 0),
+      0 10px 22px rgba(2, 6, 23, 0.52),
+      0 0 26px rgba(253, 224, 71, 0.42),
+      inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  }
+}
+
 /* «Ангар»: крупный силуэт танка в золотом лавровом венке. */
 .tt-map-hangar-btn {
   width: 100%;
@@ -1283,7 +1354,21 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-side-btn,
   .tt-map-chest,
   .tt-map-hangar-btn,
-  .tt-map-play-wrap { flex: 0 0 auto; }
+  .tt-map-play-wrap,
+  .tt-map-pending-chest { flex: 0 0 auto; }
+  .tt-map-pending-chest {
+    gap: 4px;
+    min-height: 34px;
+    padding: 3px 5px;
+    border-radius: 8px;
+    font-size: clamp(11px, 3vh, 14px);
+    box-shadow:
+      0 3px 0 #365314,
+      0 0 0 2px rgba(253, 224, 71, 0.22),
+      0 4px 10px rgba(2, 6, 23, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  }
+  .tt-map-pending-chest svg { width: 18px; height: 18px; }
   .tt-map-side-btn,
   .tt-map-chest,
   .tt-map-hangar-btn { --tt-prop-art-size: clamp(56px, 19vh, 82px); }
@@ -1516,6 +1601,12 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-side-btn,
   .tt-map-chest,
   .tt-map-hangar-btn { --tt-prop-art-size: 56px; }
+  .tt-map-pending-chest {
+    min-height: 28px;
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+  .tt-map-pending-chest svg { width: 15px; height: 15px; }
   .tt-map-side-btn .tt-dot,
   .tt-map-chest .tt-dot,
   .tt-map-hangar-btn .tt-dot { width: 14px; height: 14px; top: -2px; right: 0; }
@@ -1749,6 +1840,13 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-side-btn { --tt-prop-art-size: clamp(88px, 25vw, 104px); }
   .tt-map-chest,
   .tt-map-hangar-btn { --tt-prop-art-size: clamp(92px, 26vw, 108px); }
+  .tt-map-pending-chest {
+    gap: 6px;
+    min-height: 48px;
+    padding: 6px 8px;
+    font-size: 15px;
+  }
+  .tt-map-pending-chest svg { width: 24px; height: 24px; }
   .tt-map-side-btn .floating-prop-btn__plate,
   .tt-map-chest .floating-prop-btn__plate,
   .tt-map-hangar-btn .floating-prop-btn__plate {
@@ -1905,7 +2003,10 @@ const CAMPAIGN_MAP_CSS = `
   .tt-map-side-btn,
   .tt-map-chest,
   .tt-map-hangar-btn,
-  .tt-map-play-wrap { flex: 0 0 auto; }
+  .tt-map-play-wrap,
+  .tt-map-pending-chest { flex: 0 0 auto; }
+  .tt-map-pending-chest { min-height: 58px; padding: 8px 10px; font-size: 18px; }
+  .tt-map-pending-chest svg { width: 30px; height: 30px; }
   .tt-map-play-wrap { gap: 12px; }
   .tt-map-settings.tt-btn,
   .tt-map-sound.tt-btn,
@@ -2000,7 +2101,8 @@ const CAMPAIGN_MAP_CSS = `
   }
   .tt-map-daily .floating-prop-btn__art,
   .tt-map-chest.is-ready .floating-prop-btn__art,
-  .tt-map-chest.is-ready .tt-map-reward__art::before {
+  .tt-map-chest.is-ready .tt-map-reward__art::before,
+  .tt-map-pending-chest {
     animation: none;
   }
   .tt-map-chest.is-ready .floating-prop-btn__art {
@@ -2481,12 +2583,12 @@ function winsWord(count: number): string {
   return tr(ruWord, enWord);
 }
 
-function resolveGoldenSkin(progress: GameProgress): boolean {
+function resolveSelectedSkin(progress: GameProgress): SkinId {
   try {
-    return getBattleModifiers(progress).goldenSkin;
+    return getSelectedSkinId(progress, progress.selectedTankId);
   } catch (error) {
-    console.error('[CampaignMap] getBattleModifiers failed', error);
-    return false;
+    console.error('[CampaignMap] getSelectedSkinId failed', error);
+    return 'default';
   }
 }
 
@@ -2923,9 +3025,27 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   });
   const playWrap = el('div', { className: 'tt-map-play-wrap' }, streakEl, playButton.element);
 
+  const pendingChestLabelEl = el('span', { className: 'tt-map-pending-chest__label' });
+  const pendingChestButton = el(
+    'button',
+    {
+      className: 'tt-map-pending-chest',
+      attrs: { type: 'button' },
+      onClick: () => {
+        if (!destroyed) {
+          ctx.openPendingChest();
+        }
+      },
+    },
+    icon('chest', 32),
+    pendingChestLabelEl,
+  );
+  pendingChestButton.hidden = true;
+
   const rightGroup = el(
     'div',
     { className: 'tt-map-rail-group tt-map-right-group' },
+    pendingChestButton,
     chestButton,
     hangarButton,
   );
@@ -3136,9 +3256,13 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       return;
     }
     const progress = ctx.store.getState().progress;
+    if (progress.pendingChests.length > 0) {
+      ctx.openPendingChest();
+      return;
+    }
     const done = clamp(Math.floor(progress.chestWinsProgress), 0, MAP_CHEST_WINS_REQUIRED);
     if (done >= MAP_CHEST_WINS_REQUIRED) {
-      ctx.showChestFlow('map');
+      ctx.openPendingChest();
       return;
     }
     const left = MAP_CHEST_WINS_REQUIRED - done;
@@ -3242,7 +3366,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     shopButton.setAttribute(
       'aria-label',
       shopReady
-        ? tr('Магазин. Готов бесплатный сундук - открыть', 'Shop. Free chest ready - open')
+        ? tr('Магазин. Доступен рекламный сундук - открыть', 'Shop. Ad chest available - open')
         : tr('Магазин. Открыть витрину карточек', 'Shop. Open card showcase'),
     );
 
@@ -3314,6 +3438,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   function updateSide(progress: GameProgress): void {
     view = resolveCampaignView(progress);
+    const pendingCount = progress.pendingChests.length;
+    pendingChestButton.hidden = pendingCount <= 0;
+    if (pendingCount > 0) {
+      const label = tr(`ОТКРЫТЬ СУНДУК (${pendingCount})`, `OPEN CHEST (${pendingCount})`);
+      pendingChestLabelEl.textContent = label;
+      pendingChestButton.title = label;
+      pendingChestButton.setAttribute(
+        'aria-label',
+        tr(
+          `Открыть ожидающий сундук (в очереди ${pendingCount})`,
+          `Open pending chest (${pendingCount} in queue)`,
+        ),
+      );
+    }
     const chestDone = clamp(
       Math.floor(progress.chestWinsProgress),
       0,
@@ -3464,7 +3602,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       nextView.allCompleted ? 1 : 0,
       Math.floor(progress.maxCompletedLevel),
       progress.selectedTankId,
-      resolveGoldenSkin(progress) ? 1 : 0,
+      resolveSelectedSkin(progress),
     ].join('|');
   }
 
@@ -3491,7 +3629,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       arrowWrap,
       tankSvg(progress.selectedTankId, {
         width: MAP_TANK_WIDTH,
-        golden: resolveGoldenSkin(progress),
+        skin: resolveSelectedSkin(progress),
       }),
       ringEl,
     );

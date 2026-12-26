@@ -14,6 +14,7 @@ import type { ScreenContext, ScreenHandle, ScreenId } from '../../../meta/app/co
 import { LOGIN_CALENDAR_DAYS, getTankConfig } from '../../../meta/config/index.ts';
 import { getClaimableAchievementTiers } from '../../../meta/logic/achievementsTiers.ts';
 import { DAILY_MISSIONS_COUNT } from '../../../meta/logic/missions.ts';
+import { getSelectedSkinId } from '../../../meta/logic/skins.ts';
 import {
   getDailyMissionsSummary,
   getLeagueSummary,
@@ -428,6 +429,7 @@ export function mountSideColumns(
   let destroyed = false;
   let lastProgress: GameProgress = ctx.store.getState().progress;
   let lastTankId: string | null = null;
+  let lastSkinKey = '';
   let lastTankName = fallbackTankName();
 
   const navigateTo = (screen: ScreenId): (() => void) => {
@@ -634,10 +636,12 @@ export function mountSideColumns(
 
   function updateHangar(progress: GameProgress): void {
     const tankId = progress.selectedTankId;
-    if (tankId !== lastTankId) {
+    const skin = getSelectedSkinId(progress, tankId);
+    if (tankId !== lastTankId || skin !== lastSkinKey) {
       lastTankId = tankId;
+      lastSkinKey = skin;
       clear(tankPreviewHost);
-      tankPreviewHost.append(tankSvg(tankId, { width: TANK_PREVIEW_WIDTH }));
+      tankPreviewHost.append(tankSvg(tankId, { width: TANK_PREVIEW_WIDTH, skin }));
       lastTankName = getTankConfig(tankId)?.name ?? fallbackTankName();
       if (hangarBtn.subEl) {
         setText(hangarBtn.subEl, lastTankName);

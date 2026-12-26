@@ -1,5 +1,6 @@
 // Адаптер платформы: локальный mock для веб-запуска без VK.
-// VK Bridge и VKWebAppInit подключаются через StorageService и platform/vkBridge.
+// VK Bridge и VKWebAppInit подключаются через platform/vkBridge, platform/vkPlatform
+// и meta/vkStorageAdapter.
 
 export interface PlatformAdapter {
   readonly name: 'web' | 'vk';

@@ -5,7 +5,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createDefaultProgress } from '../defaults.ts';
-import { FREE_CHEST_BATTLES, FREE_CHEST_COOLDOWN_MS } from '../config/index.ts';
 import { getLocalDateString } from './missions.ts';
 import {
   getDailyMissionsSummary,
@@ -76,21 +75,20 @@ test('shouldShowHangarBadge: хватает монет на апгрейд от�
   assert.equal(shouldShowHangarBadge(twoTanks), true);
 });
 
-test('shouldShowShopBadge: готов бесплатный сундук (кулдаун или 3 боя)', () => {
+test('shouldShowShopBadge: есть pending-сундук или доступен рекламный сундук', () => {
   const base = createDefaultProgress();
-  assert.equal(shouldShowShopBadge(base, 0), true);
-  const opened = { ...base, lastFreeChestAt: 1000, freeChestBattles: 0 };
-  assert.equal(shouldShowShopBadge(opened, 1000), false);
-  assert.equal(shouldShowShopBadge(opened, 1000 + FREE_CHEST_COOLDOWN_MS - 1), false);
-  assert.equal(shouldShowShopBadge(opened, 1000 + FREE_CHEST_COOLDOWN_MS), true);
-  assert.equal(
-    shouldShowShopBadge({ ...opened, freeChestBattles: FREE_CHEST_BATTLES - 1 }, 1500),
-    false,
-  );
-  assert.equal(
-    shouldShowShopBadge({ ...opened, freeChestBattles: FREE_CHEST_BATTLES }, 1500),
-    true,
-  );
+  const now = new Date(2026, 4, 10, 12, 0, 0, 0).getTime();
+  assert.equal(shouldShowShopBadge(base, now), true);
+  assert.equal(shouldShowShopBadge({ ...base, pendingChests: ['basic'] }, now), true);
+
+  const limitUsed = {
+    ...base,
+    adChestDate: getLocalDateString(now),
+    adChestsClaimedToday: 5,
+  };
+  assert.equal(shouldShowShopBadge(limitUsed, now), false);
+  assert.equal(shouldShowShopBadge({ ...limitUsed, pendingChests: ['rare'] }, now), true);
+  assert.equal(shouldShowShopBadge(limitUsed, new Date(2026, 4, 11, 12, 0, 0, 0).getTime()), true);
 });
 
 test('shouldShowProgressBadge: есть доступная незабранная награда шкалы', () => {

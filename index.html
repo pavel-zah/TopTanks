@@ -30,10 +30,10 @@
         gap: 16px;
         box-sizing: border-box;
         padding:
-          calc(20px + env(safe-area-inset-top, 0px))
-          calc(20px + env(safe-area-inset-right, 0px))
-          calc(20px + env(safe-area-inset-bottom, 0px))
-          calc(20px + env(safe-area-inset-left, 0px));
+          calc(20px + max(env(safe-area-inset-top, 0px), var(--vk-inset-top, 0px)))
+          calc(20px + max(env(safe-area-inset-right, 0px), var(--vk-inset-right, 0px)))
+          calc(20px + max(env(safe-area-inset-bottom, 0px), var(--vk-inset-bottom, 0px)))
+          calc(20px + max(env(safe-area-inset-left, 0px), var(--vk-inset-left, 0px)));
         background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%);
         color: #ffffff;
         font-family: "Rubik", "Segoe UI", system-ui, sans-serif;

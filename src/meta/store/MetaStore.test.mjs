@@ -12,15 +12,12 @@ import {
 } from '../defaults.ts';
 import {
   ACHIEVEMENT_DEFS,
-  CHESTS,
-  FREE_CHEST_COOLDOWN_MS,
   SHOP_CARDS_COUNT,
   SHOP_REFRESH_MS,
   TANK_UPGRADE_COSTS,
   WEAPON_UPGRADE_COSTS,
   xpForPlayerLevel,
 } from '../config/index.ts';
-import { DAILY_BONUS_CHEST_REWARD } from '../missionsConfig.ts';
 import {
   applyTankCards,
   claimProgressReward as claimProgressRewardLogic,
@@ -30,6 +27,8 @@ import {
   buyShopCard as buyShopCardLogic,
 } from '../logic/rewards.ts';
 import { getLocalDateString } from '../logic/missions.ts';
+import { MAX_PENDING_CHESTS } from '../lootConfig.ts';
+import { TANK_IDS } from '../types.ts';
 import { StorageService } from '../storage/StorageService.ts';
 import { parseProgress, parseSettings } from '../storage/serialization.ts';
 
@@ -452,7 +451,7 @@ test('updateSettings: soundMuted сохраняется через storage и п
   assert.equal(parseSettings(local.getItem('game_settings')).soundMuted, false);
 });
 
-test('applyBattleResult: победа и поражение обновляют state, мету и сохраняют прогресс', async () => {
+test('applyBattleResult: победа (с Базовым сундуком) и поражение обновляют state, мету и сохраняют прогресс', async () => {
   const { store, storage } = await createReadyStore({ now: 20_000 });
   const savesAtStart = storage.state.saveProgressCalls.length;
   const events = [];
@@ -463,7 +462,13 @@ test('applyBattleResult: победа и поражение обновляют s
   const afterWin = store.getState().progress;
   assert.equal(winSummary.outcome, 'win');
   assert.ok(winSummary.coins > 0);
-  assert.equal(afterWin.coins, before.coins + winSummary.coins);
+  assert.ok(winSummary.chest);
+  assert.equal(winSummary.chest.baseTier, 'basic');
+  assert.equal(winSummary.chest.source, 'battle');
+  assert.ok(winSummary.chest.loot.length > 0);
+  const chestCoins = afterWin.coins - before.coins - winSummary.coins;
+  assert.ok(chestCoins > 0, 'Базовый сундук добавил монеты');
+  assert.equal(afterWin.coins, before.coins + winSummary.coins + chestCoins);
   assert.equal(afterWin.winStreak, 1);
   assert.equal(afterWin.currentCampaignLevel, 2);
   assert.equal(afterWin.maxCompletedLevel, 1);
@@ -472,7 +477,7 @@ test('applyBattleResult: победа и поражение обновляют s
   assert.equal(afterWin.records.level_1, 100);
   assert.equal(afterWin.meta.lifetimeStats.wins, 1);
   assert.equal(afterWin.meta.lifetimeStats.maxWinStreak, 1);
-  assert.equal(afterWin.meta.lifetimeStats.totalCoinsEarned, winSummary.coins);
+  assert.equal(afterWin.meta.lifetimeStats.totalCoinsEarned, winSummary.coins + chestCoins);
   assert.equal(afterWin.meta.trophies, 25);
   assert.equal(afterWin.meta.leagueIndex, 0);
   assert.equal(afterWin.meta.dailyMissions.length, 3);
@@ -485,58 +490,54 @@ test('applyBattleResult: победа и поражение обновляют s
     makeStats({ outcome: 'win', level: 1 }),
     20_000,
   );
-  assert.deepEqual(winSummary, expectedWin.summary);
+  const { chest: _chest, ...baseSummary } = winSummary;
+  assert.deepEqual(baseSummary, expectedWin.summary);
   assert.equal(afterWin.playerLevel, expectedWin.progress.playerLevel);
   assert.equal(afterWin.playerXp, expectedWin.progress.playerXp);
-  assert.equal(afterWin.parts, expectedWin.progress.parts);
-  assert.equal(afterWin.coins, expectedWin.progress.coins);
+  assert.ok(afterWin.parts >= expectedWin.progress.parts);
+  assert.equal(afterWin.coins, expectedWin.progress.coins + chestCoins);
 
   const loseSummary = store.applyBattleResult(makeStats({ outcome: 'lose', level: 2 }));
   const afterLose = store.getState().progress;
   assert.equal(loseSummary.outcome, 'lose');
+  assert.equal(loseSummary.chest, undefined);
   assert.ok(loseSummary.coins > 0);
   assert.equal(afterLose.winStreak, 0);
   assert.equal(afterLose.currentCampaignLevel, 2);
   assert.equal(afterLose.maxCompletedLevel, 1);
   assert.equal(afterLose.chestWinsProgress, 1);
   assert.equal(afterLose.meta.lifetimeStats.wins, 1);
-  assert.equal(afterLose.meta.lifetimeStats.totalCoinsEarned, winSummary.coins + loseSummary.coins);
+  assert.equal(
+    afterLose.meta.lifetimeStats.totalCoinsEarned,
+    winSummary.coins + chestCoins + loseSummary.coins,
+  );
   assert.equal(afterLose.meta.trophies, 25);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 2);
   assert.equal(events.length, 2);
 });
 
-test('openChest: battle/free/heroic, недоступные сундуки возвращают null без изменений', async () => {
-  const { store, storage, setNow } = await createReadyStore({ now: 1000, rng: seededRng(11) });
+test('openChestTier/buyChest/claimNextPendingChest: недоступные действия возвращают null без изменений', async () => {
+  const { store, storage } = await createReadyStore({ now: 1000, rng: seededRng(11) });
   const savesAtStart = storage.state.saveProgressCalls.length;
 
   const before = store.getState();
-  assert.equal(store.openChest('map'), null);
-  assert.equal(store.openChest('heroic'), null);
+  assert.equal(store.buyChest('rare', 'coins'), null);
+  assert.equal(store.buyChest('epic', 'gems'), null);
+  assert.equal(store.claimNextPendingChest(), null);
   assert.equal(store.getState(), before);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart);
 
-  const battle = store.openChest('battle');
+  const battle = store.openChestTier('basic', 'battle');
   assert.ok(battle);
-  assert.equal(battle.kind, 'battle');
-  assert.equal(battle.loot.length, 3);
+  assert.equal(battle.baseTier, 'basic');
+  assert.equal(battle.source, 'battle');
+  assert.ok(battle.loot.length > 0);
   assert.ok(store.getState().progress.coins > 0);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
   assert.deepEqual(storage.state.saveProgressCalls.at(-1), store.getState().progress);
-
-  const free = store.openChest('free');
-  assert.ok(free);
-  assert.equal(free.kind, 'free');
-  assert.equal(free.loot.length, 3);
-  const afterFree = store.getState();
-  assert.equal(store.openChest('free'), null);
-  assert.equal(store.getState(), afterFree);
-
-  setNow(1000 + FREE_CHEST_COOLDOWN_MS);
-  assert.ok(store.openChest('free'));
 });
 
-test('openChest: heroic/epic списывают кристаллы', async () => {
+test('buyChest: списывает кристаллы/монеты и отказывает при нехватке', async () => {
   const progress = createDefaultProgress();
   progress.gems = 25;
   const { store, storage } = await createReadyStore({
@@ -546,14 +547,17 @@ test('openChest: heroic/epic списывают кристаллы', async () =>
   });
   const savesAtStart = storage.state.saveProgressCalls.length;
 
-  const heroic = store.openChest('heroic');
-  assert.ok(heroic);
-  assert.equal(store.getState().progress.gems, 25 - CHESTS.heroic.gemCost);
+  const epic = store.buyChest('epic', 'gems');
+  assert.ok(epic);
+  assert.equal(epic.source, 'shop');
+  assert.equal(store.getState().progress.gems, 5);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 
-  const beforeEpic = store.getState();
-  assert.equal(store.openChest('epic'), null);
-  assert.equal(store.getState(), beforeEpic);
+  const beforeNext = store.getState();
+  assert.equal(store.buyChest('epic', 'gems'), null);
+  assert.equal(store.getState(), beforeNext);
+  assert.equal(store.buyChest('rare', 'coins'), null);
+  assert.equal(store.getState(), beforeNext);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 });
 
@@ -675,13 +679,12 @@ test('selectTank/selectWeapon: валидность танка, принадле
   assert.equal(ready2.store.getState(), beforeUnknown);
 });
 
-test('claimProgressReward: награда выдаётся один раз, сундук на 5 уровне', async () => {
+test('claimProgressReward: награда выдаётся один раз, сундук на 5 уровне в pending', async () => {
   const progress = createDefaultProgress();
-  progress.playerLevel = 5;
-  const fixedRng = () => 0.5;
+  progress.playerLevel = 20;
   const { store, storage } = await createReadyStore({
     storageOptions: { progress },
-    rng: fixedRng,
+    rng: () => 0.5,
   });
   const savesAtStart = storage.state.saveProgressCalls.length;
 
@@ -694,17 +697,28 @@ test('claimProgressReward: награда выдаётся один раз, су
   const after = store.getState();
   assert.equal(store.claimProgressReward(1), false);
   assert.equal(store.getState(), after);
-  assert.equal(store.claimProgressReward(6), false);
-  assert.equal(store.claimProgressReward(999), false);
 
   const beforeChest = store.getState().progress;
   assert.equal(store.claimProgressReward(5), true);
-  assert.ok(store.getState().progress.claimedProgressLevels.includes(5));
+  const afterChest = store.getState().progress;
+  assert.ok(afterChest.claimedProgressLevels.includes(5));
+  assert.deepEqual(afterChest.pendingChests, ['basic']);
+  assert.equal(afterChest.coins, beforeChest.coins);
+  assert.equal(afterChest.parts, beforeChest.parts);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 2);
 
-  const expected = claimProgressRewardLogic(beforeChest, 5, fixedRng);
+  const expected = claimProgressRewardLogic(beforeChest, 5);
   assert.equal(expected.ok, true);
-  assert.deepEqual(store.getState().progress, expected.progress);
+  assert.deepEqual(
+    { ...afterChest, pendingChests: beforeChest.pendingChests },
+    expected.progress,
+  );
+
+  // Уровни 10/15/20 выдают rare/epic/legendary в очередь.
+  for (const [level, tier] of [[10, 'rare'], [15, 'epic'], [20, 'legendary']]) {
+    assert.equal(store.claimProgressReward(level), true, `уровень ${level}`);
+    assert.ok(store.getState().progress.pendingChests.includes(tier));
+  }
 });
 
 test('claimAchievement: выдача награды только при выполненной цели и один раз', async () => {
@@ -885,7 +899,8 @@ test('ошибки сохранения не ломают store: state обно�
 
     const summary = store.applyBattleResult(makeStats({ outcome: 'win', level: 1 }));
     assert.ok(summary.coins > 0);
-    assert.equal(store.getState().progress.coins, summary.coins);
+    assert.ok(summary.chest);
+    assert.ok(store.getState().progress.coins > summary.coins, 'к монетам боя добавлен Базовый сундук');
 
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(capture.messages.some((message) => message.includes('saveSettings failed')));
@@ -939,6 +954,7 @@ test('интеграция с StorageService: init, debounce/flush настро�
 
   // бой сохраняет прогресс; новое хранилище видит актуальные данные
   const summary = store.applyBattleResult(makeStats({ outcome: 'win', level: 1 }));
+  const coinsAfterBattle = store.getState().progress.coins;
   await storage.flush();
   const reloadedStorage = new StorageService({
     isVk: false,
@@ -954,7 +970,8 @@ test('интеграция с StorageService: init, debounce/flush настро�
   await reloaded.init();
   assert.equal(reloaded.getState().settings.musicVolume, 0.4);
   assert.equal(reloaded.getState().settings.language, 'en');
-  assert.equal(reloaded.getState().progress.coins, summary.coins);
+  assert.ok(coinsAfterBattle > summary.coins);
+  assert.equal(reloaded.getState().progress.coins, coinsAfterBattle);
   assert.equal(reloaded.getState().progress.maxCompletedLevel, 1);
 
   // сброс через реальный storage
@@ -1101,7 +1118,7 @@ test('rerollMission: 1 раз в день заменяет незавершён�
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 });
 
-test('applyBattleResult: завершает миссии, копит lifetimeStats и меняет трофеи', async () => {
+test('applyBattleResult: завершает миссии, копит lifetimeStats, открывает сундук и меняет трофеи', async () => {
   const now = localDay(2026, 2, 7);
   const progress = makeTodayProgress(now, {
     dailyMissions: [
@@ -1122,7 +1139,10 @@ test('applyBattleResult: завершает миссии, копит lifetimeSta
   const after = store.getState().progress;
 
   assert.equal(summary.outcome, 'win');
-  assert.equal(after.coins, before.coins + summary.coins);
+  assert.ok(summary.chest);
+  assert.equal(summary.chest.tier, 'basic');
+  const chestCoins = after.coins - before.coins - summary.coins;
+  assert.equal(after.coins, before.coins + summary.coins + chestCoins);
   assert.equal(summary.coins, 60); // 1 уровень, без босса/серии/Мародёра
   for (const id of ['play2', 'win2', 'win_hp50']) {
     const mission = after.meta.dailyMissions.find((m) => m.id === id);
@@ -1143,7 +1163,7 @@ test('applyBattleResult: завершает миссии, копит lifetimeSta
   assert.equal(after.meta.lifetimeStats.directHits, 6);
   assert.equal(after.meta.lifetimeStats.clutchWins, 0);
   assert.equal(after.meta.lifetimeStats.tanksBought, 1);
-  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, summary.coins);
+  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, summary.coins + chestCoins);
   assert.equal(after.meta.trophies, 25);
   assert.equal(after.meta.leagueIndex, 0);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
@@ -1152,6 +1172,7 @@ test('applyBattleResult: завершает миссии, копит lifetimeSta
   const second = store.applyBattleResult(makeFullStats({ hpPercentAtEnd: 10 }));
   const afterSecond = store.getState().progress;
   assert.equal(second.winStreak, 2);
+  assert.ok(second.chest);
   assert.equal(afterSecond.meta.trophies, 55);
   assert.equal(afterSecond.meta.lifetimeStats.wins, 2);
   assert.equal(afterSecond.meta.lifetimeStats.clutchWins, 1);
@@ -1186,8 +1207,10 @@ test('applyBattleResult: Мародёр умножает монеты, а 3 ур
   const after = store.getState().progress;
 
   assert.equal(summary.coins, Math.round(60 * 1.2));
-  assert.equal(after.coins, before.coins + summary.coins);
-  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, summary.coins);
+  const chestCoins = after.coins - before.coins - summary.coins;
+  assert.ok(chestCoins > 0);
+  assert.equal(after.coins, before.coins + summary.coins + chestCoins);
+  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, summary.coins + chestCoins);
   assert.equal(summary.xpLeveledUp, true);
   assert.equal(summary.newPlayerLevel, 3);
   assert.equal(after.playerLevel, 3);
@@ -1396,7 +1419,7 @@ test('claimMission: награда миссии, XP/уровень, lifetime м�
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 });
 
-test('claimDailyBonusChest: 3/3 выдаёт награду один раз и учитывает монеты в lifetimeStats', async () => {
+test('claimDailyBonusChest: 3/3 кладёт Редкий сундук в очередь один раз', async () => {
   const now = localDay(2026, 3, 4);
   const progress = makeTodayProgress(now, {
     dailyMissions: [
@@ -1415,14 +1438,12 @@ test('claimDailyBonusChest: 3/3 выдаёт награду один раз и �
 
   assert.equal(store.claimDailyBonusChest(), true);
   const after = store.getState().progress;
-  assert.equal(after.coins, before.coins + DAILY_BONUS_CHEST_REWARD.coins);
-  assert.equal(after.parts, before.parts + DAILY_BONUS_CHEST_REWARD.parts);
-  assert.equal(after.gems, before.gems + DAILY_BONUS_CHEST_REWARD.gems);
+  assert.equal(after.coins, before.coins);
+  assert.equal(after.parts, before.parts);
+  assert.equal(after.gems, before.gems);
   assert.equal(after.meta.dailyBonusChestClaimed, true);
-  assert.equal(
-    after.meta.lifetimeStats.totalCoinsEarned,
-    DAILY_BONUS_CHEST_REWARD.coins,
-  );
+  assert.deepEqual(after.pendingChests, ['rare']);
+  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, before.meta.lifetimeStats.totalCoinsEarned);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 
   const stateAfter = store.getState();
@@ -1445,7 +1466,8 @@ test('claimLoginReward: день 1, монеты в lifetimeStats, повтор�
   const first = store.claimLoginReward();
   assert.equal(first.ok, true);
   assert.equal(first.reward.day, 1);
-  assert.equal(first.loot, undefined);
+  assert.equal(first.chestTier, undefined);
+  assert.equal('loot' in first, false);
   const after = store.getState().progress;
   assert.equal(after.coins, before.coins + 200);
   assert.equal(after.meta.lifetimeStats.totalCoinsEarned, 200);
@@ -1459,7 +1481,7 @@ test('claimLoginReward: день 1, монеты в lifetimeStats, повтор�
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 });
 
-test('claimLoginReward: сундук дня 6 открывает лут, chests2 и монеты в lifetimeStats', async () => {
+test('claimLoginReward: день 6 кладёт Эпический сундук в очередь и не двигает chests2', async () => {
   const now = localDay(2026, 4, 10);
   const progress = makeTodayProgress(now, {
     lastLoginClaimDate: getLocalDateString(localDay(2026, 4, 9)),
@@ -1481,23 +1503,19 @@ test('claimLoginReward: сундук дня 6 открывает лут, chests2
   const result = store.claimLoginReward();
   assert.equal(result.ok, true);
   assert.equal(result.reward.day, 6);
-  assert.ok(result.loot);
-  assert.equal(result.loot.length, 3);
-  const coinsCard = result.loot[0];
-  assert.equal(coinsCard.kind, 'coins');
+  assert.equal(result.chestTier, 'epic');
+  assert.equal('loot' in result, false);
   const after = store.getState().progress;
-  assert.equal(after.coins, before.coins + coinsCard.amount);
-  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, coinsCard.amount);
+  assert.deepEqual(after.pendingChests, ['epic']);
+  assert.equal(after.coins, before.coins);
+  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, before.meta.lifetimeStats.totalCoinsEarned);
   const chests = after.meta.dailyMissions.find((m) => m.id === 'chests2');
-  assert.equal(chests.progress, 2);
-  assert.deepEqual(
-    store.drainCompletedMissions().map((m) => m.id),
-    ['chests2'],
-  );
+  assert.equal(chests.progress, 1);
+  assert.deepEqual(store.drainCompletedMissions(), []);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 });
 
-test('claimLoginReward: день 7 — эпический сундук, 25 кристаллов и аватар', async () => {
+test('claimLoginReward: день 7 — Легендарный сундук, 25 кристаллов, без лута', async () => {
   const now = localDay(2026, 4, 11);
   const progress = makeTodayProgress(now, {
     lastLoginClaimDate: getLocalDateString(localDay(2026, 4, 10)),
@@ -1520,21 +1538,16 @@ test('claimLoginReward: день 7 — эпический сундук, 25 кр�
   assert.equal(result.ok, true);
   assert.equal(result.reward.day, 7);
   assert.equal(result.reward.gems, 25);
-  assert.ok(result.loot);
-  assert.equal(result.loot.length, 3);
-  const avatarCard = result.loot[2];
-  assert.equal(avatarCard.kind, 'avatar');
+  assert.equal(result.chestTier, 'legendary');
+  assert.equal('loot' in result, false);
   const after = store.getState().progress;
   assert.equal(after.gems, before.gems + 25);
-  assert.ok(after.unlockedAvatars.includes(avatarCard.avatarId));
-  assert.equal(after.coins, before.coins + result.loot[0].amount);
-  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, result.loot[0].amount);
+  assert.deepEqual(after.pendingChests, ['legendary']);
+  assert.equal(after.coins, before.coins);
+  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, before.meta.lifetimeStats.totalCoinsEarned);
   const chests = after.meta.dailyMissions.find((m) => m.id === 'chests2');
-  assert.equal(chests.progress, 2);
-  assert.deepEqual(
-    store.drainCompletedMissions().map((m) => m.id),
-    ['chests2'],
-  );
+  assert.equal(chests.progress, 1);
+  assert.deepEqual(store.drainCompletedMissions(), []);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 });
 
@@ -1569,7 +1582,7 @@ test('claimAchievementTier: кристаллы и ступени, неизвес
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 2);
 });
 
-test('аватары: openChest с детерминированным rng выдаёт avatar-карточку, selectAvatar', async () => {
+test('аватары: openChestTier с детерминированным rng выдаёт avatar-карточку, selectAvatar', async () => {
   const now = localDay(2026, 4, 20);
   const progress = makeTodayProgress(now, {
     dailyMissions: [
@@ -1581,35 +1594,38 @@ test('аватары: openChest с детерминированным rng выд
   const { store, storage } = await createReadyStore({
     storageOptions: { progress },
     now,
-    rng: () => 0.1,
+    rng: () => 0,
   });
   const savesAtStart = storage.state.saveProgressCalls.length;
 
-  const result = store.openChest('battle');
+  const result = store.openChestTier('basic', 'battle');
   assert.ok(result);
-  assert.equal(result.loot.length, 3);
-  assert.deepEqual(result.loot[2], { kind: 'avatar', avatarId: 'gunner' });
+  const avatarCard = result.loot.find((card) => card.kind === 'avatar');
+  assert.ok(avatarCard, 'аватар выпал из Базового сундука');
+  const avatarId = avatarCard.avatarId;
   const afterOpen = store.getState().progress;
-  assert.ok(afterOpen.unlockedAvatars.includes('gunner'));
+  assert.ok(afterOpen.unlockedAvatars.includes(avatarId));
   assert.equal(afterOpen.selectedAvatarId, 'recruit');
-  assert.equal(afterOpen.meta.lifetimeStats.totalCoinsEarned, result.loot[0].amount);
+  const coinCard = result.loot.find((card) => card.kind === 'coins');
+  assert.equal(afterOpen.meta.lifetimeStats.totalCoinsEarned, coinCard.amount);
   assert.deepEqual(
     store.drainCompletedMissions().map((m) => m.id),
     ['chests2'],
   );
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
 
-  assert.equal(store.selectAvatar('gunner'), true);
-  assert.equal(store.getState().progress.selectedAvatarId, 'gunner');
+  assert.equal(store.selectAvatar(avatarId), true);
+  assert.equal(store.getState().progress.selectedAvatarId, avatarId);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 2);
 
   // Повторный выбор того же аватара не сохраняет.
-  assert.equal(store.selectAvatar('gunner'), true);
+  assert.equal(store.selectAvatar(avatarId), true);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 2);
 
   // Закрытый аватар выбрать нельзя.
   const stateBeforeLocked = store.getState();
-  assert.equal(store.selectAvatar('ace'), false);
+  const lockedId = afterOpen.unlockedAvatars.includes('ace') ? 'pilot' : 'ace';
+  assert.equal(store.selectAvatar(lockedId), false);
   assert.equal(store.getState(), stateBeforeLocked);
   assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 2);
 });
@@ -1668,6 +1684,266 @@ test('мета-действия: upgradeTank/upgradeWeapon двигают upgrad
     afterClaim.meta.lifetimeStats.totalCoinsEarned,
     beforeClaim.meta.lifetimeStats.totalCoinsEarned + 200,
   );
+});
+
+// ---------------------------------------------------------------------------
+// Спринт L2: источники сундуков в applyBattleResult
+// ---------------------------------------------------------------------------
+
+test('applyBattleResult: 4-я победа кладёт rare в pendingChests и открывает Базовый сундук', async () => {
+  const now = localDay(2026, 7, 1);
+  const progress = makeTodayProgress(
+    now,
+    {},
+    { chestWinsProgress: 3, maxCompletedLevel: 0, currentCampaignLevel: 1 },
+  );
+  const { store } = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(101),
+  });
+  const before = store.getState().progress;
+
+  const summary = store.applyBattleResult(makeStats({ outcome: 'win', level: 1 }));
+  const after = store.getState().progress;
+
+  assert.equal(summary.chestWinsProgress, 4);
+  assert.equal(summary.chestReady, true);
+  assert.ok(summary.chest);
+  assert.equal(summary.chest.baseTier, 'basic');
+  assert.equal(summary.chest.source, 'battle');
+  assert.deepEqual(after.pendingChests, ['rare']);
+  assert.equal(after.chestWinsProgress, 0);
+  const chests2 = after.meta.dailyMissions.find((mission) => mission.id === 'chests2');
+  assert.equal(chests2.progress, 1, 'Базовый сундук двигает миссию chests2');
+  const chestCoins = after.coins - before.coins - summary.coins;
+  assert.ok(chestCoins > 0);
+  assert.equal(after.meta.lifetimeStats.totalCoinsEarned, summary.coins + chestCoins);
+});
+
+test('applyBattleResult: повышение лиги кладёт эпический сундук в pendingChests', async () => {
+  const now = localDay(2026, 7, 2);
+  const progress = makeTodayProgress(
+    now,
+    { trophies: 240, leagueIndex: 1 },
+    { maxCompletedLevel: 0, currentCampaignLevel: 1 },
+  );
+  const { store } = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(102),
+  });
+
+  const summary = store.applyBattleResult(makeStats({ outcome: 'win', level: 1 }));
+  const after = store.getState().progress;
+
+  assert.ok(summary.chest);
+  assert.equal(after.meta.leagueIndex, 2);
+  assert.deepEqual(after.pendingChests, ['epic']);
+});
+
+test('applyBattleResult: первое прохождение босса даёт legendary, повторное — нет', async () => {
+  const now = localDay(2026, 7, 3);
+  const progress = makeTodayProgress(
+    now,
+    {},
+    { maxCompletedLevel: 4, currentCampaignLevel: 5 },
+  );
+  const { store } = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(103),
+  });
+
+  const first = store.applyBattleResult(makeStats({ outcome: 'win', level: 5 }));
+  assert.ok(first.chest);
+  const afterFirst = store.getState().progress;
+  assert.equal(afterFirst.maxCompletedLevel, 5);
+  assert.equal(afterFirst.pendingChests.filter((tier) => tier === 'legendary').length, 1);
+
+  const second = store.applyBattleResult(makeStats({ outcome: 'win', level: 5 }));
+  assert.ok(second.chest);
+  const afterSecond = store.getState().progress;
+  assert.equal(afterSecond.pendingChests.filter((tier) => tier === 'legendary').length, 1);
+});
+
+test('туториальный бой: applyBattleResult начисляет ровно один базовый сундук', async () => {
+  const now = localDay(2026, 8, 1);
+  const progress = makeTodayProgress(
+    now,
+    {
+      dailyMissions: [
+        { id: 'play2', progress: 0, target: 2, claimed: false },
+        { id: 'win2', progress: 0, target: 2, claimed: false },
+        { id: 'chests2', progress: 0, target: 2, claimed: false },
+      ],
+    },
+    { tutorialCompleted: false, maxCompletedLevel: 0, currentCampaignLevel: 1 },
+  );
+  const { store } = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(120),
+  });
+  const before = store.getState().progress;
+  const summary = store.applyBattleResult(makeFullStats({ outcome: 'win', level: 1 }));
+  const after = store.getState().progress;
+
+  assert.ok(summary.chest);
+  assert.equal(summary.chest.baseTier, 'basic');
+  assert.equal(summary.chest.source, 'battle');
+  assert.equal(after.pendingChests.includes('basic'), false, 'второй базовый сундук не выдаётся');
+  const chestCoins = after.coins - before.coins - summary.coins;
+  const lootCoins = summary.chest.loot
+    .filter((card) => card.kind === 'coins')
+    .reduce((sum, card) => sum + card.amount, 0);
+  assert.equal(chestCoins, lootCoins, 'монеты начислены ровно за один сундук');
+  const lootCards = summary.chest.loot
+    .filter((card) => card.kind === 'tank_cards')
+    .reduce((sum, card) => sum + card.amount, 0);
+  const cardsGained = after.tanks.avanguard.cards - before.tanks.avanguard.cards;
+  const allCardsGained = TANK_IDS.reduce(
+    (sum, tankId) => sum + (after.tanks[tankId].cards - before.tanks[tankId].cards),
+    0,
+  );
+  assert.equal(allCardsGained, lootCards);
+  assert.ok(cardsGained >= 0);
+});
+
+// ---------------------------------------------------------------------------
+// Спринт L5: при полной очереди источники открывают сундук сразу без потери
+// ---------------------------------------------------------------------------
+
+async function createStoreWithFullQueue(now, progress, rngSeed) {
+  const ready = await createReadyStore({
+    storageOptions: { progress },
+    now,
+    rng: seededRng(rngSeed),
+  });
+  for (let index = 0; index < MAX_PENDING_CHESTS; index += 1) {
+    assert.equal(ready.store.grantChest('basic', 'missions'), true);
+  }
+  assert.equal(ready.store.getState().progress.pendingChests.length, MAX_PENDING_CHESTS);
+  return ready;
+}
+
+test('полная очередь: 4-я победа сразу открывает rare и не теряет награду', async () => {
+  const now = localDay(2026, 7, 4);
+  const progress = makeTodayProgress(
+    now,
+    {},
+    { chestWinsProgress: 3, maxCompletedLevel: 0, currentCampaignLevel: 1 },
+  );
+  const { store, storage } = await createStoreWithFullQueue(now, progress, 201);
+  const before = store.getState().progress;
+  const savesBefore = storage.state.saveProgressCalls.length;
+
+  const summary = store.applyBattleResult(makeStats({ outcome: 'win', level: 1 }));
+  const after = store.getState().progress;
+
+  assert.equal(summary.chestReady, true);
+  assert.ok(summary.chest);
+  assert.equal(summary.chest.baseTier, 'basic');
+  assert.equal(after.chestWinsProgress, 0);
+  assert.equal(after.pendingChests.length, MAX_PENDING_CHESTS);
+  assert.ok(after.pendingChests.every((tier) => tier === 'basic'));
+
+  const basicChestCoins = summary.chest.loot
+    .filter((card) => card.kind === 'coins')
+    .reduce((sum, card) => sum + card.amount, 0);
+  const chestCoins = after.coins - before.coins - summary.coins;
+  assert.ok(chestCoins > basicChestCoins, 'редкий сундук тоже открылся и начислил монеты');
+  const chests2 = after.meta.dailyMissions.find((mission) => mission.id === 'chests2');
+  assert.equal(chests2.progress, 2, 'оба сундука (basic и rare) учтены в миссии');
+  assert.equal(
+    after.meta.lifetimeStats.totalCoinsEarned,
+    before.meta.lifetimeStats.totalCoinsEarned + summary.coins + chestCoins,
+  );
+  assert.equal(storage.state.saveProgressCalls.length, savesBefore + 1);
+});
+
+test('полная очередь: claimDailyBonusChest сразу открывает rare', async () => {
+  const now = localDay(2026, 7, 5);
+  const progress = makeTodayProgress(now, {
+    dailyMissions: [
+      { id: 'play2', progress: 2, target: 2, claimed: true },
+      { id: 'win2', progress: 2, target: 2, claimed: true },
+      { id: 'chests2', progress: 2, target: 2, claimed: true },
+    ],
+  });
+  const { store, storage } = await createStoreWithFullQueue(now, progress, 202);
+  const before = store.getState().progress;
+  const savesBefore = storage.state.saveProgressCalls.length;
+
+  assert.equal(store.claimDailyBonusChest(), true);
+  const after = store.getState().progress;
+
+  assert.equal(after.meta.dailyBonusChestClaimed, true);
+  assert.equal(after.pendingChests.length, MAX_PENDING_CHESTS);
+  assert.ok(after.pendingChests.every((tier) => tier === 'basic'));
+  assert.ok(after.coins > before.coins, 'монеты редкого сундука начислены сразу');
+  assert.ok(after.parts >= before.parts + 15, 'шестерёнки редкого сундука начислены сразу');
+  assert.equal(
+    after.meta.lifetimeStats.totalCoinsEarned,
+    before.meta.lifetimeStats.totalCoinsEarned + (after.coins - before.coins),
+  );
+  assert.equal(storage.state.saveProgressCalls.length, savesBefore + 1);
+});
+
+test('полная очередь: claimLoginReward день 6 сразу открывает epic', async () => {
+  const now = localDay(2026, 7, 6);
+  const progress = makeTodayProgress(now, {
+    lastLoginClaimDate: getLocalDateString(localDay(2026, 7, 5)),
+    loginStreakDay: 5,
+  });
+  const { store, storage } = await createStoreWithFullQueue(now, progress, 203);
+  const before = store.getState().progress;
+  const savesBefore = storage.state.saveProgressCalls.length;
+
+  const result = store.claimLoginReward();
+  const after = store.getState().progress;
+
+  assert.equal(result.ok, true);
+  assert.equal(result.chestTier, 'epic');
+  assert.equal(after.meta.loginStreakDay, 6);
+  assert.equal(after.pendingChests.length, MAX_PENDING_CHESTS);
+  assert.ok(after.pendingChests.every((tier) => tier === 'basic'));
+  assert.ok(after.coins >= before.coins + 700, 'монеты эпического сундука начислены сразу');
+  assert.ok(after.parts >= before.parts + 35, 'шестерёнки эпического сундука начислены сразу');
+  const chests2 = after.meta.dailyMissions.find((mission) => mission.id === 'chests2');
+  assert.equal(chests2.progress, 1, 'сундук дня 6 учитывается в миссии chest_opened');
+  assert.equal(
+    after.meta.lifetimeStats.totalCoinsEarned,
+    before.meta.lifetimeStats.totalCoinsEarned + (after.coins - before.coins),
+  );
+  assert.equal(storage.state.saveProgressCalls.length, savesBefore + 1);
+});
+
+test('полная очередь: claimProgressReward(5) сразу открывает basic', async () => {
+  const now = localDay(2026, 7, 7);
+  const progress = makeTodayProgress(now, {}, { playerLevel: 20 });
+  const { store, storage } = await createStoreWithFullQueue(now, progress, 204);
+  const before = store.getState().progress;
+  const savesBefore = storage.state.saveProgressCalls.length;
+
+  assert.equal(store.claimProgressReward(5), true);
+  const after = store.getState().progress;
+
+  assert.ok(after.claimedProgressLevels.includes(5));
+  assert.equal(after.pendingChests.length, MAX_PENDING_CHESTS);
+  assert.ok(after.pendingChests.every((tier) => tier === 'basic'));
+  assert.ok(after.coins >= before.coins + 100, 'монеты базового сундука начислены сразу');
+  assert.ok(
+    after.tanks.avanguard.cards >= before.tanks.avanguard.cards + 3,
+    'карточки avanguard из сундука начислены сразу',
+  );
+  const chests2 = after.meta.dailyMissions.find((mission) => mission.id === 'chests2');
+  assert.equal(chests2.progress, 1);
+  assert.equal(
+    after.meta.lifetimeStats.totalCoinsEarned,
+    before.meta.lifetimeStats.totalCoinsEarned + (after.coins - before.coins),
+  );
+  assert.equal(storage.state.saveProgressCalls.length, savesBefore + 1);
 });
 
 // ---------------------------------------------------------------------------
@@ -1781,4 +2057,23 @@ test('промо: resetProgress снова даёт promoSeen=false', async () =
 
   await store.resetProgress();
   assert.equal(store.getState().progress.promoSeen, false);
+});
+
+test('избранное: markFavoritePrompted сохраняет флаг один раз, resetProgress сбрасывает', async () => {
+  const { store, storage } = await createReadyStore({ now: 54_000 });
+  assert.equal(store.getState().progress.favoritePrompted, false);
+  const savesAtStart = storage.state.saveProgressCalls.length;
+
+  store.markFavoritePrompted();
+  assert.equal(store.getState().progress.favoritePrompted, true);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
+  assert.equal(storage.state.saveProgressCalls.at(-1).favoritePrompted, true);
+
+  const stateAfter = store.getState();
+  store.markFavoritePrompted();
+  assert.equal(store.getState(), stateAfter);
+  assert.equal(storage.state.saveProgressCalls.length, savesAtStart + 1);
+
+  await store.resetProgress();
+  assert.equal(store.getState().progress.favoritePrompted, false);
 });

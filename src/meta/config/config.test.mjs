@@ -9,13 +9,11 @@ import {
   BASE_BOT_HP,
   BATTLE_REWARDS,
   CAMPAIGN_TOTAL_LEVELS,
-  CHESTS,
-  CHEST_LOOT_CARDS,
+  CHEST_TIER_CONFIGS,
+  CHEST_TIERS,
   DAMAGE_SCALE,
   EARLY_LEVEL_HP_MULTIPLIERS,
   FLAT_HEAL_SCALE,
-  FREE_CHEST_BATTLES,
-  FREE_CHEST_COOLDOWN_MS,
   LEAGUES,
   LEAGUE_BOTS,
   MASTERY_BONUSES,
@@ -25,7 +23,11 @@ import {
   SHOP_CARD_CONFIGS,
   SHOP_REFRESH_BATTLES,
   SHOP_REFRESH_MS,
-  STAR_STAT_BONUS_PER_STAR,
+  SKIN_DEFS,
+  SKIN_IDS,
+  STAR_4_PERKS,
+  STAR_STAT_BONUS_BY_TRANSITION,
+  STAR_UPGRADE_STEPS,
   STARTING_UNLOCKED_TANK,
   TANK_CONFIGS,
   TANK_HP_SCALE,
@@ -71,6 +73,7 @@ test('tanks: 5 канонических танков, ключи и id согл�
     }
     assert.ok(tank.powerBase > 0);
     assert.equal(tank.starCards.length, 4);
+    assert.deepEqual([...tank.starCards], [3, 6, 12, 25], `${id}: единая кривая starCards`);
     for (let i = 1; i < tank.starCards.length; i += 1) {
       assert.ok(tank.starCards[i] > tank.starCards[i - 1], `${id}: starCards не возрастают`);
     }
@@ -174,7 +177,7 @@ test('progression: награды шкалы прогресса и XP-крива
     if (reward.kind === 'coins' || reward.kind === 'gems' || reward.kind === 'parts') {
       assert.ok(reward.amount > 0);
     } else if (reward.kind === 'chest') {
-      assert.ok(Object.hasOwn(CHESTS, reward.chestKind));
+      assert.ok(Object.hasOwn(CHEST_TIER_CONFIGS, reward.chestTier));
     } else if (reward.kind === 'unlock_tier') {
       assert.ok(reward.tier === 1 || reward.tier === 2);
     } else {
@@ -186,6 +189,19 @@ test('progression: награды шкалы прогресса и XP-крива
   assert.ok(tierUnlock);
   assert.equal(tierUnlock.level, 3);
   assert.equal(tierUnlock.tier, 2);
+
+  const chestTiers = Object.fromEntries(
+    PLAYER_PROGRESS_REWARDS.filter((reward) => reward.kind === 'chest').map((reward) => [
+      reward.level,
+      reward.chestTier,
+    ]),
+  );
+  assert.deepEqual(chestTiers, {
+    5: 'basic',
+    10: 'rare',
+    15: 'epic',
+    20: 'legendary',
+  });
 
   for (let level = 1; level <= 30; level += 1) {
     const xp = xpForPlayerLevel(level);
@@ -321,27 +337,7 @@ test('economy: стартовые значения и цены апгрейдо�
   assert.equal(getWeaponUpgradeCost(5), null);
 });
 
-test('economy: сундуки, кулдауны и цены из ТЗ', () => {
-  assert.deepEqual(Object.keys(CHESTS).sort(), ['battle', 'epic', 'free', 'heroic', 'map']);
-  assert.equal(CHESTS.free.gemCost, 0);
-  assert.equal(CHESTS.battle.gemCost, 0);
-  assert.equal(CHESTS.map.gemCost, 0);
-  assert.equal(CHESTS.heroic.gemCost, 10);
-  assert.equal(CHESTS.epic.gemCost, 20);
-  assert.equal(CHEST_LOOT_CARDS, 3);
-
-  for (const [kind, chest] of Object.entries(CHESTS)) {
-    assert.equal(chest.kind, kind);
-    assert.ok(chest.name.length > 0 && chest.description.length > 0);
-    for (const field of ['coins', 'tankCards', 'parts', 'weaponCards']) {
-      const range = chest[field];
-      assert.ok(range.min > 0, `${kind}.${field}.min <= 0`);
-      assert.ok(range.max >= range.min, `${kind}.${field}.max < min`);
-    }
-  }
-
-  assert.equal(FREE_CHEST_COOLDOWN_MS, 4 * 60 * 60 * 1000);
-  assert.equal(FREE_CHEST_BATTLES, 3);
+test('economy: витрина карточек, цены и характеристики тиров сундуков', () => {
   assert.equal(SHOP_REFRESH_MS, 15 * 60 * 1000);
   assert.equal(SHOP_REFRESH_BATTLES, 3);
   assert.equal(SHOP_CARDS_COUNT, 3);
@@ -361,10 +357,17 @@ test('economy: винстрик, звёзды, лиги и боты', () => {
     { minStreak: 5, multiplier: 1.5 },
   ]);
 
-  assert.equal(STAR_STAT_BONUS_PER_STAR, 0.1);
+  assert.deepEqual([...STAR_STAT_BONUS_BY_TRANSITION], [0.12, 0.15, 0.18, 0.2]);
+  assert.deepEqual(
+    STAR_UPGRADE_STEPS.map((step) => [step.cards, step.coins]),
+    [[3, 300], [6, 700], [12, 1500], [25, 3000]],
+  );
   assert.equal(getStarStatMultiplier(1), 1);
-  assert.equal(getStarStatMultiplier(5), 1.4);
-  assert.equal(getStarStatMultiplier(99), 1.4);
+  assert.equal(getStarStatMultiplier(2), 1.12);
+  assert.equal(getStarStatMultiplier(3), 1.27);
+  assert.equal(getStarStatMultiplier(4), 1.45);
+  assert.equal(getStarStatMultiplier(5), 1.65);
+  assert.equal(getStarStatMultiplier(99), 1.65);
   assert.equal(getStarStatMultiplier(0), 1);
 
   assert.deepEqual(
@@ -415,5 +418,44 @@ test('achievements: 4 достижения с целями, метриками �
     for (const value of rewardValues) {
       assert.ok(value > 0, `${def.id}: награда <= 0`);
     }
+  }
+});
+
+test('lootConfig: 4 тира сундуков, скины и перки 4★ согласованы', () => {
+  assert.deepEqual([...CHEST_TIERS], ['basic', 'rare', 'epic', 'legendary']);
+  assert.deepEqual(Object.keys(CHEST_TIER_CONFIGS).sort(), [...CHEST_TIERS].sort());
+  for (const tier of CHEST_TIERS) {
+    const config = CHEST_TIER_CONFIGS[tier];
+    assert.equal(config.tier, tier);
+    assert.ok(config.name.length > 0 && config.description.length > 0);
+    assert.match(config.color, /^#[0-9a-f]{6}$/i);
+    assert.match(config.glowColor, /^#[0-9a-f]{6}$/i);
+    assert.ok(config.coins.min > 0 && config.coins.max >= config.coins.min);
+    assert.ok(config.parts.max >= config.parts.min);
+    assert.ok(config.cardDrops.length > 0);
+    for (const rule of config.cardDrops) {
+      assert.ok(rule.rarities.length > 0);
+      assert.ok(rule.min > 0 && rule.max >= rule.min);
+      assert.ok(rule.chance > 0 && rule.chance <= 1);
+    }
+    assert.ok(config.skinChance >= 0 && config.skinChance <= 1);
+    assert.ok(config.avatarChance >= 0 && config.avatarChance <= 1);
+  }
+  assert.equal(CHEST_TIER_CONFIGS.basic.coinPrice, 250);
+  assert.equal(CHEST_TIER_CONFIGS.rare.coinPrice, 800);
+  assert.equal(CHEST_TIER_CONFIGS.rare.gemPrice, 10);
+  assert.equal(CHEST_TIER_CONFIGS.epic.gemPrice, 20);
+  assert.equal(CHEST_TIER_CONFIGS.legendary.gemPrice, 45);
+  assert.equal(CHEST_TIER_CONFIGS.legendary.instantUnlockChance, 0.5);
+  assert.equal(CHEST_TIER_CONFIGS.basic.instantUnlockChance, undefined);
+
+  assert.deepEqual([...SKIN_IDS], ['default', 'camo', 'neon', 'golden']);
+  assert.deepEqual(SKIN_DEFS.map((def) => def.id), [...SKIN_IDS]);
+  for (const def of SKIN_DEFS) {
+    assert.ok(def.name.length > 0 && def.description.length > 0);
+  }
+  assert.equal(Object.keys(STAR_4_PERKS).length, 5);
+  for (const perk of Object.values(STAR_4_PERKS)) {
+    assert.ok(perk.value > 0 && perk.label.length > 0);
   }
 });

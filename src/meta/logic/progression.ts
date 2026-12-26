@@ -27,11 +27,20 @@ import {
 import type { LeagueId } from '../config/economy.ts';
 import type { MasteryBonus } from '../config/progression.ts';
 import { TANK_HP_SCALE } from '../config/balance.ts';
-import { applyChestLoot, generateChestLoot } from './rewards.ts';
+import {
+  OVERFLOW_COINS_PER_CARD,
+  STAR_4_PERKS,
+  STAR_UPGRADE_STEPS,
+  UNIT_RARITY_UNLOCK_CARDS,
+  getTankUnitRarity,
+} from '../lootConfig.ts';
+import type { Star4Perk } from '../lootConfig.ts';
+import { unlockSkin } from './skins.ts';
 import type {
   AchievementProgress,
   BattleModifiers,
   GameProgress,
+  TankId,
   TankProgress,
 } from '../types.ts';
 
@@ -312,8 +321,25 @@ export function getPowerRating(tankId: string, progress: GameProgress): number {
 }
 
 // ---------------------------------------------------------------------------
-// Звёзды из карточек
+// Карточки, ручные звёзды и открытие танков карточками
 // ---------------------------------------------------------------------------
+
+export interface StarUpgradeInfo {
+  stars: number;
+  cards: number;
+  cardsRequired: number | null;
+  coinsCost: number | null;
+  canUpgrade: boolean;
+  isMax: boolean;
+  perk: Star4Perk | null;
+}
+
+export interface TankCardUnlockInfo {
+  cards: number;
+  required: number;
+  canUnlock: boolean;
+  isLocked: boolean;
+}
 
 /** Текущие карточки и требование для следующей звезды; required=null на 5★. */
 export function getStarProgress(tankId: string, progress: GameProgress): StarProgress {
@@ -326,17 +352,18 @@ export function getStarProgress(tankId: string, progress: GameProgress): StarPro
   if (stars >= MAX_TANK_STARS) {
     return { current: 0, required: null };
   }
-  const required = config.starCards[stars - 1];
-  if (required === undefined || required <= 0) {
+  const step = STAR_UPGRADE_STEPS[stars - 1];
+  if (!step || step.cards <= 0) {
     return { current: 0, required: null };
   }
   const cards = toNonNegativeInt(finiteOr(tank.cards, 0));
-  return { current: Math.min(cards, required), required };
+  return { current: Math.min(cards, step.cards), required: step.cards };
 }
 
 /**
- * Начисляет карточки танку и автоматически повышает звёзды (до 5★),
- * вычитая нужное число карточек за каждую звезду. На 5★ лишние карточки обнуляются.
+ * Начисляет карточки танку БЕЗ автоматического повышения звёзд.
+ * Карточки копятся и у закрытых танков; на 5★ все пришедшие карточки
+ * сразу конвертируются в монеты по OVERFLOW_COINS_PER_CARD[rarity], cards остаётся 0.
  */
 export function applyTankCards(
   progress: GameProgress,
@@ -349,23 +376,135 @@ export function applyTankCards(
   if (!config || !tank || add <= 0) {
     return progress;
   }
-  let stars = getTankStars(tank);
+  const stars = getTankStars(tank);
   if (stars >= MAX_TANK_STARS) {
-    return tank.cards === 0 ? progress : withUpdatedTank(progress, tankId, { cards: 0 });
+    const rarity = getTankUnitRarity(tankId);
+    const coinsGain = add * OVERFLOW_COINS_PER_CARD[rarity];
+    return {
+      ...progress,
+      coins: progress.coins + coinsGain,
+      tanks: {
+        ...progress.tanks,
+        [tankId]: { ...tank, cards: 0 },
+      },
+    };
   }
-  let cards = toNonNegativeInt(finiteOr(tank.cards, 0)) + add;
-  while (stars < MAX_TANK_STARS) {
-    const required = config.starCards[stars - 1];
-    if (required === undefined || required <= 0 || cards < required) {
-      break;
-    }
-    cards -= required;
-    stars += 1;
+  const cards = toNonNegativeInt(finiteOr(tank.cards, 0)) + add;
+  return withUpdatedTank(progress, tankId, { cards });
+}
+
+/** Сводка ручного апгрейда звезды: карточки/монеты/перк 4★ и доступность. */
+export function getStarUpgradeInfo(tankId: string, progress: GameProgress): StarUpgradeInfo {
+  const config = getTankConfig(tankId);
+  const tank = getTankProgress(progress, tankId);
+  if (!config || !tank) {
+    return {
+      stars: 1,
+      cards: 0,
+      cardsRequired: null,
+      coinsCost: null,
+      canUpgrade: false,
+      isMax: false,
+      perk: null,
+    };
   }
-  if (stars >= MAX_TANK_STARS) {
-    cards = 0;
+  const stars = getTankStars(tank);
+  const isMax = stars >= MAX_TANK_STARS;
+  const step = isMax ? undefined : STAR_UPGRADE_STEPS[stars - 1];
+  const cards = toNonNegativeInt(finiteOr(tank.cards, 0));
+  const cardsRequired = step ? step.cards : null;
+  const coinsCost = step ? step.coins : null;
+  const canUpgrade =
+    tank.unlocked &&
+    !isMax &&
+    step !== undefined &&
+    cards >= step.cards &&
+    progress.coins >= step.coins;
+  const perk = stars >= 4 ? (STAR_4_PERKS[tankId as TankId] ?? null) : null;
+  return {
+    stars,
+    cards,
+    cardsRequired,
+    coinsCost,
+    canUpgrade,
+    isMax,
+    perk,
+  };
+}
+
+export function canUpgradeTankStar(progress: GameProgress, tankId: string): boolean {
+  return getStarUpgradeInfo(tankId, progress).canUpgrade;
+}
+
+/**
+ * Ручное повышение звезды: списывает карточки и монеты, повышает stars на 1.
+ * На 5★ гарантированно открывает скин 'golden'.
+ */
+export function applyTankStarUpgrade(
+  progress: GameProgress,
+  tankId: string,
+): { progress: GameProgress; ok: boolean } {
+  const info = getStarUpgradeInfo(tankId, progress);
+  const tank = getTankProgress(progress, tankId);
+  if (!info.canUpgrade || !tank || info.cardsRequired === null || info.coinsCost === null) {
+    return { progress, ok: false };
   }
-  return withUpdatedTank(progress, tankId, { stars, cards });
+  const nextStars = Math.min(MAX_TANK_STARS, info.stars + 1);
+  const nextTanks = withUpdatedTank(progress, tankId, {
+    stars: nextStars,
+    cards: Math.max(0, toNonNegativeInt(finiteOr(tank.cards, 0)) - info.cardsRequired),
+  });
+  let next: GameProgress = {
+    ...nextTanks,
+    coins: progress.coins - info.coinsCost,
+  };
+  if (nextStars >= MAX_TANK_STARS) {
+    next = unlockSkin(next, tankId, 'golden').progress;
+  }
+  next = updateAchievementsFromProgress(next);
+  return { progress: next, ok: true };
+}
+
+/** Условия открытия закрытого танка карточками (required = UNIT_RARITY_UNLOCK_CARDS[rarity]). */
+export function getTankCardUnlockInfo(
+  tankId: string,
+  progress: GameProgress,
+): TankCardUnlockInfo {
+  const config = getTankConfig(tankId);
+  const tank = getTankProgress(progress, tankId);
+  if (!config || !tank) {
+    return { cards: 0, required: 0, canUnlock: false, isLocked: false };
+  }
+  const required = UNIT_RARITY_UNLOCK_CARDS[getTankUnitRarity(tankId)];
+  const cards = toNonNegativeInt(finiteOr(tank.cards, 0));
+  const isLocked = !tank.unlocked;
+  return {
+    cards,
+    required,
+    canUnlock: isLocked && required > 0 && cards >= required,
+    isLocked,
+  };
+}
+
+export function canUnlockTankWithCards(progress: GameProgress, tankId: string): boolean {
+  return getTankCardUnlockInfo(tankId, progress).canUnlock;
+}
+
+/** Открывает танк карточками: списывает required карточек и ставит unlocked=true. */
+export function applyTankUnlockWithCards(
+  progress: GameProgress,
+  tankId: string,
+): { progress: GameProgress; ok: boolean } {
+  const info = getTankCardUnlockInfo(tankId, progress);
+  const tank = getTankProgress(progress, tankId);
+  if (!info.canUnlock || !tank) {
+    return { progress, ok: false };
+  }
+  const unlocked = withUpdatedTank(progress, tankId, {
+    unlocked: true,
+    cards: Math.max(0, toNonNegativeInt(finiteOr(tank.cards, 0)) - info.required),
+  });
+  return { progress: updateAchievementsFromProgress(unlocked), ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -604,13 +743,12 @@ export function getClaimableProgressLevels(progress: GameProgress): number[] {
 }
 
 /**
- * Забирает награду уровня: валюту, сундук (через generateChestLoot + applyChestLoot)
- * или отметку unlock_tier (доступ к Тиру II уже определяется по playerLevel).
+ * Забирает награду уровня: валюту или отметку в claimedProgressLevels.
+ * Сундук (kind === 'chest') и unlock_tier выдаёт MetaStore / уровень игрока.
  */
 export function claimProgressReward(
   progress: GameProgress,
   level: number,
-  rng: () => number = Math.random,
 ): { progress: GameProgress; ok: boolean } {
   if (getProgressRewardState(progress, level) !== 'available') {
     return { progress, ok: false };
@@ -629,10 +767,6 @@ export function claimProgressReward(
     } else {
       next.parts = progress.parts + amount;
     }
-  } else if (reward.kind === 'chest') {
-    const chestKind = reward.chestKind ?? 'battle';
-    const loot = generateChestLoot(chestKind, progress, rng);
-    next = applyChestLoot(next, loot);
   }
   const claimed = [...progress.claimedProgressLevels, level].sort((a, b) => a - b);
   next = { ...next, claimedProgressLevels: claimed };
@@ -829,7 +963,7 @@ export function getBattleModifiers(progress: GameProgress): BattleModifiers {
   const config = getTankConfig(tankId) ?? TANK_CONFIGS[FALLBACK_TANK_ID];
   const stats = calculateTankStats(tankId, progress);
   const mastery = getMasteryMultipliers(tankId, progress);
-  return {
+  const modifiers: BattleModifiers = {
     ...DEFAULT_BATTLE_MODIFIERS,
     hpMultiplier: Math.max(1, roundTo(stats.hp / config.baseStats.hp, 4)),
     damageMultiplier: Math.max(1, roundTo(stats.damage / config.baseStats.damage, 4)),
@@ -837,4 +971,36 @@ export function getBattleModifiers(progress: GameProgress): BattleModifiers {
     aimLengthMultiplier: Math.max(1, roundTo(mastery.aimLength, 4)),
     goldenSkin: mastery.goldenSkin,
   };
+  const selectedTank = getTankProgress(progress, tankId);
+  const stars = selectedTank ? getTankStars(selectedTank) : 1;
+  const perk = stars >= 4 ? (STAR_4_PERKS[tankId as TankId] ?? null) : null;
+  if (perk) {
+    switch (perk.kind) {
+      case 'critChance':
+        modifiers.critChance = roundTo(clamp(modifiers.critChance + perk.value, 0, 1), 4);
+        break;
+      case 'incomingDamage':
+        modifiers.incomingDamageMultiplier = roundTo(
+          modifiers.incomingDamageMultiplier * (1 - perk.value),
+          4,
+        );
+        break;
+      case 'explosionDamage':
+        modifiers.explosionDamageMultiplier = roundTo(
+          modifiers.explosionDamageMultiplier * (1 + perk.value),
+          4,
+        );
+        break;
+      case 'damage':
+        modifiers.damageMultiplier = roundTo(modifiers.damageMultiplier * (1 + perk.value), 4);
+        break;
+      case 'aimLength':
+        modifiers.aimLengthMultiplier = roundTo(
+          modifiers.aimLengthMultiplier * (1 + perk.value),
+          4,
+        );
+        break;
+    }
+  }
+  return modifiers;
 }

@@ -1265,6 +1265,13 @@ export function mountProgressionTab(container: HTMLElement, ctx: ScreenContext):
     if (!ctx.store.claimProgressReward(level)) {
       return;
     }
+    if (reward?.kind === 'chest') {
+      ctx.toast(
+        tr(`Сундук за уровень ${level} получен!`, `Chest for level ${level} received!`),
+      );
+      ctx.openPendingChest();
+      return;
+    }
     ctx.toast(
       tr(
         `Награда за ур. ${level} получена: ${reward?.label ?? 'награда'}`,

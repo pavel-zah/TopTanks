@@ -17,8 +17,8 @@ import {
 import type { CurrencyKind, CurrencyPillHandle } from '../index';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
 import { getCampaignBiomeIndex, getTankConfig } from '../../../meta/config/index.ts';
-import { getBattleModifiers } from '../../../meta/logic/progression.ts';
-import type { GameProgress } from '../../../meta/types.ts';
+import { getSelectedSkinId } from '../../../meta/logic/skins.ts';
+import type { GameProgress, SkinId } from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
 import {
   mountBattleExtras,
@@ -107,12 +107,12 @@ const NEAR_HILLS_SVG = `
   <rect class="tt-hub__base-light" x="1052" y="196" width="9" height="8" rx="1.5"/>
 </svg>`;
 
-function resolveGoldenSkin(progress: GameProgress): boolean {
+function resolveSelectedSkin(progress: GameProgress): SkinId {
   try {
-    return getBattleModifiers(progress).goldenSkin;
+    return getSelectedSkinId(progress, progress.selectedTankId);
   } catch (error) {
-    console.error('[Hub] getBattleModifiers failed', error);
-    return false;
+    console.error('[Hub] getSelectedSkinId failed', error);
+    return 'default';
   }
 }
 
@@ -169,7 +169,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let lastSoundMuted = ctx.store.getState().settings.soundMuted;
   let lastBiome = getCampaignBiomeIndex(lastProgress.currentCampaignLevel);
   let lastTankId = lastProgress.selectedTankId;
-  let lastGoldenSkin = resolveGoldenSkin(lastProgress);
+  let lastSkin: SkinId = resolveSelectedSkin(lastProgress);
   let fireTimer: number | null = null;
 
   const currencyValues: Record<CurrencyKind, number> = {
@@ -458,10 +458,10 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   // --- Танк: отрисовка и клик-микроанимация ---------------------------------
 
-  function renderTank(progress: GameProgress, golden: boolean): void {
+  function renderTank(progress: GameProgress, skin: SkinId): void {
     clear(tankIdle);
     tankIdle.append(
-      tankSvg(progress.selectedTankId, { width: HUB_TANK_SVG_WIDTH, golden }),
+      tankSvg(progress.selectedTankId, { width: HUB_TANK_SVG_WIDTH, skin }),
     );
     const tankName = getTankConfig(progress.selectedTankId)?.name ?? tr('Танк', 'Tank');
     tankButton.setAttribute(
@@ -493,7 +493,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   }
 
   tankButton.addEventListener('click', handleTankClick);
-  renderTank(lastProgress, lastGoldenSkin);
+  renderTank(lastProgress, lastSkin);
 
   // --- Подписка на стор и слоты следующих спринтов ----------------------------
 
@@ -583,11 +583,11 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       root.dataset.biome = String(biome);
     }
 
-    const golden = resolveGoldenSkin(progress);
-    if (progress.selectedTankId !== lastTankId || golden !== lastGoldenSkin) {
+    const skin = resolveSelectedSkin(progress);
+    if (progress.selectedTankId !== lastTankId || skin !== lastSkin) {
       lastTankId = progress.selectedTankId;
-      lastGoldenSkin = golden;
-      renderTank(progress, golden);
+      lastSkin = skin;
+      renderTank(progress, skin);
     }
   });
 

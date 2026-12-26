@@ -1,8 +1,13 @@
 // Корневой контроллер HTML-меню TopTanks (S6): loading gate, роутер экранов,
 // модалки настроек/Loot Flow, запуск боя через BattleLauncher и обработка его событий.
 
-import { clear, createButton3D, createToastManager, el } from '../../ui/meta/index';
-import type { Button3DHandle, Button3DScheme, ToastOptions } from '../../ui/meta/index';
+import { clear, createButton3D, createModal, createToastManager, el } from '../../ui/meta/index';
+import type {
+  Button3DHandle,
+  Button3DScheme,
+  ModalHandle,
+  ToastOptions,
+} from '../../ui/meta/index';
 import { openSettingsModal } from '../../ui/meta/screens/SettingsModal';
 import { showPromoIntro } from '../../ui/promo/PromoIntro';
 import type { PromoIntroHandle } from '../../ui/promo/PromoIntro';
@@ -11,9 +16,11 @@ import { clonePvpConfig, createDefaultPvpConfig, normalizePvpConfig } from '../.
 import type { PvpMatchConfig } from '../../game/pvpConfig.ts';
 import { analytics } from '../../game/services/AnalyticsService.ts';
 import { getBattleMilestoneGoals } from '../../game/services/analyticsGoals.ts';
-import { CAMPAIGN_TOTAL_LEVELS, getTankConfig } from '../config/index.ts';
+import { CAMPAIGN_TOTAL_LEVELS, getTankConfig, isBossLevel } from '../config/index.ts';
 import { createBaseBattleModifiers } from '../config/modifiers.ts';
 import { getLeagueSummary } from '../logic/selectors.ts';
+import { shouldOfferFavorite, shouldShowInterstitial } from '../logic/socialPrompts.ts';
+import { addToFavorites, showInterstitialAd } from '../../platform/vkPlatform.ts';
 import type { LeagueSummary } from '../logic/selectors.ts';
 import { getDailyMissionTemplate } from '../missionsConfig.ts';
 import type { MetaStore, MetaStoreStatus } from '../store/MetaStore.ts';
@@ -23,11 +30,13 @@ import type {
   BattleOutcome,
   BattleRewardSummary,
   BattleStartRequest,
-  ChestKind,
   ChestOpenResult,
+  ChestTier,
   Language,
 } from '../types.ts';
 import type {
+  ChestFlowOptions,
+  ChestOpenPayment,
   LootAction,
   LootFlowOptions,
   ScreenContext,
@@ -48,7 +57,8 @@ export interface MetaApp {
   showScreen(id: ScreenId): void;
   startBattle(): void;
   openSettings(): void;
-  showChestFlow(kind: ChestKind): void;
+  showChestFlow(tier: ChestTier, options?: ChestFlowOptions): void;
+  openPendingChest(): void;
 }
 
 interface LootFlowModule {
@@ -71,13 +81,20 @@ const SCREEN_LOADERS: Readonly<Record<ScreenId, () => Promise<ScreenModule>>> = 
   pvp: () => import('../../ui/meta/screens/PvpLobby'),
 };
 
-const CHEST_UNAVAILABLE_MESSAGES: Readonly<Record<ChestKind, () => string>> = {
-  battle: () => tr('Боевой сундук сейчас недоступен.', 'The battle chest is unavailable right now.'),
-  map: () => tr('Сундук за победы ещё не готов.', 'The victory chest is not ready yet.'),
-  free: () => tr('Бесплатный сундук ещё не готов.', 'The free chest is not ready yet.'),
-  heroic: () => tr('Недостаточно кристаллов для героического сундука.', 'Not enough gems for the heroic chest.'),
-  epic: () => tr('Недостаточно кристаллов для эпического сундука.', 'Not enough gems for the epic chest.'),
-};
+function getChestUnavailableMessage(payment: ChestOpenPayment): string {
+  switch (payment) {
+    case 'coins':
+      return tr('Недостаточно монет для покупки сундука.', 'Not enough coins to buy the chest.');
+    case 'gems':
+      return tr('Недостаточно кристаллов для покупки сундука.', 'Not enough gems to buy the chest.');
+    case 'ad':
+      return tr('Лимит рекламных сундуков на сегодня исчерпан.', 'Daily ad chest limit reached.');
+    case 'pending':
+      return tr('Нет сундуков для открытия.', 'No chests to open.');
+    default:
+      return tr('Сундук сейчас недоступен.', 'The chest is unavailable right now.');
+  }
+}
 
 function formatOrdinal(value: number): string {
   const abs = Math.abs(value);
@@ -147,6 +164,48 @@ const APP_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .tt-app-gate__spinner { animation: none; }
 }
+
+.tt-modal.tt-favorite-prompt-modal {
+  width: min(480px, 100%);
+}
+.tt-favorite-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 440px;
+  margin: 0 auto;
+}
+.tt-favorite-prompt__text {
+  margin: 0;
+  color: var(--tt-text-soft);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-favorite-prompt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.tt-favorite-prompt__actions .tt-btn {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 20px;
+  white-space: normal;
+  text-align: center;
+}
+@media (max-height: 460px) {
+  .tt-favorite-prompt { gap: 8px; }
+  .tt-favorite-prompt__text { font-size: 15px; line-height: 1.25; }
+  .tt-favorite-prompt__actions { gap: 8px; }
+  .tt-favorite-prompt__actions .tt-btn { min-height: 44px; padding: 8px 12px; font-size: 18px; }
+}
 `;
 
 function ensureAppStyles(): void {
@@ -157,35 +216,6 @@ function ensureAppStyles(): void {
   style.id = STYLE_ID;
   style.textContent = APP_CSS;
   document.head.append(style);
-}
-
-/**
- * Обёртка store для Loot Flow 'chest': MetaApp уже открыл сундук (store.openChest),
- * поэтому повторный вызов ctx.store.openChest(kind) из S7 LootFlow возвращает тот же
- * результат и не списывает награду/кристаллы дважды. Остальные методы идут в реальный store.
- */
-function createPreopenedChestStore(
-  store: MetaStore,
-  kind: ChestKind,
-  result: ChestOpenResult,
-): MetaStore {
-  return new Proxy(store, {
-    get(target, prop, receiver) {
-      if (prop === 'openChest') {
-        return (requested: ChestKind): ChestOpenResult | null => {
-          if (requested === kind) {
-            return result;
-          }
-          return target.openChest(requested);
-        };
-      }
-      const value: unknown = Reflect.get(target, prop, receiver);
-      if (typeof value === 'function') {
-        return (value as (...args: unknown[]) => unknown).bind(target);
-      }
-      return value;
-    },
-  });
 }
 
 export function createMetaApp(options: MetaAppOptions): MetaApp {
@@ -215,6 +245,10 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
   let lootToken = 0;
   let settingsHandle: ScreenHandle | null = null;
   let promoHandle: PromoIntroHandle | null = null;
+  let favoritePromptModal: ModalHandle | null = null;
+  let favoritePromptButtons: Button3DHandle[] = [];
+  /** Защита от двойного запуска боя, пока показывается interstitial. */
+  let nextBattleAdPending = false;
   /** Сохранённые настройки локального PvP-матча (живут в памяти меню). */
   let pvpConfig: PvpMatchConfig = createDefaultPvpConfig();
 
@@ -547,6 +581,98 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       });
   }
 
+  function destroyFavoritePromptButtons(): void {
+    const buttons = favoritePromptButtons;
+    favoritePromptButtons = [];
+    for (const button of buttons) {
+      try {
+        button.destroy();
+      } catch (error) {
+        console.error('[MetaApp] favorite prompt button destroy failed', error);
+      }
+    }
+  }
+
+  function closeFavoritePrompt(): void {
+    const modal = favoritePromptModal;
+    favoritePromptModal = null;
+    destroyFavoritePromptButtons();
+    if (modal) {
+      try {
+        modal.destroy();
+      } catch (error) {
+        console.error('[MetaApp] favorite prompt destroy failed', error);
+      }
+    }
+  }
+
+  /** Один раз после 3-й победы мягко предлагает добавить игру в избранное ВК. */
+  function maybeOfferFavorite(): void {
+    if (destroyed || favoritePromptModal) {
+      return;
+    }
+    if (lootHandle || settingsHandle || store.getState().status !== 'ready') {
+      return;
+    }
+    if (!shouldOfferFavorite(store.getState().progress)) {
+      return;
+    }
+    store.markFavoritePrompted();
+    const addButton = createButton3D({
+      label: tr('ДОБАВИТЬ', 'Add'),
+      scheme: 'green',
+      size: 'md',
+      icon: 'star',
+      className: 'tt-favorite-prompt__add',
+      onClick: () => {
+        void addToFavorites();
+        favoritePromptModal?.close();
+      },
+    });
+    const laterButton = createButton3D({
+      label: tr('ПОЗЖЕ', 'Later'),
+      scheme: 'neutral',
+      size: 'md',
+      className: 'tt-favorite-prompt__later',
+      onClick: () => {
+        favoritePromptModal?.close();
+      },
+    });
+    favoritePromptButtons = [addButton, laterButton];
+    const content = el(
+      'div',
+      { className: 'tt-favorite-prompt' },
+      el('p', {
+        className: 'tt-favorite-prompt__text',
+        text: tr(
+          'Игра понравилась? Добавьте TopTanks в избранное ВКонтакте, чтобы быстро возвращаться к боям.',
+          'Enjoying the game? Add TopTanks to your VK favorites to jump back into battle quickly.',
+        ),
+      }),
+      el(
+        'div',
+        { className: 'tt-favorite-prompt__actions' },
+        addButton.element,
+        laterButton.element,
+      ),
+    );
+    try {
+      favoritePromptModal = createModal({
+        title: tr('ДОБАВИТЬ В ИЗБРАННОЕ?', 'ADD TO FAVORITES?'),
+        content,
+        className: 'tt-favorite-prompt-modal',
+        onClose: () => {
+          favoritePromptModal = null;
+          destroyFavoritePromptButtons();
+        },
+      });
+    } catch (error) {
+      console.error('[MetaApp] favorite prompt createModal failed', error);
+      favoritePromptModal = null;
+      destroyFavoritePromptButtons();
+    }
+  }
+
   function returnToMenu(): void {
     if (destroyed) {
       return;
@@ -561,6 +687,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     }
     applyAppScreen('menu');
     navigate('hub');
+    maybeOfferFavorite();
   }
 
   function startBattle(): void {
@@ -660,6 +787,30 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     }
   }
 
+  /** Переход к следующему уровню: сначала interstitial (если можно), затем бой. */
+  function startNextBattleAfterAd(): void {
+    if (destroyed || nextBattleAdPending) {
+      return;
+    }
+    if (!shouldShowInterstitial(store.getState().progress)) {
+      startBattle();
+      return;
+    }
+    nextBattleAdPending = true;
+    void (async () => {
+      try {
+        await showInterstitialAd();
+      } catch {
+        // showInterstitialAd не отклоняется — подстраховка на случай сбоя.
+      } finally {
+        nextBattleAdPending = false;
+        if (!destroyed) {
+          startBattle();
+        }
+      }
+    })();
+  }
+
   function handleBattleLootAction(action: LootAction): void {
     if (destroyed) {
       return;
@@ -671,7 +822,7 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
         returnToMenu();
         return;
       }
-      startBattle();
+      startNextBattleAfterAd();
       return;
     }
     if (action === 'retry') {
@@ -746,8 +897,8 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
       analytics.track(goal, { level: battleLevel, tutorial: wasTutorial });
     }
     if (wasTutorial) {
-      // Туториальный бой: победа гарантирована (ваншот); сохраняем флаг и сразу
-      // показываем боевой сундук с 3 картами, после закрытия — обычный хаб.
+      // Туториальный бой: победа гарантирована (ваншот); сохраняем флаг и
+      // показываем уже начисленный базовый сундук за победу, после закрытия — обычный хаб.
       if (payload.outcome === 'win') {
         analytics.track('tutorial_win');
         try {
@@ -755,7 +906,6 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
         } catch (error) {
           console.error('[MetaApp] completeTutorial failed', error);
         }
-        showCompletedMissionToasts();
         let tutorialFinished = false;
         const finishTutorial = (): void => {
           if (tutorialFinished) {
@@ -765,12 +915,32 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
           analytics.track('tutorial_complete');
           returnToMenu();
         };
-        openChestFlow(
-          'battle',
-          finishTutorial,
-          finishTutorial,
-          () => analytics.track('tutorial_chest_opened', { kind: 'battle' }),
-        );
+        let chestResult: ChestOpenResult | null = summary.chest ?? null;
+        if (!chestResult) {
+          // Аномальный случай (нет summary.chest): выдаём туториальный сундук отдельно.
+          try {
+            chestResult = store.openChestTier('basic', 'tutorial');
+          } catch (error) {
+            console.error('[MetaApp] tutorial openChestTier failed', error);
+            chestResult = null;
+          }
+          showCompletedMissionToasts();
+        } else {
+          showCompletedMissionToasts();
+        }
+        if (!chestResult) {
+          finishTutorial();
+          return;
+        }
+        const lootOptions: LootFlowOptions = {
+          mode: 'chest',
+          chestResult,
+          ctx: { store },
+          onAction: finishTutorial,
+        };
+        openLootFlowWithOptions(lootOptions, finishTutorial, () => {
+          analytics.track('tutorial_chest_opened', { tier: 'basic' });
+        });
       } else {
         returnToMenu();
       }
@@ -796,56 +966,64 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     const mode = payload.outcome === 'win' ? 'battle-win' : 'battle-lose';
     const lootOptions: LootFlowOptions = {
       mode,
-      kind: 'battle',
       summary,
+      chestResult: summary.chest,
+      bossVictory: payload.outcome === 'win' && isBossLevel(battleLevel),
       ctx: { store },
       onAction: (action) => handleBattleLootAction(action),
     };
     openLootFlowWithOptions(lootOptions);
   }
 
-  function openChestFlow(
-    kind: ChestKind,
-    onDone?: () => void,
-    onError?: () => void,
-    onOpened?: () => void,
-  ): void {
+  function openChestFlow(tier: ChestTier, options: ChestFlowOptions = {}): void {
     if (destroyed) {
       return;
     }
+    const payment: ChestOpenPayment = options.payment ?? 'grant';
     if (store.getState().status !== 'ready') {
-      onDone?.();
+      options.onError?.();
       return;
     }
     let result: ChestOpenResult | null;
     try {
-      result = store.openChest(kind);
+      if (payment === 'coins' || payment === 'gems') {
+        result = store.buyChest(tier, payment);
+      } else if (payment === 'ad') {
+        result = store.claimAdChest();
+      } else if (payment === 'pending') {
+        result = store.claimNextPendingChest();
+      } else {
+        result = store.openChestTier(tier, options.source ?? 'shop');
+      }
     } catch (error) {
       console.error('[MetaApp] openChest failed', error);
       showToast(tr('Не удалось открыть сундук.', 'Could not open the chest.'));
-      onError?.();
+      options.onError?.();
       return;
     }
     if (!result) {
-      showToast(CHEST_UNAVAILABLE_MESSAGES[kind]());
-      onError?.();
+      showToast(getChestUnavailableMessage(payment));
+      options.onError?.();
       return;
     }
-    const sessionStore = createPreopenedChestStore(store, kind, result);
     const lootOptions: LootFlowOptions = {
       mode: 'chest',
-      kind,
-      ctx: { store: sessionStore },
+      chestResult: result,
+      ctx: { store },
       onAction: () => {
         closeLootFlow();
-        onDone?.();
+        options.onDone?.();
       },
     };
-    openLootFlowWithOptions(lootOptions, onError, onOpened);
+    openLootFlowWithOptions(lootOptions, options.onError, options.onOpened);
   }
 
-  function showChestFlow(kind: ChestKind): void {
-    openChestFlow(kind);
+  function showChestFlow(tier: ChestTier, options?: ChestFlowOptions): void {
+    openChestFlow(tier, options);
+  }
+
+  function openPendingChest(): void {
+    openChestFlow('basic', { payment: 'pending', source: 'pending' });
   }
 
   function closePromo(): void {
@@ -954,7 +1132,8 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     savePvpConfig: (config) => savePvpConfig(config),
     startPvpBattle: (config) => startPvpBattle(config),
     openSettings: () => openSettings(),
-    showChestFlow: (kind) => showChestFlow(kind),
+    showChestFlow: (tier, options) => showChestFlow(tier, options),
+    openPendingChest: () => openPendingChest(),
     toast: (message) => showToast(message),
   };
 
@@ -1040,6 +1219,8 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     closeLootFlow();
     closeSettings();
     closePromo();
+    closeFavoritePrompt();
+    nextBattleAdPending = false;
     destroyActiveScreen();
     toasts.destroy();
     screenRoot.remove();
@@ -1053,5 +1234,6 @@ export function createMetaApp(options: MetaAppOptions): MetaApp {
     startBattle,
     openSettings,
     showChestFlow,
+    openPendingChest,
   };
 }

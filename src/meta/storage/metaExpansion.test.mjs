@@ -21,7 +21,7 @@ import {
   SKILL_IDS,
 } from '../types.ts';
 import { createDefaultProgress } from '../defaults.ts';
-import { applyChestLoot } from '../logic/rewards.ts';
+import { applyChestLoot } from '../chestService.ts';
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {

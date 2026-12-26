@@ -1,11 +1,18 @@
 // Реактивный store мета-игры TopTanks: единое состояние между StorageService,
 // чистой логикой (S3–S5) и UI. Без Phaser/DOM; импорты `.ts` для Node 24 type stripping.
 
-import { getProgressReward, getTankConfig } from '../config/index.ts';
+import {
+  CHEST_TIER_CONFIGS,
+  getProgressReward,
+  getTankConfig,
+  isBossLevel,
+} from '../config/index.ts';
 import type { CalendarReward } from '../config/index.ts';
 import { createDefaultProgress, createDefaultSettings } from '../defaults.ts';
 import {
   applyTankCards,
+  applyTankStarUpgrade,
+  applyTankUnlockWithCards,
   applyTankUpgrade,
   applyWeaponUpgrade,
   buyTank as buyTankLogic,
@@ -13,9 +20,19 @@ import {
   claimProgressReward as claimProgressRewardLogic,
 } from '../logic/progression.ts';
 import {
+  buyChest as buyChestLogic,
+  claimAdChest as claimAdChestLogic,
+  dequeuePendingChest,
+  grantChestOrOpen,
+  openChestTier as openChestTierLogic,
+} from '../chestService.ts';
+import {
+  buySkin as buySkinLogic,
+  selectSkin as selectSkinLogic,
+} from '../logic/skins.ts';
+import {
   applyBattleResult as applyBattleResultLogic,
   buyShopCard as buyShopCardLogic,
-  openChest as openChestLogic,
   refreshShopIfNeeded,
 } from '../logic/rewards.ts';
 import {
@@ -50,7 +67,7 @@ import { applyBattleTrophies } from '../logic/leagues.ts';
 import { buildBattleRequest } from '../logic/battle.ts';
 import { getEquippedBoosterIds, isHangarWeaponUnlocked } from '../logic/selectors.ts';
 import { analytics } from '../../game/services/AnalyticsService.ts';
-import type { StorageService } from '../storage/StorageService.ts';
+import type { MetaStorage } from '../vkStorageAdapter.ts';
 import { normalizeSettings } from '../storage/serialization.ts';
 import { ACHIEVEMENT_TIER_IDS } from '../types.ts';
 import type {
@@ -59,12 +76,12 @@ import type {
   BattleResultStats,
   BattleRewardSummary,
   BattleStartRequest,
-  ChestKind,
   ChestOpenResult,
+  ChestSource,
+  ChestTier,
   DailyMissionState,
   GameProgress,
   GameSettings,
-  LootCard,
   ShopCard,
 } from '../types.ts';
 
@@ -89,7 +106,7 @@ export interface MetaStoreState {
 export type Unsubscribe = () => void;
 
 export interface MetaStoreDeps {
-  storage: StorageService;
+  storage: MetaStorage;
   now?: () => number;
   rng?: () => number;
 }
@@ -108,7 +125,7 @@ export interface ClaimAchievementTierOutcome {
 export interface ClaimLoginRewardOutcome {
   ok: boolean;
   reward?: CalendarReward;
-  loot?: LootCard[];
+  chestTier?: ChestTier;
 }
 
 /** Глубоко замораживает state, чтобы подписчики не могли случайно его мутировать. */
@@ -189,19 +206,8 @@ function syncTanksBought(progress: GameProgress): GameProgress {
   };
 }
 
-/** Сумма монет из карточек лута сундука. */
-function sumLootCoins(loot: readonly LootCard[]): number {
-  let total = 0;
-  for (const card of loot) {
-    if (card.kind === 'coins') {
-      total += toNonNegativeInt(card.amount);
-    }
-  }
-  return total;
-}
-
 export class MetaStore {
-  private readonly storage: StorageService;
+  private readonly storage: MetaStorage;
   private readonly now: () => number;
   private readonly rng: () => number;
   private readonly listeners = new Set<(state: MetaStoreState) => void>();
@@ -259,7 +265,8 @@ export class MetaStore {
    */
   applyBattleResult(stats: BattleResultStats): BattleRewardSummary {
     const now = this.now();
-    let progress = ensureDailyMissions(this.state.progress, now, this.rng);
+    const before = this.state.progress;
+    let progress = ensureDailyMissions(before, now, this.rng);
     const coinMultiplier = getCoinRewardMultiplier(progress);
     const base = applyBattleResultLogic(progress, stats, now, this.rng, coinMultiplier);
     progress = base.progress;
@@ -269,10 +276,55 @@ export class MetaStore {
     this.enqueueCompleted(missionResult.completed);
 
     progress = updateLifetimeStats(progress, stats, base.summary.coins);
-    progress = applyBattleTrophies(progress, stats.outcome).progress;
+    const trophies = applyBattleTrophies(progress, stats.outcome);
+    progress = trophies.progress;
+    const openedNow: ChestOpenResult[] = [];
+    if (base.summary.chestReady) {
+      const grant = this.grantChestInto(progress, 'rare', 'map');
+      progress = grant.progress;
+      if (grant.opened) openedNow.push(grant.opened);
+    }
+    if (trophies.promoted) {
+      const grant = this.grantChestInto(progress, 'epic', 'league');
+      progress = grant.progress;
+      if (grant.opened) openedNow.push(grant.opened);
+    }
+    const level = Math.min(
+      30,
+      Math.max(1, Math.floor(Number.isFinite(stats.level) ? stats.level : 1)),
+    );
+    if (
+      stats.outcome === 'win' &&
+      isBossLevel(level) &&
+      level > before.maxCompletedLevel
+    ) {
+      const grant = this.grantChestInto(progress, 'legendary', 'battle');
+      progress = grant.progress;
+      if (grant.opened) openedNow.push(grant.opened);
+    }
+
+    let summary: BattleRewardSummary = base.summary;
+    if (stats.outcome === 'win') {
+      const beforeChest = progress;
+      const opened = openChestTierLogic(progress, 'basic', 'battle', this.rng);
+      progress = opened.progress;
+      const chestCoins = opened.progress.coins - beforeChest.coins;
+      if (chestCoins > 0) {
+        progress = addLifetimeCoins(progress, chestCoins);
+      }
+      const chestMissions = applyMetaActionToMissions(progress, 'chest_opened');
+      progress = chestMissions.progress;
+      this.enqueueCompleted(chestMissions.completed);
+      this.trackNewChestOpened(opened.result);
+      summary = { ...base.summary, chest: opened.result };
+    }
+
     progress = grantFreeCaptains(progress);
     this.commitProgress(progress);
-    return base.summary;
+    for (const chest of openedNow) {
+      this.trackNewChestOpened(chest);
+    }
+    return summary;
   }
 
   /** Live-событие боя: обновляет миссии дня и возвращает только что выполненные. */
@@ -336,7 +388,7 @@ export class MetaStore {
     return true;
   }
 
-  /** Забирает бонусный сундук за 3/3 выполненных миссий дня. */
+  /** Забирает бонусный сундук за 3/3 выполненных миссий дня: Редкий сундук в очередь. */
   claimDailyBonusChest(): boolean {
     const current = this.state.progress;
     const ensured = ensureDailyMissions(current, this.now(), this.rng);
@@ -347,21 +399,21 @@ export class MetaStore {
       }
       return false;
     }
-    let next = result.progress;
-    if (result.reward && result.reward.coins > 0) {
-      next = addLifetimeCoins(next, result.reward.coins);
+    const grant = this.grantChestInto(result.progress, 'rare', 'missions');
+    this.commitProgress(grant.progress);
+    if (grant.opened) {
+      this.trackNewChestOpened(grant.opened);
     }
-    this.commitProgress(next);
     analytics.track('daily_bonus_chest_claimed');
     return true;
   }
 
-  /** Забирает награду дня календаря входа; сундук дней 6/7 двигает миссию «chests2». */
+  /** Забирает награду дня календаря входа; сундук дней 6/7 кладёт в очередь. */
   claimLoginReward(): ClaimLoginRewardOutcome {
     const current = this.state.progress;
     const now = this.now();
     const ensured = ensureDailyMissions(current, now, this.rng);
-    const result = claimLoginRewardLogic(ensured, now, this.rng);
+    const result = claimLoginRewardLogic(ensured, now);
     if (!result.ok) {
       if (ensured !== current) {
         this.commitProgress(ensured);
@@ -369,23 +421,28 @@ export class MetaStore {
       return { ok: false };
     }
     let next = result.progress;
-    let coinsEarned = result.reward?.coins ?? 0;
-    const loot = result.loot;
-    if (loot) {
-      coinsEarned += sumLootCoins(loot);
-      const missionResult = applyMetaActionToMissions(next, 'chest_opened');
-      next = missionResult.progress;
-      this.enqueueCompleted(missionResult.completed);
+    let opened: ChestOpenResult | null = null;
+    const chestTier = result.reward?.chestTier;
+    if (chestTier) {
+      const grant = this.grantChestInto(next, chestTier, 'calendar');
+      next = grant.progress;
+      opened = grant.opened;
     }
-    next = addLifetimeCoins(next, coinsEarned);
+    const coinsEarned = result.reward?.coins ?? 0;
+    if (coinsEarned > 0) {
+      next = addLifetimeCoins(next, coinsEarned);
+    }
     this.commitProgress(next);
+    if (opened) {
+      this.trackNewChestOpened(opened);
+    }
     analytics.track('login_reward_claimed', { day: result.reward?.day ?? 0 });
     const outcome: ClaimLoginRewardOutcome = { ok: true };
     if (result.reward) {
       outcome.reward = result.reward;
     }
-    if (loot) {
-      outcome.loot = loot;
+    if (chestTier) {
+      outcome.chestTier = chestTier;
     }
     return outcome;
   }
@@ -403,15 +460,116 @@ export class MetaStore {
     return true;
   }
 
-  openChest(kind: ChestKind): ChestOpenResult | null {
-    const result = openChestLogic(this.state.progress, kind, this.now(), this.rng);
-    if (!result) return null;
-    const missionResult = applyMetaActionToMissions(result.progress, 'chest_opened');
+  // -------------------------------------------------------------------------
+  // Сундуки/карточки/звёзды/скины (Спринт L1)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Выдаёт сундук нового тира: кладёт в очередь pendingChests либо, если очередь
+   * заполнена (MAX_PENDING_CHESTS), сразу открывает через openChestTier, чтобы не потерять награду.
+   */
+  grantChest(tier: ChestTier, source: ChestSource = 'pending'): boolean {
+    if (!Object.hasOwn(CHEST_TIER_CONFIGS, tier)) return false;
+    const current = this.state.progress;
+    const grant = this.grantChestInto(current, tier, source);
+    this.commitProgress(grant.progress);
+    if (grant.opened) {
+      this.trackNewChestOpened(grant.opened);
+    } else {
+      analytics.track('chest_granted', { tier, source });
+    }
+    return true;
+  }
+
+  /** Прямое открытие сундука нового тира (награда/туториал/бой) с пост-обработками. */
+  openChestTier(tier: ChestTier, source: ChestSource): ChestOpenResult | null {
+    if (!Object.hasOwn(CHEST_TIER_CONFIGS, tier)) return null;
+    const current = this.state.progress;
+    const opened = openChestTierLogic(current, tier, source, this.rng);
+    this.applyChestOpen(current, opened.progress);
+    this.trackNewChestOpened(opened.result);
+    return opened.result;
+  }
+
+  /** Снимает первый сундук из очереди и открывает его (source 'pending'). */
+  claimNextPendingChest(): ChestOpenResult | null {
+    const current = this.state.progress;
+    const dequeued = dequeuePendingChest(current);
+    if (!dequeued) return null;
+    const opened = openChestTierLogic(dequeued.progress, dequeued.tier, 'pending', this.rng);
+    this.applyChestOpen(current, opened.progress);
+    this.trackNewChestOpened(opened.result);
+    return opened.result;
+  }
+
+  /** Покупка сундука нового тира за монеты/кристаллы с открытием (source 'shop'). */
+  buyChest(tier: ChestTier, currency: 'coins' | 'gems'): ChestOpenResult | null {
+    if (!Object.hasOwn(CHEST_TIER_CONFIGS, tier)) return null;
+    const current = this.state.progress;
+    const bought = buyChestLogic(current, tier, currency, this.rng);
+    if (!bought) return null;
+    const spentCoins =
+      currency === 'coins' ? CHEST_TIER_CONFIGS[tier].coinPrice : 0;
+    this.applyChestOpen(current, bought.progress, spentCoins);
+    analytics.track('chest_bought', { tier, currency });
+    this.trackNewChestOpened(bought.result);
+    return bought.result;
+  }
+
+  /** Открывает рекламный сундук с дневным лимитом (source 'ad'). */
+  claimAdChest(): ChestOpenResult | null {
+    const current = this.state.progress;
+    const claimed = claimAdChestLogic(current, this.now(), this.rng);
+    if (!claimed) return null;
+    this.applyChestOpen(current, claimed.progress);
+    analytics.track('ad_chest_claimed', { tier: claimed.result.tier });
+    this.trackNewChestOpened(claimed.result);
+    return claimed.result;
+  }
+
+  /** Ручной апгрейд звезды танка карточками и монетами. */
+  upgradeTankStar(tankId: string): boolean {
+    const result = applyTankStarUpgrade(this.state.progress, tankId);
+    if (!result.ok) return false;
+    const missionResult = applyMetaActionToMissions(result.progress, 'upgrade_tank_or_weapon');
     this.enqueueCompleted(missionResult.completed);
-    const next = addLifetimeCoins(missionResult.progress, sumLootCoins(result.loot));
+    this.commitProgress(missionResult.progress);
+    analytics.track('tank_star_upgraded', {
+      tankId,
+      stars: missionResult.progress.tanks[tankId]?.stars ?? 0,
+    });
+    return true;
+  }
+
+  /** Открывает закрытый танк накопленными карточками. */
+  unlockTankWithCards(tankId: string): boolean {
+    const result = applyTankUnlockWithCards(this.state.progress, tankId);
+    if (!result.ok) return false;
+    const next = syncTanksBought(recordTankBought(result.progress));
     this.commitProgress(next);
-    analytics.track('chest_opened', { kind });
-    return { kind, loot: result.loot };
+    analytics.track('tank_unlocked', { tankId, source: 'cards' });
+    return true;
+  }
+
+  /** Выбирает открытый скин танка. */
+  selectSkin(tankId: string, skinId: string): boolean {
+    const current = this.state.progress;
+    const result = selectSkinLogic(current, tankId, skinId);
+    if (!result.ok) return false;
+    if (result.progress !== current) {
+      this.commitProgress(result.progress);
+      analytics.track('skin_selected', { tankId, skinId });
+    }
+    return true;
+  }
+
+  /** Покупает скин за валюту, открывает и сразу выбирает его. */
+  buySkin(tankId: string, skinId: string): boolean {
+    const result = buySkinLogic(this.state.progress, tankId, skinId);
+    if (!result.ok) return false;
+    this.commitProgress(result.progress);
+    analytics.track('skin_bought', { tankId, skinId });
+    return true;
   }
 
   upgradeTank(tankId: string): boolean {
@@ -491,15 +649,23 @@ export class MetaStore {
   }
 
   claimProgressReward(level: number): boolean {
-    const result = claimProgressRewardLogic(this.state.progress, level, this.rng);
+    const result = claimProgressRewardLogic(this.state.progress, level);
     if (!result.ok) return false;
     let next = result.progress;
+    let opened: ChestOpenResult | null = null;
     const reward = getProgressReward(level);
-    if (reward?.kind === 'coins' && reward.amount && reward.amount > 0) {
+    if (reward?.kind === 'chest' && reward.chestTier) {
+      const grant = this.grantChestInto(next, reward.chestTier, 'progress');
+      next = grant.progress;
+      opened = grant.opened;
+    } else if (reward?.kind === 'coins' && reward.amount && reward.amount > 0) {
       next = addLifetimeCoins(next, reward.amount);
     }
     next = grantFreeCaptains(next);
     this.commitProgress(next);
+    if (opened) {
+      this.trackNewChestOpened(opened);
+    }
     analytics.track('progress_reward_claimed', { level });
     return true;
   }
@@ -581,7 +747,7 @@ export class MetaStore {
     if (!card) return false;
     // buyShopCard из logic/rewards.ts только списывает монеты и помечает карточку купленной.
     // Начисляем содержимое здесь: и tank_cards, и weapon_cards увеличивают cards танка
-    // (отдельной валюты карточек оружия в сохранении нет — см. applyChestLoot в rewards.ts).
+    // (отдельной валюты карточек оружия в сохранении нет).
     const nextProgress = applyTankCards(result.progress, card.tankId, card.amount);
     this.commitProgress(nextProgress);
     analytics.track('shop_card_bought', {
@@ -664,6 +830,15 @@ export class MetaStore {
     this.commitProgress({ ...current, promoSeen: true });
   }
 
+  /** Отмечает предложение добавить игру в избранное показанным и сохраняет флаг. */
+  markFavoritePrompted(): void {
+    const current = this.state.progress;
+    if (current.favoritePrompted) {
+      return;
+    }
+    this.commitProgress({ ...current, favoritePrompted: true });
+  }
+
   async resetProgress(): Promise<void> {
     await this.storage.resetProgress();
     const fresh = this.prepareProgress(createDefaultProgress());
@@ -719,6 +894,49 @@ export class MetaStore {
       this.commitProgress(result.progress);
     }
     return true;
+  }
+
+  /**
+   * Выдаёт сундук в прогресс: обычно в очередь, при полной очереди — сразу открывает
+   * и сам учитывает миссию chest_opened и монеты сундука в lifetimeStats (без commit).
+   */
+  private grantChestInto(
+    progress: GameProgress,
+    tier: ChestTier,
+    source: ChestSource,
+  ): { progress: GameProgress; opened: ChestOpenResult | null } {
+    const grant = grantChestOrOpen(progress, tier, source, this.rng);
+    if (!grant.opened) return grant;
+    const coinsEarned = Math.max(0, grant.progress.coins - progress.coins);
+    const missionResult = applyMetaActionToMissions(grant.progress, 'chest_opened');
+    this.enqueueCompleted(missionResult.completed);
+    const next = addLifetimeCoins(missionResult.progress, coinsEarned);
+    return { progress: next, opened: grant.opened };
+  }
+
+  /**
+   * Общие пост-обработки открытия сундука нового тира: миссия 'chest_opened',
+   * lifetimeStats.totalCoinsEarned на разницу монет (без учёта цены покупки), commit.
+   */
+  private applyChestOpen(
+    before: GameProgress,
+    after: GameProgress,
+    spentCoins: number = 0,
+  ): void {
+    const coinsEarned = after.coins + spentCoins - before.coins;
+    const missionResult = applyMetaActionToMissions(after, 'chest_opened');
+    this.enqueueCompleted(missionResult.completed);
+    const next = addLifetimeCoins(missionResult.progress, coinsEarned);
+    this.commitProgress(next);
+  }
+
+  private trackNewChestOpened(result: ChestOpenResult): void {
+    analytics.track('chest_opened', {
+      tier: result.tier,
+      source: result.source,
+      upgraded: result.tier !== result.baseTier,
+      pity: result.pityTriggered,
+    });
   }
 
   private enqueueCompleted(missions: readonly DailyMissionState[]): void {

@@ -182,7 +182,7 @@ test('баланс: базовая базука (810) — ур. 1 — 1 попа
   }
 });
 
-test('баланс: базука на ур. 1 — 1 попадание, 2–4 — 2, 5–15 — 3–4 (Авангард, типичная прокачка)', () => {
+test('баланс: базука на ур. 1 — 1 попадание, 2–4 — 2, 5–15 — 3–4 (кроме 2★ скачка на 6 ур. — 2)', () => {
   const tankId = 'avanguard';
   for (const level of BALANCE_LEVELS) {
     const loadout = loadoutFor(level, tankId, 'bazooka', typicalProfile(level));
@@ -200,6 +200,13 @@ test('баланс: базука на ур. 1 — 1 попадание, 2–4 �
         playerHits,
         2,
         `ур. ${level}: игрок должен убивать врага за 2 попадания (урон ${pDamage}, HP ${eHp})`,
+      );
+    } else if (level === 6) {
+      // Спринт L1: 2★ даёт ×1.12 (было ×1.1) — на 6 ур. базука убивает за 2 попадания.
+      assert.equal(
+        playerHits,
+        2,
+        `ур. ${level}: игрок убивает врага за ${playerHits} попаданий (урон ${pDamage}, HP ${eHp})`,
       );
     } else {
       assert.ok(
@@ -312,7 +319,11 @@ test('баланс: все 18 пушек игрока с типичной про
           `${tankId}/${weaponId}, ур. ${level}: ${hits} попаданий (облегчённый допуск 2–4, HP ${enemyHp})`,
         );
         if (weaponId === 'bazooka') {
-          assert.ok(hits >= 3 && hits <= 4, `${weaponId}, ур. ${level}: ${hits}`);
+          if (level === 6) {
+            assert.equal(hits, 2, `${weaponId}, ур. ${level}: 2★ скачок ×1.12`);
+          } else {
+            assert.ok(hits >= 3 && hits <= 4, `${weaponId}, ур. ${level}: ${hits}`);
+          }
         } else if (weaponId === 'shotgun') {
           assert.ok(hits >= 3 && hits <= 4, `дробовик (залп), ур. ${level}: ${hits}`);
         } else if (heavyIds.has(weaponId)) {

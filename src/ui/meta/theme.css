@@ -88,13 +88,19 @@
   --tt-z-ui: 40;
   --tt-z-modal: 45;
 
-  /* Safe-area (вырезы экрана, viewport-fit=cover). */
-  --tt-safe-top: env(safe-area-inset-top, 0px);
-  --tt-safe-right: env(safe-area-inset-right, 0px);
-  --tt-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --tt-safe-left: env(safe-area-inset-left, 0px);
+  /* Отступы ВК (VKWebAppUpdateConfig → insets): плавающая капсула × / ••• и системные панели. */
+  --vk-inset-top: 0px;
+  --vk-inset-right: 0px;
+  --vk-inset-bottom: 0px;
+  --vk-inset-left: 0px;
+
+  /* Safe-area (вырезы экрана, viewport-fit=cover) + нативные отступы ВК. */
+  --tt-safe-top: max(env(safe-area-inset-top, 0px), var(--vk-inset-top, 0px));
+  --tt-safe-right: max(env(safe-area-inset-right, 0px), var(--vk-inset-right, 0px));
+  --tt-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--vk-inset-bottom, 0px));
+  --tt-safe-left: max(env(safe-area-inset-left, 0px), var(--vk-inset-left, 0px));
   /* Нижний отступ контента: не меньше 12px даже без выреза. */
-  --tt-safe-bottom-gap: max(12px, env(safe-area-inset-bottom, 0px));
+  --tt-safe-bottom-gap: max(12px, var(--tt-safe-bottom, 0px));
 
   /* Мобильный ландшафт (брейкпоинты: max-height 500px, 460px, 350px).
      Размеры текучие: clamp(...) от dvh/vw, а не жёсткие px десктопной вёрстки. */

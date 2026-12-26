@@ -2,7 +2,7 @@
 // XP-кривая, скейлинг врагов и признаки узлов карты. Без Phaser/DOM.
 
 import { tr } from '../../i18n.ts';
-import type { ChestKind } from '../types.ts';
+import type { ChestTier } from '../types.ts';
 
 /** Всего уровней кампании (1..30). */
 export const CAMPAIGN_TOTAL_LEVELS = 30;
@@ -100,8 +100,8 @@ export interface ProgressReward {
   kind: ProgressRewardKind;
   /** Количество валюты для kind === 'coins' | 'gems' | 'parts'. */
   amount?: number;
-  /** Тип сундука для kind === 'chest' (S3 выдаёт содержимое сундука этого типа). */
-  chestKind?: ChestKind;
+  /** Тир сундука для kind === 'chest' (выдаётся в очередь pendingChests). */
+  chestTier?: ChestTier;
   /** Открываемый тир танков для kind === 'unlock_tier'. */
   tier?: 1 | 2;
   /** Короткая подпись для карточки на шкале прогресса. */
@@ -145,9 +145,9 @@ export const PLAYER_PROGRESS_REWARDS: readonly ProgressReward[] = [
   {
     level: 5,
     kind: 'chest',
-    chestKind: 'battle',
+    chestTier: 'basic',
     get label() {
-      return tr('Боевой сундук', 'Battle Chest');
+      return tr('Базовый сундук', 'Basic Chest');
     },
   },
   {
@@ -185,9 +185,9 @@ export const PLAYER_PROGRESS_REWARDS: readonly ProgressReward[] = [
   {
     level: 10,
     kind: 'chest',
-    chestKind: 'heroic',
+    chestTier: 'rare',
     get label() {
-      return tr('Героический сундук', 'Heroic Chest');
+      return tr('Редкий сундук', 'Rare Chest');
     },
   },
   {
@@ -225,7 +225,7 @@ export const PLAYER_PROGRESS_REWARDS: readonly ProgressReward[] = [
   {
     level: 15,
     kind: 'chest',
-    chestKind: 'epic',
+    chestTier: 'epic',
     get label() {
       return tr('Эпический сундук', 'Epic Chest');
     },
@@ -265,9 +265,9 @@ export const PLAYER_PROGRESS_REWARDS: readonly ProgressReward[] = [
   {
     level: 20,
     kind: 'chest',
-    chestKind: 'epic',
+    chestTier: 'legendary',
     get label() {
-      return tr('Эпический сундук', 'Epic Chest');
+      return tr('Легендарный сундук', 'Legendary Chest');
     },
   },
 ];

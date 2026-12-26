@@ -2,7 +2,8 @@
 // Чистые данные и маленькие хелперы без Phaser/DOM.
 
 import { tr } from '../../i18n.ts';
-import type { ChestKind, Currency, TankId } from '../types.ts';
+import { STAR_STAT_BONUS_BY_TRANSITION } from '../lootConfig.ts';
+import type { Currency, TankId } from '../types.ts';
 import { TANK_MAX_LEVEL } from './tanks.ts';
 
 // ---------------------------------------------------------------------------
@@ -23,16 +24,21 @@ export const STARTING_CURRENCY: Readonly<Record<Currency, number>> = {
 // ---------------------------------------------------------------------------
 
 export const MAX_TANK_STARS = 5;
-/** 1★ — базовые статы; каждая следующая звезда даёт +10% к базовым статам. */
-export const STAR_STAT_BONUS_PER_STAR = 0.1;
 
-/** Множитель статов за звёзды: 1★ → 1.0, 2★ → 1.1, ..., 5★ → 1.4. */
+/**
+ * Множитель статов за звёзды: аддитивная кривая 1★=1.0, 2★=1.12, 3★=1.27,
+ * 4★=1.45, 5★=1.65 (STAR_STAT_BONUS_BY_TRANSITION).
+ */
 export function getStarStatMultiplier(stars: number): number {
   const safeStars = Math.min(
     MAX_TANK_STARS,
     Math.max(1, Math.floor(Number.isFinite(stars) ? stars : 1)),
   );
-  return roundTo(1 + STAR_STAT_BONUS_PER_STAR * (safeStars - 1), 4);
+  let multiplier = 1;
+  for (let index = 0; index < safeStars - 1; index += 1) {
+    multiplier += STAR_STAT_BONUS_BY_TRANSITION[index] ?? 0;
+  }
+  return roundTo(multiplier, 4);
 }
 
 // ---------------------------------------------------------------------------
@@ -68,125 +74,13 @@ export function getWeaponUpgradeCost(currentLevel: number): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Сундуки
+// Диапазоны наград и магазин карточек
 // ---------------------------------------------------------------------------
 
 export interface RewardRange {
   min: number;
   max: number;
 }
-
-export interface ChestConfig {
-  kind: ChestKind;
-  name: string;
-  description: string;
-  /** Цена в кристаллах (0 — бесплатный или наградной сундук). */
-  gemCost: number;
-  /** Монеты — карта 1. */
-  coins: RewardRange;
-  /** Карточки танка — карта 2. */
-  tankCards: RewardRange;
-  /** Шестерёнки — вариант карты 3. */
-  parts: RewardRange;
-  /** Карточки оружия — вариант карты 3. */
-  weaponCards: RewardRange;
-}
-
-/** В каждом сундуке ровно 3 карточки награды (монеты, карточки танка, оружие/шестерёнки). */
-export const CHEST_LOOT_CARDS = 3;
-
-export const CHESTS: Readonly<Record<ChestKind, ChestConfig>> = {
-  battle: {
-    kind: 'battle',
-    get name() {
-      return tr('Боевой сундук', 'Battle Chest');
-    },
-    get description() {
-      return tr(
-        'Награда за победу в бою: монеты, карточки танка и шестерёнки.',
-        'Reward for winning a battle: coins, tank cards, and gears.',
-      );
-    },
-    gemCost: 0,
-    coins: { min: 80, max: 140 },
-    tankCards: { min: 1, max: 2 },
-    parts: { min: 5, max: 10 },
-    weaponCards: { min: 1, max: 2 },
-  },
-  map: {
-    kind: 'map',
-    get name() {
-      return tr('Сундук карты', 'Map Chest');
-    },
-    get description() {
-      return tr(
-        'Большой сундук за 4 победы на карте кампании.',
-        'A big chest for 4 wins on the campaign map.',
-      );
-    },
-    gemCost: 0,
-    coins: { min: 250, max: 400 },
-    tankCards: { min: 3, max: 6 },
-    parts: { min: 20, max: 35 },
-    weaponCards: { min: 2, max: 4 },
-  },
-  free: {
-    kind: 'free',
-    get name() {
-      return tr('Бесплатный сундук', 'Free Chest');
-    },
-    get description() {
-      return tr(
-        'Доступен раз в 4 часа или после 3 боёв.',
-        'Available once every 4 hours or after 3 battles.',
-      );
-    },
-    gemCost: 0,
-    coins: { min: 60, max: 110 },
-    tankCards: { min: 1, max: 2 },
-    parts: { min: 4, max: 8 },
-    weaponCards: { min: 1, max: 2 },
-  },
-  heroic: {
-    kind: 'heroic',
-    get name() {
-      return tr('Героический сундук', 'Heroic Chest');
-    },
-    get description() {
-      return tr(
-        'Гарантирует редкие шестерёнки и много монет.',
-        'Guarantees rare gears and plenty of coins.',
-      );
-    },
-    gemCost: 10,
-    coins: { min: 400, max: 650 },
-    tankCards: { min: 4, max: 8 },
-    parts: { min: 35, max: 60 },
-    weaponCards: { min: 3, max: 5 },
-  },
-  epic: {
-    kind: 'epic',
-    get name() {
-      return tr('Эпический сундук', 'Epic Chest');
-    },
-    get description() {
-      return tr(
-        'Максимум карточек танков и оружия.',
-        'Maximum tank and weapon cards.',
-      );
-    },
-    gemCost: 20,
-    coins: { min: 700, max: 1100 },
-    tankCards: { min: 8, max: 15 },
-    parts: { min: 60, max: 100 },
-    weaponCards: { min: 5, max: 8 },
-  },
-};
-
-/** Бесплатный сундук: раз в 4 часа. */
-export const FREE_CHEST_COOLDOWN_MS = 4 * 60 * 60 * 1000;
-/** Бесплатный сундук: или после каждых 3 боёв. */
-export const FREE_CHEST_BATTLES = 3;
 
 // ---------------------------------------------------------------------------
 // Магазин карточек

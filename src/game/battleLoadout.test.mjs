@@ -12,6 +12,7 @@ import {
   calculateTankStats,
   getBattleModifiers,
 } from '../meta/logic/progression.ts';
+import { buySkin, selectSkin, unlockSkin } from '../meta/logic/skins.ts';
 import { TANK_IDS, WEAPON_IDS_BY_TANK } from '../meta/types.ts';
 import { WEAPONS, BATTLE_WEAPONS, EXTRA_WEAPONS, getBattleWeaponConfig, getWeaponConfig } from './configs/weapons.ts';
 import { WEAPON_FX } from './constants.ts';
@@ -276,7 +277,10 @@ test('buildBattleLoadout: статы с уровнем, звёздами, мас
   const baseMods = getBattleModifiers(progress);
   const loadout = buildBattleLoadout(progress);
 
-  const maxHp = Math.round(tankStats.hp * 1.2 * 100) / 100;
+  // hpMultiplier модификаторов округлён до 4 знаков, поэтому броня даёт чуть иной прирост.
+  const maxHp =
+    Math.round(tankStats.hp * (loadout.modifiers.hpMultiplier / baseMods.hpMultiplier) * 100) /
+    100;
   const maxFuel = Math.round(tankStats.fuel * 1.4 * 100) / 100;
   const tankDamageMultiplier =
     Math.round((tankStats.damage / TANK_CONFIGS.avanguard.baseStats.damage) * 1e4) / 1e4;
@@ -532,4 +536,67 @@ test('калибры кратеров: все 18 пушек укладывают
   const min = Math.min(...radii);
   const max = Math.max(...radii);
   assert.ok(max / min >= 3, `разброс калибров ${min}..${max} меньше 3×`);
+});
+
+test('buildBattleLoadout: аддитивная кривая звёзд 1.12/1.27/1.45/1.65 и tankSkinId', () => {
+  const starCases = [
+    [1, 1],
+    [2, 1.12],
+    [3, 1.27],
+    [4, 1.45],
+    [5, 1.65],
+  ];
+  for (const [stars, multiplier] of starCases) {
+    const progress = makeProgress({}, {}, { avanguard: { stars } });
+    const loadout = buildBattleLoadout(progress);
+    assert.equal(loadout.modifiers.hpMultiplier, multiplier, `${stars}★ hp`);
+    assert.equal(loadout.modifiers.damageMultiplier, multiplier, `${stars}★ damage`);
+    assert.equal(loadout.modifiers.fuelMultiplier, multiplier, `${stars}★ fuel`);
+    assert.equal(loadout.stats.maxHp, Math.round(3000 * multiplier * 100) / 100);
+  }
+
+  const base = createDefaultProgress();
+  const withCamo = makeProgress({
+    unlockedSkins: { ...base.unlockedSkins, avanguard: ['default', 'camo'] },
+    selectedSkins: { ...base.selectedSkins, avanguard: 'camo' },
+  });
+  assert.equal(buildBattleLoadout(withCamo).tankSkinId, 'camo');
+  // Явный закрытый скин игнорируется → выбранный из прогресса.
+  assert.equal(buildBattleLoadout(withCamo, { skinId: 'neon' }).tankSkinId, 'camo');
+  // Открытый явный скин используется.
+  const withNeon = makeProgress({
+    unlockedSkins: { ...base.unlockedSkins, avanguard: ['default', 'camo', 'neon'] },
+    selectedSkins: { ...base.selectedSkins, avanguard: 'camo' },
+  });
+  assert.equal(buildBattleLoadout(withNeon, { skinId: 'neon' }).tankSkinId, 'neon');
+  assert.equal(buildBattleLoadout(makeProgress()).tankSkinId, 'default');
+});
+
+test('buildBattleLoadout: скин из покупки/выбора и отдельный скин второго PvP-танка', () => {
+  const base = createDefaultProgress();
+  const rich = {
+    ...base,
+    coins: 5000,
+    gems: 100,
+    tanks: {
+      ...base.tanks,
+      cryo: { ...base.tanks.cryo, unlocked: true },
+    },
+  };
+
+  // Покупка скина камуфляж сразу выбирает его для Авангарда.
+  const bought = buySkin(rich, 'avanguard', 'camo');
+  assert.equal(bought.ok, true);
+  assert.equal(buildBattleLoadout(bought.progress).tankSkinId, 'camo');
+
+  // Для Крио открываем и выбираем неон; второй PvP-лоадаут берёт скин своего танка.
+  const withNeon = unlockSkin(bought.progress, 'cryo', 'neon').progress;
+  const selected = selectSkin(withNeon, 'cryo', 'neon');
+  assert.equal(selected.ok, true);
+
+  const p1 = buildBattleLoadout(selected.progress, { tankId: 'avanguard' });
+  const p2 = buildBattleLoadout(selected.progress, { tankId: 'cryo' });
+  assert.equal(p1.tankSkinId, 'camo');
+  assert.equal(p2.tankSkinId, 'neon');
+  assert.equal(buildBattleLoadout(selected.progress).tankSkinId, 'camo');
 });

@@ -1,6 +1,7 @@
-// Жизненный цикл VK Mini App (S1): объединяет сворачивание вкладки
-// (visibilitychange) и события VK Bridge VKWebAppViewHide / VKWebAppViewRestore.
-// Наружу отдаёт только изменения комбинированного состояния hidden.
+// Жизненный цикл VK Mini App: объединяет сворачивание вкладки
+// (visibilitychange), потерю фокуса окна (blur/focus) и события VK Bridge
+// VKWebAppViewHide / VKWebAppViewRestore. Наружу отдаёт только изменения
+// комбинированного состояния hidden.
 
 import { subscribeVk } from './vkBridge.ts';
 import type { VkBridgeEventLike } from './vkBridge.ts';
@@ -10,9 +11,13 @@ type LifecycleDocument = Pick<
   'hidden' | 'addEventListener' | 'removeEventListener'
 >;
 
+type LifecycleWindow = Pick<Window, 'addEventListener' | 'removeEventListener'>;
+
 export interface VkLifecycleDeps {
   /** Для тестов: подмена document; null отключает DOM-события. */
   document?: LifecycleDocument | null;
+  /** Для тестов: подмена window (blur/focus); null отключает оконные события. */
+  window?: LifecycleWindow | null;
   /** Для тестов: подмена VK-подписки; по умолчанию subscribeVk из vkBridge. */
   subscribeVk?: (listener: (event: VkBridgeEventLike) => void) => () => void;
 }
@@ -40,17 +45,25 @@ export function installVkLifecycle(
       : typeof document !== 'undefined'
         ? document
         : null;
+  const win: LifecycleWindow | null =
+    deps.window !== undefined
+      ? deps.window
+      : typeof window !== 'undefined'
+        ? window
+        : null;
   const subscribe = deps.subscribeVk ?? subscribeVk;
 
   let vkHidden = false;
+  let windowBlurred = false;
   let lastHidden = readDocumentHidden(doc);
   let disposed = false;
   let documentListenerAdded = false;
+  let windowListenersAdded = false;
   let unsubscribeVk: (() => void) | null = null;
 
   const update = (): void => {
     if (disposed) return;
-    const hidden = readDocumentHidden(doc) || vkHidden;
+    const hidden = readDocumentHidden(doc) || vkHidden || windowBlurred;
     if (hidden === lastHidden) return;
     lastHidden = hidden;
     try {
@@ -61,6 +74,18 @@ export function installVkLifecycle(
   };
 
   const onVisibilityChange = (): void => {
+    update();
+  };
+
+  const onWindowBlur = (): void => {
+    if (disposed) return;
+    windowBlurred = true;
+    update();
+  };
+
+  const onWindowFocus = (): void => {
+    if (disposed) return;
+    windowBlurred = false;
     update();
   };
 
@@ -85,6 +110,16 @@ export function installVkLifecycle(
     }
   }
 
+  if (win && typeof win.addEventListener === 'function') {
+    try {
+      win.addEventListener('blur', onWindowBlur);
+      win.addEventListener('focus', onWindowFocus);
+      windowListenersAdded = true;
+    } catch {
+      windowListenersAdded = false;
+    }
+  }
+
   if (typeof subscribe === 'function') {
     try {
       unsubscribeVk = subscribe(onVkEvent);
@@ -102,6 +137,15 @@ export function installVkLifecycle(
         doc.removeEventListener('visibilitychange', onVisibilityChange);
       } catch {
         // Игнорируем ошибки очистки DOM-listener.
+      }
+    }
+    if (win && windowListenersAdded) {
+      windowListenersAdded = false;
+      try {
+        win.removeEventListener('blur', onWindowBlur);
+        win.removeEventListener('focus', onWindowFocus);
+      } catch {
+        // Игнорируем ошибки очистки оконных listener'ов.
       }
     }
     const unsubscribe = unsubscribeVk;

@@ -1,7 +1,7 @@
 // Чистая логика 7-дневного календаря входа TopTanks (extra.md §6.1):
 // состояние стрика по локальной дате, выдача награды 1 раз в день,
 // сброс на день 1 после пропуска (>1 дн.) или после 7-го дня.
-// Без Phaser/DOM; вход не мутируется, rng инъектируется для тестов.
+// Без Phaser/DOM; вход не мутируется.
 
 import {
   LOGIN_CALENDAR_DAYS,
@@ -10,9 +10,7 @@ import {
 } from '../config/calendar.ts';
 import type { CalendarReward } from '../config/calendar.ts';
 import { getLocalDateString } from './missions.ts';
-import { applyChestLoot, generateChestLoot } from './rewards.ts';
-import type { Rng } from './rewards.ts';
-import type { GameProgress, LootCard } from '../types.ts';
+import type { GameProgress } from '../types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -140,15 +138,13 @@ function applyCalendarRewardCurrencies(
 
 /**
  * Забирает награду текущего дня календаря (идемпотентно 1 раз в локальный день).
- * Валюты/бустеры начисляются напрямую; для сундуков дней 6/7 лут генерируется
- * через generateChestLoot + applyChestLoot без списания кристаллов (openChest не зовём)
- * и возвращается в loot для UI. Обновляет loginStreakDay и lastLoginClaimDate.
+ * Валюты/бустеры начисляются напрямую; сундук дней 6/7 возвращается через chestTier
+ * (MetaStore кладёт его в очередь pendingChests). Обновляет loginStreakDay и lastLoginClaimDate.
  */
 export function claimLoginReward(
   progress: GameProgress,
   nowMs: number,
-  rng: Rng = Math.random,
-): { progress: GameProgress; ok: boolean; reward?: CalendarReward; loot?: LootCard[] } {
+): { progress: GameProgress; ok: boolean; reward?: CalendarReward } {
   const state = getLoginCalendarState(progress, nowMs);
   if (!state.canClaim) {
     return { progress, ok: false };
@@ -159,23 +155,15 @@ export function claimLoginReward(
     return { progress, ok: false };
   }
 
-  let next = applyCalendarRewardCurrencies(progress, reward);
-  let loot: LootCard[] | undefined;
-  if (reward.chest) {
-    loot = generateChestLoot(reward.chest, next, rng);
-    next = applyChestLoot(next, loot);
-  }
-  next = {
-    ...next,
+  const withCurrencies = applyCalendarRewardCurrencies(progress, reward);
+  const next: GameProgress = {
+    ...withCurrencies,
     meta: {
-      ...next.meta,
+      ...withCurrencies.meta,
       loginStreakDay: day,
       lastLoginClaimDate: getLocalDateString(nowMs),
     },
   };
 
-  if (loot) {
-    return { progress: next, ok: true, reward: { ...reward }, loot };
-  }
   return { progress: next, ok: true, reward: { ...reward } };
 }

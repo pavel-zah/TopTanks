@@ -20,6 +20,8 @@ import {
   MAX_MASTERY_UPGRADES,
   addPlayerXp,
   applyTankCards,
+  applyTankStarUpgrade,
+  applyTankUnlockWithCards,
   applyTankUpgrade,
   applyWeaponUpgrade,
   buyTank,
@@ -27,7 +29,9 @@ import {
   canBuyTank,
   canClaimAchievement,
   canUpgradeTank,
+  canUpgradeTankStar,
   canUpgradeWeapon,
+  canUnlockTankWithCards,
   claimAchievement,
   claimProgressReward,
   getBattleModifiers,
@@ -41,11 +45,14 @@ import {
   getPowerRating,
   getProgressRewardState,
   getStarProgress,
+  getStarUpgradeInfo,
+  getTankCardUnlockInfo,
   getTankUpgradePreview,
   getWeaponLevel,
   getWeaponUpgradeCost,
 } from './progression.ts';
 import { applyBattleResult } from './rewards.ts';
+import { isHangarWeaponUnlocked } from './selectors.ts';
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -81,7 +88,7 @@ test('calculateTankStats и мощь: база Авангарда 318, уров�
     ...p,
     tanks: { ...p.tanks, avanguard: { ...p.tanks.avanguard, level: 1, stars: 2 } },
   });
-  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 3300, damage: 165, fuel: 220 });
+  assert.deepEqual(calculateTankStats('avanguard', p), { hp: 3360, damage: 168, fuel: 224 });
   assert.ok(getPowerRating('avanguard', p) > 318, 'звезда должна повышать мощь');
 });
 
@@ -321,38 +328,152 @@ test('покупка танков: монеты, кристаллы, Титан 
   assert.equal(buyTank(p, 'unknown').ok, false);
 });
 
-test('звёзды из карточек: накопление, авто-повышение и граница 5★', () => {
-  const p = freeze(createDefaultProgress());
-  assert.deepEqual(getStarProgress('avanguard', p), { current: 0, required: 5 });
+test('карточки и ручные звёзды: копятся, апгрейд за карточки+монеты, перк 4★, 5★ golden', () => {
+  const base = freeze(createDefaultProgress());
+  assert.deepEqual(getStarProgress('avanguard', base), { current: 0, required: 3 });
+  assert.deepEqual(getStarUpgradeInfo('avanguard', base), {
+    stars: 1,
+    cards: 0,
+    cardsRequired: 3,
+    coinsCost: 300,
+    canUpgrade: false,
+    isMax: false,
+    perk: null,
+  });
 
-  let next = applyTankCards(p, 'avanguard', 3);
-  assert.equal(next.tanks.avanguard.cards, 3);
+  // Карточки больше не повышают звёзды автоматически.
+  let next = applyTankCards(base, 'avanguard', 3);
   assert.equal(next.tanks.avanguard.stars, 1);
-  assert.deepEqual(getStarProgress('avanguard', next), { current: 3, required: 5 });
+  assert.equal(next.tanks.avanguard.cards, 3);
+  assert.deepEqual(getStarProgress('avanguard', next), { current: 3, required: 3 });
+  assert.equal(canUpgradeTankStar(next, 'avanguard'), false, 'нет монет');
+  const noCoins = applyTankStarUpgrade(next, 'avanguard');
+  assert.equal(noCoins.ok, false);
+  assert.equal(noCoins.progress, next);
 
-  next = applyTankCards(next, 'avanguard', 2);
-  assert.equal(next.tanks.avanguard.stars, 2);
-  assert.equal(next.tanks.avanguard.cards, 0);
-  assert.deepEqual(getStarProgress('avanguard', next), { current: 0, required: 10 });
+  // Ручной апгрейд 1★→2★: списывает 3 карточки и 300 монет.
+  next = freeze({ ...next, coins: 300 });
+  assert.equal(canUpgradeTankStar(next, 'avanguard'), true);
+  const upgraded = applyTankStarUpgrade(next, 'avanguard');
+  assert.equal(upgraded.ok, true);
+  assert.equal(upgraded.progress.tanks.avanguard.stars, 2);
+  assert.equal(upgraded.progress.tanks.avanguard.cards, 0);
+  assert.equal(upgraded.progress.coins, 0);
+  assert.deepEqual(getStarProgress('avanguard', upgraded.progress), { current: 0, required: 6 });
 
-  // несколько звёзд сразу: 5+10 карточек → 3★ и 5 карточек к 4★
-  next = applyTankCards(p, 'avanguard', 20);
-  assert.equal(next.tanks.avanguard.stars, 3);
-  assert.equal(next.tanks.avanguard.cards, 5);
+  // Карточки сверх нужного не апгрейдят автоматически и копятся у закрытого танка.
+  const lots = applyTankCards(base, 'avanguard', 100);
+  assert.equal(lots.tanks.avanguard.stars, 1);
+  assert.equal(lots.tanks.avanguard.cards, 100);
+  const lockedCards = applyTankCards(base, 'cryo', 4);
+  assert.equal(lockedCards.tanks.cryo.unlocked, false);
+  assert.equal(lockedCards.tanks.cryo.cards, 4);
+  assert.equal(lockedCards.tanks.cryo.stars, 1);
 
-  // 5+10+15+25 = 55 карточек → 5★, остаток обнуляется
-  next = applyTankCards(p, 'avanguard', 55);
-  assert.equal(next.tanks.avanguard.stars, 5);
-  assert.equal(next.tanks.avanguard.cards, 0);
-  assert.deepEqual(getStarProgress('avanguard', next), { current: 0, required: null });
+  // 4★ активирует перк танка; на 3★ перка нет.
+  const baseNoCoins = createDefaultProgress();
+  const stars3 = freeze({
+    ...baseNoCoins,
+    tanks: {
+      ...baseNoCoins.tanks,
+      avanguard: { ...baseNoCoins.tanks.avanguard, stars: 3, cards: 50 },
+    },
+  });
+  assert.equal(getStarUpgradeInfo('avanguard', stars3).perk, null);
+  const stars4 = freeze({
+    ...stars3,
+    coins: 1000,
+    tanks: { ...stars3.tanks, avanguard: { ...stars3.tanks.avanguard, stars: 4 } },
+  });
+  const info4 = getStarUpgradeInfo('avanguard', stars4);
+  assert.equal(info4.cardsRequired, 25);
+  assert.equal(info4.coinsCost, 3000);
+  assert.equal(info4.canUpgrade, false, 'не хватает монет');
+  assert.equal(info4.perk.kind, 'critChance');
+  assert.equal(info4.perk.value, 0.1);
+});
 
-  next = applyTankCards(next, 'avanguard', 100);
-  assert.equal(next.tanks.avanguard.stars, 5);
-  assert.equal(next.tanks.avanguard.cards, 0);
+test('карточки 5★: overflow сразу конвертируется в монеты по редкости', () => {
+  const base = createDefaultProgress();
+  const avanguard5 = freeze({
+    ...base,
+    coins: 50,
+    tanks: {
+      ...base.tanks,
+      avanguard: { ...base.tanks.avanguard, stars: 5, cards: 0 },
+    },
+  });
+  const overflow = applyTankCards(avanguard5, 'avanguard', 4);
+  assert.equal(overflow.coins, 50 + 4 * 25);
+  assert.equal(overflow.tanks.avanguard.stars, 5);
+  assert.equal(overflow.tanks.avanguard.cards, 0);
+  assert.equal(avanguard5.coins, 50);
+  assert.equal(applyTankCards(avanguard5, 'avanguard', 0), avanguard5);
+  assert.equal(applyTankCards(avanguard5, 'avanguard', Number.NaN), avanguard5);
 
-  assert.equal(p.tanks.avanguard.stars, 1, 'вход не мутирован');
-  assert.equal(p.tanks.avanguard.cards, 0);
-  assert.deepEqual(getStarProgress('unknown', p), { current: 0, required: null });
+  // Редкость из конфига танка: rare cryo = 60, epic inferno = 150, legendary groza = 300.
+  const maxed = createDefaultProgress();
+  for (const id of ['cryo', 'inferno', 'groza']) {
+    maxed.tanks[id].stars = 5;
+  }
+  const frozenMax = freeze({ ...maxed, coins: 0 });
+  assert.equal(applyTankCards(frozenMax, 'cryo', 1).coins, 60);
+  assert.equal(applyTankCards(frozenMax, 'inferno', 1).coins, 150);
+  assert.equal(applyTankCards(frozenMax, 'groza', 1).coins, 300);
+});
+
+test('открытие танков карточками: редкость, списание и коллекционер', () => {
+  const base = freeze(createDefaultProgress());
+  assert.equal(getTankCardUnlockInfo('cryo', base).required, 10);
+  assert.equal(getTankCardUnlockInfo('inferno', base).required, 15);
+  assert.equal(getTankCardUnlockInfo('titan', base).required, 15);
+  assert.equal(getTankCardUnlockInfo('groza', base).required, 20);
+  assert.equal(getTankCardUnlockInfo('avanguard', base).canUnlock, false);
+
+  const nine = freeze({
+    ...base,
+    tanks: { ...base.tanks, cryo: { ...base.tanks.cryo, cards: 9 } },
+  });
+  assert.equal(canUnlockTankWithCards(nine, 'cryo'), false);
+  assert.equal(applyTankUnlockWithCards(nine, 'cryo').ok, false);
+
+  const ten = freeze({
+    ...base,
+    tanks: { ...base.tanks, cryo: { ...base.tanks.cryo, cards: 10 } },
+  });
+  assert.equal(canUnlockTankWithCards(ten, 'cryo'), true);
+  const unlocked = applyTankUnlockWithCards(ten, 'cryo');
+  assert.equal(unlocked.ok, true);
+  assert.equal(unlocked.progress.tanks.cryo.unlocked, true);
+  assert.equal(unlocked.progress.tanks.cryo.cards, 0);
+  assert.equal(unlocked.progress.achievements.collector.progress, 2);
+  assert.equal(ten.tanks.cryo.unlocked, false, 'вход не мутирован');
+  assert.equal(applyTankUnlockWithCards(unlocked.progress, 'cryo').ok, false);
+});
+
+test('достижение 5★ ручным апгрейдом открывает golden-скин', () => {
+  const base = createDefaultProgress();
+  const near5 = freeze({
+    ...base,
+    coins: 3000,
+    tanks: {
+      ...base.tanks,
+      avanguard: { ...base.tanks.avanguard, stars: 4, cards: 25 },
+    },
+  });
+  assert.equal(getStarUpgradeInfo('avanguard', near5).isMax, false);
+  assert.equal(canUpgradeTankStar(near5, 'avanguard'), true);
+  const result = applyTankStarUpgrade(near5, 'avanguard');
+  assert.equal(result.ok, true);
+  assert.equal(result.progress.tanks.avanguard.stars, 5);
+  assert.equal(result.progress.tanks.avanguard.cards, 0);
+  assert.equal(result.progress.coins, 0);
+  assert.ok(result.progress.unlockedSkins.avanguard.includes('golden'));
+  assert.deepEqual(getStarProgress('avanguard', result.progress), { current: 0, required: null });
+  assert.equal(getStarUpgradeInfo('avanguard', result.progress).isMax, true);
+  assert.equal(canUpgradeTankStar(result.progress, 'avanguard'), false);
+  assert.equal(applyTankStarUpgrade(result.progress, 'avanguard').ok, false);
+  assert.equal(applyTankStarUpgrade(near5, 'unknown').ok, false);
 });
 
 test('XP и уровень игрока: накопление, несколько уровней, getPlayerLevelProgress', () => {
@@ -416,18 +537,21 @@ test('шкала прогресса: состояния наград, валют
   assert.equal(claimed3.progress.parts, 0);
   assert.equal(claimed3.progress.gems, 0);
 
-  // 5 уровень: награда-сундук battle выдаётся через generateChestLoot + applyChestLoot
-  const p5 = freeze({ ...createDefaultProgress(), playerLevel: 5 });
-  const claimed5 = claimProgressReward(p5, 5, () => 0.25);
-  assert.equal(claimed5.ok, true);
-  assert.equal(getProgressRewardState(claimed5.progress, 5), 'claimed');
-  assert.ok(claimed5.progress.coins >= 80, 'сундук battle добавил монеты');
-  assert.ok(
-    claimed5.progress.tanks.avanguard.cards > 0 ||
-      claimed5.progress.tanks.avanguard.stars > 1,
-    'сундук battle добавил карточки танка',
-  );
-  assert.equal(p5.coins, 0, 'вход не мутирован');
+  // 5/10/15/20 уровни: награда-сундук просто отмечается claimed (сундук выдаёт MetaStore).
+  for (const level of [5, 10, 15, 20]) {
+    const pChest = freeze({ ...createDefaultProgress(), playerLevel: level });
+    const claimedChest = claimProgressReward(pChest, level);
+    assert.equal(claimedChest.ok, true, `уровень ${level}`);
+    assert.deepEqual(claimedChest.progress.claimedProgressLevels, [level]);
+    assert.equal(getProgressRewardState(claimedChest.progress, level), 'claimed');
+    assert.equal(claimedChest.progress.coins, 0);
+    assert.equal(claimedChest.progress.parts, 0);
+    assert.equal(claimedChest.progress.gems, 0);
+    assert.equal(claimedChest.progress.tanks.avanguard.cards, 0);
+    assert.equal(claimedChest.progress.tanks.avanguard.stars, 1);
+    assert.deepEqual(claimedChest.progress.pendingChests, []);
+    assert.equal(pChest.coins, 0, 'вход не мутирован');
+  }
 });
 
 test('достижения: прогресс из боя, коллекционер и выдача наград', () => {
@@ -584,9 +708,9 @@ test('getBattleModifiers: >=1, растут от уровня/звёзд/мас�
     tanks: { ...p.tanks, avanguard: { ...p.tanks.avanguard, level: 1, stars: 2 } },
   });
   const stars2 = getBattleModifiers(p);
-  assert.equal(stars2.hpMultiplier, 1.1);
-  assert.equal(stars2.damageMultiplier, 1.1);
-  assert.equal(stars2.fuelMultiplier, 1.1);
+  assert.equal(stars2.hpMultiplier, 1.12);
+  assert.equal(stars2.damageMultiplier, 1.12);
+  assert.equal(stars2.fuelMultiplier, 1.12);
   assert.equal(stars2.aimLengthMultiplier, 1);
 
   // 15 мастерства: +20% к длине прицела
@@ -618,4 +742,74 @@ test('getBattleModifiers: >=1, растут от уровня/звёзд/мас�
   for (const key of ['hpMultiplier', 'damageMultiplier', 'fuelMultiplier', 'aimLengthMultiplier']) {
     assert.ok(getBattleModifiers(p)[key] >= 1, `${key} должен быть >= 1`);
   }
+});
+
+test('getBattleModifiers: перки 4★ применяются по выбранному танку', () => {
+  const make = (tankId, stars) => {
+    const base = createDefaultProgress();
+    base.selectedTankId = tankId;
+    base.tanks[tankId] = { ...base.tanks[tankId], unlocked: true, stars };
+    return freeze(base);
+  };
+
+  // avanguard 4★: +10% к шансу крита.
+  assert.equal(getBattleModifiers(make('avanguard', 3)).critChance, 0);
+  let mods = getBattleModifiers(make('avanguard', 4));
+  assert.equal(mods.critChance, 0.1);
+  assert.equal(mods.damageMultiplier, 1.45);
+
+  // cryo 4★: -15% получаемого урона.
+  mods = getBattleModifiers(make('cryo', 4));
+  assert.equal(mods.incomingDamageMultiplier, 0.85);
+  assert.equal(mods.hpMultiplier, 1.45);
+  assert.equal(getBattleModifiers(make('cryo', 3)).incomingDamageMultiplier, 1);
+
+  // inferno 4★: +20% к урону взрывов.
+  mods = getBattleModifiers(make('inferno', 4));
+  assert.equal(mods.explosionDamageMultiplier, 1.2);
+  assert.equal(getBattleModifiers(make('inferno', 3)).explosionDamageMultiplier, 1);
+
+  // titan 4★: +10% к урону орудий поверх звёздного множителя 1.45.
+  mods = getBattleModifiers(make('titan', 4));
+  assert.equal(mods.damageMultiplier, 1.595);
+  assert.equal(getBattleModifiers(make('titan', 3)).damageMultiplier, 1.27);
+
+  // groza 4★: +20% к длине прицела.
+  mods = getBattleModifiers(make('groza', 4));
+  assert.equal(mods.aimLengthMultiplier, 1.2);
+  assert.equal(getBattleModifiers(make('groza', 3)).aimLengthMultiplier, 1);
+});
+
+test('ручное повышение звёзд открывает 5-ю (2★) и 6-ю (3★) пушки', () => {
+  const weaponIds = [...TANK_CONFIGS.avanguard.weaponIds];
+  const base = createDefaultProgress();
+  assert.equal(isHangarWeaponUnlocked('avanguard', weaponIds[4], base), false);
+  assert.equal(isHangarWeaponUnlocked('avanguard', weaponIds[5], base), false);
+
+  // 1★ → 2★: 3 карточки + 300 монет, открывается 5-я пушка.
+  const to2 = freeze({
+    ...base,
+    coins: 300,
+    tanks: { ...base.tanks, avanguard: { ...base.tanks.avanguard, cards: 3 } },
+  });
+  const up2 = applyTankStarUpgrade(to2, 'avanguard');
+  assert.equal(up2.ok, true);
+  assert.equal(up2.progress.tanks.avanguard.stars, 2);
+  assert.equal(isHangarWeaponUnlocked('avanguard', weaponIds[4], up2.progress), true);
+  assert.equal(isHangarWeaponUnlocked('avanguard', weaponIds[5], up2.progress), false);
+
+  // 2★ → 3★: 6 карточек + 700 монет, открывается 6-я пушка.
+  const to3 = freeze({
+    ...up2.progress,
+    coins: 700,
+    tanks: {
+      ...up2.progress.tanks,
+      avanguard: { ...up2.progress.tanks.avanguard, cards: 6 },
+    },
+  });
+  const up3 = applyTankStarUpgrade(to3, 'avanguard');
+  assert.equal(up3.ok, true);
+  assert.equal(up3.progress.tanks.avanguard.stars, 3);
+  assert.equal(isHangarWeaponUnlocked('avanguard', weaponIds[4], up3.progress), true);
+  assert.equal(isHangarWeaponUnlocked('avanguard', weaponIds[5], up3.progress), true);
 });

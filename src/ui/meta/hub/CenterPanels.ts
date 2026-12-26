@@ -1036,9 +1036,13 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
       return;
     }
     const progress = ctx.store.getState().progress;
+    if (progress.pendingChests.length > 0) {
+      ctx.openPendingChest();
+      return;
+    }
     const done = normalizeChestProgress(progress.chestWinsProgress);
     if (done >= MAP_CHEST_WINS_REQUIRED) {
-      ctx.showChestFlow('map');
+      ctx.openPendingChest();
       return;
     }
     const left = MAP_CHEST_WINS_REQUIRED - done;
@@ -1051,8 +1055,9 @@ export function mountBattleExtras(slot: HTMLElement, ctx: ScreenContext): Screen
   }
 
   function render(progress: GameProgress): void {
+    const pendingCount = progress.pendingChests.length;
     const done = normalizeChestProgress(progress.chestWinsProgress);
-    const ready = done >= MAP_CHEST_WINS_REQUIRED;
+    const ready = done >= MAP_CHEST_WINS_REQUIRED || pendingCount > 0;
     const left = MAP_CHEST_WINS_REQUIRED - done;
     const percent = (done / MAP_CHEST_WINS_REQUIRED) * 100;
 

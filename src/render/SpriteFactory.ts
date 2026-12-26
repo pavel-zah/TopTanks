@@ -5,6 +5,8 @@
 import type Phaser from 'phaser';
 import { TANK } from '../game/constants';
 import type { CrateKind } from '../game/core/crates';
+import { SKIN_IDS } from '../meta/lootConfig';
+import type { SkinId } from '../meta/types';
 import { iconInnerSvg } from '../ui/meta/icons';
 import type { IconName } from '../ui/meta/icons';
 import { DEPTH, THEME } from '../ui/theme';
@@ -89,35 +91,40 @@ const PLAYER_TANK_PALETTES: Readonly<Record<PlayerTankVariantId, PlayerTankPalet
   groza: { primary: '#facc15', light: '#ede9fe', dark: '#7c3aed', shadow: '#4c1d95' },
 };
 
-const PLAYER_TANK_KEYS: Readonly<
-  Record<PlayerTankVariantId, { body: string; turret: string; barrel: string }>
-> = {
-  avanguard: {
-    body: 'spr-tank-avanguard-body',
-    turret: 'spr-tank-avanguard-turret',
-    barrel: 'spr-tank-avanguard-barrel',
-  },
-  cryo: {
-    body: 'spr-tank-cryo-body',
-    turret: 'spr-tank-cryo-turret',
-    barrel: 'spr-tank-cryo-barrel',
-  },
-  inferno: {
-    body: 'spr-tank-inferno-body',
-    turret: 'spr-tank-inferno-turret',
-    barrel: 'spr-tank-inferno-barrel',
-  },
-  titan: {
-    body: 'spr-tank-titan-body',
-    turret: 'spr-tank-titan-turret',
-    barrel: 'spr-tank-titan-barrel',
-  },
-  groza: {
-    body: 'spr-tank-groza-body',
-    turret: 'spr-tank-groza-turret',
-    barrel: 'spr-tank-groza-barrel',
-  },
+// Единые палитры скинов для боевых спрайтов (форма танка сохраняется).
+const PLAYER_TANK_SKIN_PALETTES: Readonly<Record<Exclude<SkinId, 'default'>, PlayerTankPalette>> = {
+  camo: { primary: '#5f7f2a', light: '#dcecb8', dark: '#3f5a1a', shadow: '#24350d' },
+  neon: { primary: '#312e81', light: '#a5f3fc', dark: '#1e1b4b', shadow: '#0f0a2e' },
+  golden: { primary: '#ffd23f', light: '#fff8c9', dark: '#f59e0b', shadow: '#92400e' },
 };
+
+function resolvePlayerTankPalette(
+  tankId: PlayerTankVariantId,
+  skin: SkinId,
+): PlayerTankPalette {
+  return skin === 'default'
+    ? PLAYER_TANK_PALETTES[tankId]
+    : PLAYER_TANK_SKIN_PALETTES[skin];
+}
+
+function normalizePlayerTankSkin(skin: string | undefined): SkinId {
+  if (skin === 'camo' || skin === 'neon' || skin === 'golden') {
+    return skin;
+  }
+  return 'default';
+}
+
+function playerTankKeys(
+  tankId: PlayerTankVariantId,
+  skin: SkinId,
+): { body: string; turret: string; barrel: string } {
+  const prefix = `spr-tank-${tankId}-${skin}`;
+  return {
+    body: `${prefix}-body`,
+    turret: `${prefix}-turret`,
+    barrel: `${prefix}-barrel`,
+  };
+}
 
 function normalizePlayerTankId(tankId: string | undefined): PlayerTankVariantId {
   if (tankId === 'cryo' || tankId === 'inferno' || tankId === 'titan' || tankId === 'groza') {
@@ -244,9 +251,9 @@ function svgToDataUri(svg: string): string {
 
 // --- Боевые спрайты танков игрока (5 вариантов, смотрят вправо) ---
 
-function playerTankBodySvg(tankId: PlayerTankVariantId): string {
-  const c = PLAYER_TANK_PALETTES[tankId];
-  const p = tankId;
+function playerTankBodySvg(tankId: PlayerTankVariantId, skin: SkinId): string {
+  const c = resolvePlayerTankPalette(tankId, skin);
+  const p = `${tankId}-${skin}`;
   const treads = [8.4, 16.4, 24.4, 32.4, 40.4, 48.4, 56.4, 64.4]
     .map(
       (x) =>
@@ -345,9 +352,9 @@ function playerTankBodySvg(tankId: PlayerTankVariantId): string {
   return svgDoc(SIZE.tankBody.w, SIZE.tankBody.h, body);
 }
 
-function playerTankTurretSvg(tankId: PlayerTankVariantId): string {
-  const c = PLAYER_TANK_PALETTES[tankId];
-  const p = tankId;
+function playerTankTurretSvg(tankId: PlayerTankVariantId, skin: SkinId): string {
+  const c = resolvePlayerTankPalette(tankId, skin);
+  const p = `${tankId}-${skin}`;
   const defs = `
   <defs>
     <linearGradient id="${p}-tower" x1="0.15" y1="0" x2="0.85" y2="1">
@@ -444,9 +451,9 @@ function playerTankTurretSvg(tankId: PlayerTankVariantId): string {
   return svgDoc(SIZE.tankTurret.w, SIZE.tankTurret.h, body);
 }
 
-function playerTankBarrelSvg(tankId: PlayerTankVariantId): string {
-  const c = PLAYER_TANK_PALETTES[tankId];
-  const p = tankId;
+function playerTankBarrelSvg(tankId: PlayerTankVariantId, skin: SkinId): string {
+  const c = resolvePlayerTankPalette(tankId, skin);
+  const p = `${tankId}-${skin}`;
   let body: string;
   if (tankId === 'cryo') {
     body = `
@@ -1147,10 +1154,12 @@ function buildAssets(): readonly SvgAsset[] {
     assets.push({ key: PICKUP_KEYS[kind], ...SIZE.pickupIcon, svg: pickupIconSvg(kind) });
   }
   for (const tankId of PLAYER_TANK_IDS) {
-    const keys = PLAYER_TANK_KEYS[tankId];
-    assets.push({ key: keys.body, ...SIZE.tankBody, svg: playerTankBodySvg(tankId) });
-    assets.push({ key: keys.turret, ...SIZE.tankTurret, svg: playerTankTurretSvg(tankId) });
-    assets.push({ key: keys.barrel, ...SIZE.tankBarrel, svg: playerTankBarrelSvg(tankId) });
+    for (const skin of SKIN_IDS) {
+      const keys = playerTankKeys(tankId, skin);
+      assets.push({ key: keys.body, ...SIZE.tankBody, svg: playerTankBodySvg(tankId, skin) });
+      assets.push({ key: keys.turret, ...SIZE.tankTurret, svg: playerTankTurretSvg(tankId, skin) });
+      assets.push({ key: keys.barrel, ...SIZE.tankBarrel, svg: playerTankBarrelSvg(tankId, skin) });
+    }
   }
   return assets;
 }
@@ -1191,9 +1200,15 @@ export class SpriteFactory {
   }
 
   /** Создаёт танк из трёх спрайтов (корпус, башня, ствол) и отдельной контактной тени. */
-  static createTank(scene: Phaser.Scene, side: TankSide, tankId?: string): TankSprites {
+  static createTank(
+    scene: Phaser.Scene,
+    side: TankSide,
+    tankId?: string,
+    skinId: SkinId = 'default',
+  ): TankSprites {
     const variant = normalizePlayerTankId(tankId);
-    const playerKeys = PLAYER_TANK_KEYS[variant];
+    const skin = normalizePlayerTankSkin(skinId);
+    const playerKeys = playerTankKeys(variant, skin);
     // В PvP обе стороны могут выбрать любой танк: для врага с tankId берём
     // модель выбранного танка (с зеркалированием влево), иначе — классический алый враг.
     const useVariantArt = side === 'player' || tankId !== undefined;

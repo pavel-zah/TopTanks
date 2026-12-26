@@ -827,7 +827,10 @@
 
 .tt-pvp__footer-left {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-start;
+  gap: 6px clamp(6px, 0.9vw, 10px);
   min-width: 0;
 }
 
@@ -856,6 +859,35 @@
     0 8px 18px rgba(2, 5, 12, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.tt-pvp .tt-pvp__invite-btn.tt-btn {
+  min-height: 46px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  gap: 7px;
+  font-size: clamp(13px, 1.5vh, 16px);
+  letter-spacing: 0.04em;
+}
+
+.tt-pvp .tt-pvp__invite-btn .tt-btn__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-height: 480px) {
+  .tt-pvp .tt-pvp__invite-btn.tt-btn {
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    gap: 5px;
+    font-size: 13px;
+  }
+
+  .tt-pvp .tt-pvp__invite-btn .tt-btn__icon svg {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 .tt-pvp__settings-btn {
@@ -1785,6 +1817,34 @@
     padding: 2px 8px;
     font-size: 12px;
     border-radius: 8px;
+  }
+}
+
+/* Самый узкий мобильный ландшафт (568×320, 640×360): приглашение без иконки,
+   чтобы футер с кнопками не переполнялся и не наезжал на «В БОЙ». */
+@media (max-height: 480px) and (max-width: 700px) {
+  .tt-pvp__footer {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+
+  .tt-pvp__footer-left {
+    gap: 5px;
+  }
+
+  .tt-pvp .tt-pvp__invite-btn.tt-btn {
+    padding: 6px 8px;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+
+  .tt-pvp__invite-btn .tt-btn__icon {
+    display: none;
+  }
+
+  .tt-pvp__settings-btn {
+    padding: 6px 9px;
+    font-size: 12.5px;
   }
 }
 

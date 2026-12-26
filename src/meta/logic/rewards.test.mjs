@@ -5,12 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createDefaultProgress } from '../defaults.ts';
-import { AVATAR_IDS } from '../types.ts';
 import {
   BATTLE_REWARDS,
-  CHESTS,
-  FREE_CHEST_BATTLES,
-  FREE_CHEST_COOLDOWN_MS,
   SHOP_CARDS_COUNT,
   SHOP_CARD_CONFIGS,
   SHOP_REFRESH_BATTLES,
@@ -20,13 +16,9 @@ import {
 import {
   MAP_CHEST_WINS_REQUIRED,
   applyBattleResult,
-  applyChestLoot,
   buyShopCard,
   calculateBattleRewards,
-  canOpenChest,
-  generateChestLoot,
   generateShopCards,
-  openChest,
   refreshShopIfNeeded,
 } from './rewards.ts';
 
@@ -66,10 +58,6 @@ function seededRng(seed) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   };
-}
-
-function fixedRng(value) {
-  return () => value;
 }
 
 test('calculateBattleRewards: победа 1 уровня, XP, unlockedLevel, без мутаций', () => {
@@ -240,7 +228,7 @@ test('applyBattleResult: прогресс, кампания, рекорды, fre
   assert.equal(lose2.progress.records.level_1, 250);
 });
 
-test('4 победы → сундук карты (не сбрасывается до открытия), 30-й уровень — потолок', () => {
+test('4 победы → сброс счётчика без сундука в pendingChests (выдаёт MetaStore), 30-й уровень — потолок', () => {
   const p = freeze({
     ...createDefaultProgress(),
     chestWinsProgress: 3,
@@ -250,42 +238,26 @@ test('4 победы → сундук карты (не сбрасывается 
   const win = applyBattleResult(p, makeStats({ level: 30 }), 5000);
   assert.equal(win.summary.chestWinsProgress, MAP_CHEST_WINS_REQUIRED);
   assert.equal(win.summary.chestReady, true);
-  assert.equal(win.progress.chestWinsProgress, 4);
+  assert.equal(win.progress.chestWinsProgress, 0);
+  assert.deepEqual(win.progress.pendingChests, []);
   assert.equal(win.progress.currentCampaignLevel, 30);
   assert.equal(win.progress.maxCompletedLevel, 30);
   assert.equal(win.summary.unlockedLevel, null);
 
+  // Следующая победа снова копит 1/4, очередь остаётся пустой до MetaStore.
   const win2 = applyBattleResult(win.progress, makeStats({ level: 30 }), 6000);
-  assert.equal(win2.progress.chestWinsProgress, 4, 'счётчик не превышает 4');
-  assert.equal(win2.summary.chestReady, true);
+  assert.equal(win2.summary.chestWinsProgress, 1);
+  assert.equal(win2.summary.chestReady, false);
+  assert.equal(win2.progress.chestWinsProgress, 1);
+  assert.deepEqual(win2.progress.pendingChests, []);
 
   const lose = applyBattleResult(
     win2.progress,
     makeStats({ outcome: 'lose', level: 30 }),
     7000,
   );
-  assert.equal(lose.progress.chestWinsProgress, 4, 'поражение не сбрасывает прогресс');
-
-  const opened = openChest(win2.progress, 'map', 8000, fixedRng(0.3));
-  assert.ok(opened);
-  assert.equal(opened.progress.chestWinsProgress, 0);
-  assert.equal(canOpenChest('map', opened.progress, 8000), false);
-});
-
-test('freeChestBattles: копится до 3 боёв и даёт доступ к бесплатному сундуку', () => {
-  let p = freeze(createDefaultProgress());
-  for (let i = 0; i < FREE_CHEST_BATTLES; i += 1) {
-    p = applyBattleResult(p, makeStats({ outcome: i % 2 === 0 ? 'win' : 'lose' }), 1000 + i)
-      .progress;
-  }
-  assert.equal(p.freeChestBattles, FREE_CHEST_BATTLES);
-  assert.equal(canOpenChest('free', p, 2000), true);
-  // после открытия по боям счётчик обнуляется, таймер ставится
-  const opened = openChest(p, 'free', 2000, fixedRng(0.25));
-  assert.ok(opened);
-  assert.equal(opened.progress.freeChestBattles, 0);
-  assert.equal(opened.progress.lastFreeChestAt, 2000);
-  assert.equal(canOpenChest('free', opened.progress, 2000 + 1000), false);
+  assert.equal(lose.progress.chestWinsProgress, 1, 'поражение не сбрасывает прогресс');
+  assert.deepEqual(lose.progress.pendingChests, []);
 });
 
 test('магазин: generateShopCards — 3 уникальные карточки по конфигам', () => {
@@ -361,215 +333,4 @@ test('магазин: обновление по таймеру/3 боям и п�
   assert.equal(rich.shop.cards[0].purchased, false, 'вход не мутирован');
   assert.equal(buyShopCard(bought.progress, card.id).ok, false, 'повторная покупка');
   assert.equal(buyShopCard(bought.progress, 'unknown').ok, false);
-});
-
-test('canOpenChest: battle/map/free/heroic/epic', () => {
-  const base = createDefaultProgress();
-  assert.equal(canOpenChest('battle', base, 0), true);
-  assert.equal(canOpenChest('map', base, 0), false);
-  assert.equal(canOpenChest('map', { ...base, chestWinsProgress: 4 }, 0), true);
-
-  assert.equal(canOpenChest('free', base, 0), true, 'ещё ни разу не открывался');
-  const afterOpen = { ...base, lastFreeChestAt: 1000, freeChestBattles: 0 };
-  assert.equal(canOpenChest('free', afterOpen, 1000), false);
-  assert.equal(canOpenChest('free', afterOpen, 1000 + FREE_CHEST_COOLDOWN_MS - 1), false);
-  assert.equal(canOpenChest('free', afterOpen, 1000 + FREE_CHEST_COOLDOWN_MS), true);
-  assert.equal(
-    canOpenChest(
-      'free',
-      { ...afterOpen, freeChestBattles: FREE_CHEST_BATTLES - 1 },
-      1500,
-    ),
-    false,
-  );
-  assert.equal(
-    canOpenChest('free', { ...afterOpen, freeChestBattles: FREE_CHEST_BATTLES }, 1500),
-    true,
-  );
-
-  assert.equal(
-    canOpenChest('heroic', { ...base, gems: CHESTS.heroic.gemCost - 1 }, 0),
-    false,
-  );
-  assert.equal(canOpenChest('heroic', { ...base, gems: CHESTS.heroic.gemCost }, 0), true);
-  assert.equal(
-    canOpenChest('epic', { ...base, gems: CHESTS.epic.gemCost - 1 }, 0),
-    false,
-  );
-  assert.equal(canOpenChest('epic', { ...base, gems: CHESTS.epic.gemCost }, 0), true);
-});
-
-test('generateChestLoot: 3 карточки, диапазоны, ветки оружия/деталей, детерминизм', () => {
-  const p = freeze(createDefaultProgress());
-  // Коллекция собрана — аватар не выпадает, проверяем прежние ветки лута.
-  const noAvatarDrop = freeze({
-    ...p,
-    unlockedAvatars: [...AVATAR_IDS],
-  });
-  for (const kind of ['battle', 'map', 'free', 'heroic', 'epic']) {
-    const chest = CHESTS[kind];
-    const loot = generateChestLoot(kind, noAvatarDrop, fixedRng(0.25));
-    assert.equal(loot.length, 3);
-    assert.equal(loot[0].kind, 'coins');
-    assert.ok(loot[0].amount >= chest.coins.min && loot[0].amount <= chest.coins.max);
-    assert.equal(loot[1].kind, 'tank_cards');
-    assert.equal(loot[1].tankId, 'avanguard');
-    assert.ok(loot[1].amount >= chest.tankCards.min && loot[1].amount <= chest.tankCards.max);
-    assert.equal(loot[2].kind, 'weapon_cards');
-    assert.equal(loot[2].tankId, 'avanguard');
-    assert.ok(TANK_CONFIGS.avanguard.weaponIds.includes(loot[2].weaponId));
-    assert.ok(
-      loot[2].amount >= chest.weaponCards.min && loot[2].amount <= chest.weaponCards.max,
-    );
-
-    const lootParts = generateChestLoot(kind, noAvatarDrop, fixedRng(0.75));
-    assert.equal(lootParts.length, 3);
-    assert.equal(lootParts[2].kind, 'parts');
-    assert.ok(
-      lootParts[2].amount >= chest.parts.min && lootParts[2].amount <= chest.parts.max,
-    );
-  }
-
-  // При пустой коллекции battle с fixedRng 0.25 не гарантирует аватар (шанс 0.25, порог >=).
-  const noAvatar = generateChestLoot('battle', p, fixedRng(0.25));
-  assert.equal(noAvatar.length, 3);
-  assert.equal(noAvatar[2].kind, 'weapon_cards');
-
-  // одинаковый seed → одинаковый лут
-  const a = generateChestLoot('heroic', p, seededRng(42));
-  const b = generateChestLoot('heroic', p, seededRng(42));
-  assert.deepEqual(a, b);
-  assert.equal(p.coins, 0);
-});
-
-test('generateChestLoot: аватарный дроп заменяет третью карточку, детерминизм и все открыты', () => {
-  const base = freeze(createDefaultProgress());
-
-  // heroic: шанс 0.8 → при rng 0.25 аватар выпадает; индекс 0.25 * 9 = 2 → scout.
-  const heroic = generateChestLoot('heroic', base, fixedRng(0.25));
-  assert.equal(heroic.length, 3);
-  assert.equal(heroic[0].kind, 'coins');
-  assert.equal(heroic[1].kind, 'tank_cards');
-  assert.deepEqual(heroic[2], { kind: 'avatar', avatarId: 'scout' });
-  // Если аватар не выпал — прежняя третья карточка.
-  assert.equal(generateChestLoot('heroic', base, fixedRng(0.9))[2].kind, 'parts');
-
-  // battle: шанс 0.25, rng 0.1 < 0.25 → аватар (индекс 0 → gunner).
-  const battle = generateChestLoot('battle', base, fixedRng(0.1));
-  assert.deepEqual(battle[2], { kind: 'avatar', avatarId: 'gunner' });
-  // battle rng 0.25 >= шанса 0.25 → аватар не выпал.
-  assert.notEqual(generateChestLoot('battle', base, fixedRng(0.25))[2].kind, 'avatar');
-
-  // epic: шанс 1 — гарантированный аватар, пока коллекция не собрана.
-  const epic = generateChestLoot('epic', base, fixedRng(0));
-  assert.equal(epic.length, 3);
-  assert.deepEqual(epic[2], { kind: 'avatar', avatarId: 'gunner' });
-
-  // Одинаковый rng → одинаковый лут с аватаром.
-  assert.deepEqual(
-    generateChestLoot('map', base, seededRng(99)),
-    generateChestLoot('map', base, seededRng(99)),
-  );
-
-  // Все аватары уже открыты — дроп не выпадает даже в epic.
-  const allOpen = freeze({ ...base, unlockedAvatars: [...AVATAR_IDS] });
-  for (const kind of ['battle', 'map', 'free', 'heroic', 'epic']) {
-    const loot = generateChestLoot(kind, allOpen, fixedRng(0));
-    assert.equal(loot.length, 3);
-    assert.notEqual(loot[2].kind, 'avatar');
-  }
-});
-
-test('openChest: аватарная карточка открывает аватар в прогрессе', () => {
-  const base = freeze({ ...createDefaultProgress(), gems: CHESTS.epic.gemCost });
-  const opened = openChest(base, 'epic', 1000, fixedRng(0.1));
-  assert.ok(opened);
-  assert.equal(opened.progress.gems, 0);
-  assert.equal(opened.loot.length, 3);
-  assert.deepEqual(opened.loot[2], { kind: 'avatar', avatarId: 'gunner' });
-  assert.ok(opened.progress.unlockedAvatars.includes('gunner'));
-  assert.equal(opened.progress.selectedAvatarId, 'recruit');
-  assert.equal(base.unlockedAvatars.includes('gunner'), false);
-});
-
-test('applyChestLoot: валюты, карточки танка/оружия → звёзды, коллекционер', () => {
-  const base = freeze(createDefaultProgress());
-  let next = applyChestLoot(base, [
-    { kind: 'coins', amount: 120 },
-    { kind: 'parts', amount: 15 },
-    { kind: 'tank_cards', tankId: 'avanguard', amount: 5 },
-  ]);
-  assert.equal(next.coins, 120);
-  assert.equal(next.parts, 15);
-  assert.equal(next.tanks.avanguard.stars, 2);
-  assert.equal(next.tanks.avanguard.cards, 0);
-  assert.equal(base.coins, 0);
-  assert.equal(base.tanks.avanguard.stars, 1);
-
-  // weapon_cards двигают карточки соответствующего танка (10 карточек → 3★)
-  next = applyChestLoot(freeze(next), [
-    { kind: 'weapon_cards', tankId: 'avanguard', weaponId: 'bazooka', amount: 10 },
-  ]);
-  assert.equal(next.tanks.avanguard.stars, 3);
-  assert.equal(next.tanks.avanguard.cards, 0);
-
-  // коллекционер синхронизируется при 2 открытых танках
-  const baseTwo = createDefaultProgress();
-  const withTwo = freeze({
-    ...baseTwo,
-    tanks: { ...baseTwo.tanks, cryo: { ...baseTwo.tanks.cryo, unlocked: true } },
-  });
-  const synced = applyChestLoot(withTwo, [{ kind: 'coins', amount: 1 }]);
-  assert.equal(synced.achievements.collector.progress, 2);
-});
-
-test('openChest: free/heroic/epic/battle/map — цены, таймеры, сбросы', () => {
-  // free: ставит lastFreeChestAt и обнуляет freeChestBattles
-  let base = freeze({ ...createDefaultProgress(), freeChestBattles: 2 });
-  const free = openChest(base, 'free', 50_000, fixedRng(0.25));
-  assert.ok(free);
-  assert.equal(free.loot.length, 3);
-  assert.equal(free.progress.lastFreeChestAt, 50_000);
-  assert.equal(free.progress.freeChestBattles, 0);
-  assert.ok(free.progress.coins >= CHESTS.free.coins.min);
-  assert.equal(openChest(free.progress, 'free', 60_000, fixedRng(0.25)), null);
-
-  // heroic: списывает 10 кристаллов
-  base = freeze({ ...createDefaultProgress(), gems: CHESTS.heroic.gemCost + 5 });
-  const heroic = openChest(base, 'heroic', 1000, fixedRng(0.25));
-  assert.ok(heroic);
-  assert.equal(heroic.progress.gems, 5);
-  assert.equal(canOpenChest('heroic', heroic.progress, 1000), false);
-  assert.ok(heroic.progress.coins >= CHESTS.heroic.coins.min);
-
-  // epic: списывает 20 кристаллов
-  base = freeze({ ...createDefaultProgress(), gems: CHESTS.epic.gemCost });
-  const epic = openChest(base, 'epic', 1000, fixedRng(0.25));
-  assert.ok(epic);
-  assert.equal(epic.progress.gems, 0);
-  assert.ok(epic.progress.coins >= CHESTS.epic.coins.min);
-
-  // нехватка кристаллов → null
-  base = freeze({ ...createDefaultProgress(), gems: CHESTS.heroic.gemCost - 1 });
-  assert.equal(openChest(base, 'heroic', 1000, fixedRng(0.25)), null);
-  assert.equal(openChest(base, 'epic', 1000, fixedRng(0.25)), null);
-
-  // battle: доступен всегда, кристаллы не трогает
-  base = freeze(createDefaultProgress());
-  const battle = openChest(base, 'battle', 1000, fixedRng(0.25));
-  assert.ok(battle);
-  assert.equal(battle.progress.gems, 0);
-  assert.equal(battle.progress.parts, 0);
-  assert.ok(battle.progress.coins >= CHESTS.battle.coins.min);
-  assert.equal(battle.progress.tanks.avanguard.stars, 1);
-  assert.ok(battle.progress.tanks.avanguard.cards > 0);
-
-  // map: недоступен без 4 побед, открытие обнуляет прогресс
-  base = freeze({ ...createDefaultProgress(), chestWinsProgress: 3 });
-  assert.equal(openChest(base, 'map', 1000, fixedRng(0.25)), null);
-  base = freeze({ ...base, chestWinsProgress: 4 });
-  const map = openChest(base, 'map', 1000, fixedRng(0.25));
-  assert.ok(map);
-  assert.equal(map.progress.chestWinsProgress, 0);
-  assert.ok(map.progress.coins >= CHESTS.map.coins.min);
 });

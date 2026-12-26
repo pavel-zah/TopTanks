@@ -44,6 +44,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -67,12 +68,15 @@ body {
   margin: 0;
   display: grid;
   place-items: center;
-  /* Базовый отступ 8px + вырезы экрана (viewport-fit=cover в index.html). */
+  /* Базовый отступ 8px + вырезы экрана и нативные отступы ВК (viewport-fit=cover). */
   padding:
-    calc(8px + env(safe-area-inset-top, 0px))
-    calc(8px + env(safe-area-inset-right, 0px))
-    calc(8px + env(safe-area-inset-bottom, 0px))
-    calc(8px + env(safe-area-inset-left, 0px));
+    calc(8px + max(env(safe-area-inset-top, 0px), var(--vk-inset-top, 0px)))
+    calc(8px + max(env(safe-area-inset-right, 0px), var(--vk-inset-right, 0px)))
+    calc(8px + max(env(safe-area-inset-bottom, 0px), var(--vk-inset-bottom, 0px)))
+    calc(8px + max(env(safe-area-inset-left, 0px), var(--vk-inset-left, 0px)));
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -182,10 +186,10 @@ canvas {
     align-items: center;
     justify-content: center;
     padding:
-      calc(24px + env(safe-area-inset-top, 0px))
-      calc(24px + env(safe-area-inset-right, 0px))
-      calc(24px + env(safe-area-inset-bottom, 0px))
-      calc(24px + env(safe-area-inset-left, 0px));
+      calc(24px + max(env(safe-area-inset-top, 0px), var(--vk-inset-top, 0px)))
+      calc(24px + max(env(safe-area-inset-right, 0px), var(--vk-inset-right, 0px)))
+      calc(24px + max(env(safe-area-inset-bottom, 0px), var(--vk-inset-bottom, 0px)))
+      calc(24px + max(env(safe-area-inset-left, 0px), var(--vk-inset-left, 0px)));
     background:
       radial-gradient(circle at 50% 35%, rgb(40 112 110 / 55%), transparent 70%),
       #0b2c3d;

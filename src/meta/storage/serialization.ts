@@ -19,8 +19,15 @@ import {
   createDefaultProgress,
   createDefaultSettings,
 } from '../defaults.ts';
+import {
+  AD_CHEST_DAILY_LIMIT,
+  MAX_PENDING_CHESTS,
+  PITY_THRESHOLD,
+  SKIN_IDS,
+} from '../lootConfig.ts';
 import type {
   AchievementProgress,
+  ChestTier,
   DailyMissionState,
   GameProgress,
   GameSettings,
@@ -28,6 +35,7 @@ import type {
   MetaExpansionData,
   ShopCard,
   ShopState,
+  SkinId,
   TankId,
   TankProgress,
 } from '../types.ts';
@@ -54,6 +62,26 @@ const MAX_ID_LENGTH = 64;
 const MAX_VALUE = Number.MAX_SAFE_INTEGER;
 const RECORD_KEY_PATTERN = /^level_(\d+)$/;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Компактные коды тиров сундуков для строки pendingChests в сохранении. */
+const PENDING_CHEST_CODE_BY_TIER: Readonly<Record<ChestTier, string>> = {
+  basic: 'b',
+  rare: 'r',
+  epic: 'e',
+  legendary: 'l',
+};
+const PENDING_CHEST_TIER_BY_CODE: Readonly<Record<string, ChestTier>> = {
+  b: 'basic',
+  r: 'rare',
+  e: 'epic',
+  l: 'legendary',
+};
+/** Биты маски unlockedSkins для не-default скинов. */
+const SKIN_MASK_BIT_BY_ID: Partial<Record<SkinId, number>> = {
+  camo: 1,
+  neon: 2,
+  golden: 4,
+};
 
 const MAX_PLAYER_NAME_LENGTH = 24;
 const MAX_DAILY_MISSIONS = 3;
@@ -411,6 +439,93 @@ function normalizeShop(value: unknown, fallback: ShopState): ShopState {
   };
 }
 
+function normalizeAdChestDate(value: unknown): string {
+  return typeof value === 'string' && ISO_DATE_PATTERN.test(value) ? value : '';
+}
+
+/** pendingChests: принимает массив полных тиров или компактную строку кодов ('b','r','e','l'). */
+function normalizePendingChests(value: unknown): ChestTier[] {
+  const result: ChestTier[] = [];
+  const pushTier = (tier: ChestTier) => {
+    if (result.length < MAX_PENDING_CHESTS) result.push(tier);
+  };
+  if (typeof value === 'string') {
+    for (const code of value) {
+      if (result.length >= MAX_PENDING_CHESTS) break;
+      const tier = PENDING_CHEST_TIER_BY_CODE[code];
+      if (tier) pushTier(tier);
+    }
+    return result;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (result.length >= MAX_PENDING_CHESTS) break;
+      if (typeof item === 'string' && Object.hasOwn(PENDING_CHEST_CODE_BY_TIER, item)) {
+        pushTier(item as ChestTier);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * unlockedSkins: tankId -> массив SkinId или битовая маска (1=camo, 2=neon, 4=golden).
+ * Всегда возвращает канонические списки для всех TANK_IDS с 'default';
+ * танку на 5★ гарантирован скин 'golden'.
+ */
+function normalizeUnlockedSkins(
+  value: unknown,
+  tanks: Record<string, TankProgress>,
+): Record<string, SkinId[]> {
+  const source = isRecord(value) ? value : {};
+  const result: Record<string, SkinId[]> = {};
+  for (const tankId of TANK_IDS) {
+    const unlocked = new Set<SkinId>(['default']);
+    const raw = source[tankId];
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (typeof item === 'string' && (SKIN_IDS as readonly string[]).includes(item)) {
+          unlocked.add(item as SkinId);
+        }
+      }
+    } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+      const mask = Math.max(0, Math.trunc(raw));
+      if (mask & 1) unlocked.add('camo');
+      if (mask & 2) unlocked.add('neon');
+      if (mask & 4) unlocked.add('golden');
+    }
+    const stars = tanks[tankId]?.stars ?? 1;
+    if (stars >= MAX_TANK_STARS) unlocked.add('golden');
+    result[tankId] = SKIN_IDS.filter((skinId) => unlocked.has(skinId));
+  }
+  return result;
+}
+
+/** selectedSkins: tankId -> SkinId или числовой индекс в SKIN_IDS, только из открытых. */
+function normalizeSelectedSkins(
+  value: unknown,
+  unlockedSkins: Record<string, SkinId[]>,
+): Record<string, SkinId> {
+  const source = isRecord(value) ? value : {};
+  const result: Record<string, SkinId> = {};
+  for (const tankId of TANK_IDS) {
+    const unlocked = unlockedSkins[tankId] ?? ['default'];
+    let selected: SkinId = 'default';
+    const raw = source[tankId];
+    if (typeof raw === 'string' && (SKIN_IDS as readonly string[]).includes(raw)) {
+      if (unlocked.includes(raw as SkinId)) selected = raw as SkinId;
+    } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+      const index = Math.trunc(raw);
+      if (index >= 0 && index < SKIN_IDS.length) {
+        const candidate = SKIN_IDS[index];
+        if (candidate && unlocked.includes(candidate)) selected = candidate;
+      }
+    }
+    result[tankId] = selected;
+  }
+  return result;
+}
+
 function normalizeSelectedTank(
   value: unknown,
   tanks: Record<string, TankProgress>,
@@ -471,10 +586,16 @@ export function normalizeProgress(value: unknown): GameProgress {
   );
   const unlockedAvatars = normalizeUnlockedAvatars(value.unlockedAvatars);
   const selectedAvatarId = normalizeSelectedAvatar(value.selectedAvatarId, unlockedAvatars);
+  const pendingChests = normalizePendingChests(value.pendingChests);
+  const unlockedSkins = normalizeUnlockedSkins(value.unlockedSkins, tanks);
+  const selectedSkins = normalizeSelectedSkins(value.selectedSkins, unlockedSkins);
+  const adChestDate = normalizeAdChestDate(value.adChestDate);
   // Старые сохранения без поля туториала считаются уже игравшими (туториал не навязываем).
   const tutorialCompleted = toBoolean(value.tutorialCompleted, true);
   // Старые сохранения без promoSeen считаются уже видевшими промо (не показываем после обновления).
   const promoSeen = toBoolean(value.promoSeen, true);
+  // Старые сохранения без favoritePrompted предложение в избранное ещё не видели.
+  const favoritePrompted = toBoolean(value.favoritePrompted, false);
 
   return {
     playerName: normalizePlayerName(value.playerName),
@@ -505,12 +626,24 @@ export function normalizeProgress(value: unknown): GameProgress {
     ),
     tutorialCompleted,
     promoSeen,
+    favoritePrompted,
     selectedTankId,
     selectedWeaponId,
     tanks,
     achievements,
     records,
     shop,
+    pendingChests,
+    adChestsClaimedToday: toClampedInt(
+      value.adChestsClaimedToday,
+      defaults.adChestsClaimedToday,
+      0,
+      AD_CHEST_DAILY_LIMIT,
+    ),
+    adChestDate,
+    pityCounter: toClampedInt(value.pityCounter, defaults.pityCounter, 0, PITY_THRESHOLD),
+    unlockedSkins,
+    selectedSkins,
     meta: normalizeMetaExpansion(value.meta),
   };
 }
@@ -538,6 +671,69 @@ export function parseProgress(raw: string | null | undefined): GameProgress {
   return normalizeProgress(parsed);
 }
 
+function encodePendingChests(tiers: readonly ChestTier[]): string {
+  let encoded = '';
+  for (const tier of tiers) {
+    if (encoded.length >= MAX_PENDING_CHESTS) break;
+    encoded += PENDING_CHEST_CODE_BY_TIER[tier] ?? '';
+  }
+  return encoded;
+}
+
+function encodeUnlockedSkins(skins: Record<string, SkinId[]>): Record<string, number> | null {
+  const result: Record<string, number> = {};
+  for (const tankId of TANK_IDS) {
+    const list = skins[tankId] ?? [];
+    let mask = 0;
+    for (const skinId of list) {
+      mask |= SKIN_MASK_BIT_BY_ID[skinId] ?? 0;
+    }
+    if (mask > 0) result[tankId] = mask;
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+function encodeSelectedSkins(skins: Record<string, SkinId>): Record<string, number> | null {
+  const result: Record<string, number> = {};
+  for (const tankId of TANK_IDS) {
+    const skinId = skins[tankId] ?? 'default';
+    if (skinId === 'default') continue;
+    const index = SKIN_IDS.indexOf(skinId);
+    if (index > 0) result[tankId] = index;
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+/**
+ * Компактное представление нормализованного прогресса для JSON-обёртки:
+ * pendingChests — строка кодов, скины — битмаски/индексы, legacy-поля бесплатного сундука
+ * и значения по умолчанию не пишутся (лимит VK Storage 4096 байт).
+ */
+export function encodeProgressForStorage(progress: GameProgress): Record<string, unknown> {
+  const encoded: Record<string, unknown> = { ...progress };
+  delete encoded.lastFreeChestAt;
+  delete encoded.freeChestBattles;
+  encoded.pendingChests = encodePendingChests(progress.pendingChests);
+  const unlockedSkins = encodeUnlockedSkins(progress.unlockedSkins);
+  if (unlockedSkins) {
+    encoded.unlockedSkins = unlockedSkins;
+  } else {
+    delete encoded.unlockedSkins;
+  }
+  const selectedSkins = encodeSelectedSkins(progress.selectedSkins);
+  if (selectedSkins) {
+    encoded.selectedSkins = selectedSkins;
+  } else {
+    delete encoded.selectedSkins;
+  }
+  if (progress.adChestsClaimedToday === 0) delete encoded.adChestsClaimedToday;
+  if (progress.adChestDate === '') delete encoded.adChestDate;
+  if (progress.pityCounter === 0) delete encoded.pityCounter;
+  // Флаг избранного не пишем, пока он false, чтобы не раздувать дефолтный сейв.
+  if (progress.favoritePrompted === false) delete encoded.favoritePrompted;
+  return encoded;
+}
+
 function withEnvelope(data: Record<string, unknown>, updatedAt: number): string {
   const safeUpdatedAt =
     typeof updatedAt === 'number' && Number.isFinite(updatedAt)
@@ -557,7 +753,8 @@ export function serializeSettings(settings: GameSettings, updatedAt: number): st
 
 /** Компактный JSON прогресса с version/updatedAt в корне. */
 export function serializeProgress(progress: GameProgress, updatedAt: number): string {
-  return withEnvelope({ ...normalizeProgress(progress) }, updatedAt);
+  const normalized = normalizeProgress(progress);
+  return withEnvelope(encodeProgressForStorage(normalized), updatedAt);
 }
 
 /**

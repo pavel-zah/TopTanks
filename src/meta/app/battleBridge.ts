@@ -523,6 +523,16 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
     }
   }
 
+  function resumeForBackground(): void {
+    if (!sceneRunning || !sceneHandle) return;
+    try {
+      const scene = sceneHandle as Phaser.Scene & { resumeForBackground?: () => void };
+      scene.resumeForBackground?.();
+    } catch (error) {
+      console.error('[battleBridge] failed to resume scene after background', error);
+    }
+  }
+
   function applySettings(nextSettings: GameSettings): void {
     settings = normalizeSettings(nextSettings);
     applyAudioSettings();
@@ -580,6 +590,7 @@ export function createBattleLauncher(options: BattleLauncherOptions = {}): Battl
     startBattle,
     exitBattle,
     pauseForBackground,
+    resumeForBackground,
     applySettings,
     onBattleEnd(listener: (payload: BattleEndPayload) => void): () => void {
       battleEndListeners.add(listener);

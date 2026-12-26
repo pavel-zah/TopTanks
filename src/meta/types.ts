@@ -6,6 +6,24 @@ import type { PvpMatchConfig } from '../game/pvpConfig.ts';
 export type Language = 'ru' | 'en';
 export type Currency = 'coins' | 'parts' | 'gems';
 export type ChestKind = 'battle' | 'map' | 'free' | 'heroic' | 'epic';
+/** Тир нового сундука (Спринт L1): basic → rare → epic → legendary. */
+export type ChestTier = 'basic' | 'rare' | 'epic' | 'legendary';
+/** Источник получения/открытия сундука (для аналитики и UI). */
+export type ChestSource =
+  | 'battle'
+  | 'map'
+  | 'missions'
+  | 'progress'
+  | 'calendar'
+  | 'league'
+  | 'shop'
+  | 'ad'
+  | 'tutorial'
+  | 'pending';
+/** Редкость юнита/карточек/скинов. */
+export type UnitRarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type SkinId = 'default' | 'camo' | 'neon' | 'golden';
+export type SkinRarity = UnitRarity;
 export type BattleOutcome = 'win' | 'lose';
 
 /** Канонические id танков (используются в сохранении, конфигах и UI). */
@@ -234,6 +252,8 @@ export interface PlayerSaveData {
   tutorialCompleted: boolean;
   /** Промо-ролик при первом запуске уже показан (не показываем повторно). */
   promoSeen: boolean;
+  /** Предложение добавить игру в избранное уже показано (не предлагаем повторно). */
+  favoritePrompted: boolean;
   selectedTankId: string;
   selectedWeaponId: string;
   tanks: Record<string, TankProgress>;
@@ -241,6 +261,18 @@ export interface PlayerSaveData {
   /** Ключ level_N -> лучший результат (урон за бой). */
   records: Record<string, number>;
   shop: ShopState;
+  /** Очередь ожидающих сундуков новых тиров (Спринт L1). */
+  pendingChests: ChestTier[];
+  /** Сколько рекламных сундуков уже открыто сегодня (0..AD_CHEST_DAILY_LIMIT). */
+  adChestsClaimedToday: number;
+  /** Локальная дата последнего рекламного сундука 'YYYY-MM-DD' или ''. */
+  adChestDate: string;
+  /** Счётчик пити Starr-Drop 0..PITY_THRESHOLD. */
+  pityCounter: number;
+  /** tankId -> канонический список открытых скинов (всегда с 'default'). */
+  unlockedSkins: Record<string, SkinId[]>;
+  /** tankId -> выбранный скин (всегда открытый, по умолчанию 'default'). */
+  selectedSkins: Record<string, SkinId>;
   /** Мета-расширение (миссии, календарь, бустеры, навыки, капитаны, лиги, ачивки). */
   meta: MetaExpansionData;
 }
@@ -249,15 +281,30 @@ export type GameProgress = PlayerSaveData;
 
 /** Карточка награды из сундука (для анимации раскрытия). */
 export type LootCard =
-  | { kind: 'coins'; amount: number }
-  | { kind: 'tank_cards'; tankId: string; amount: number }
+  | { kind: 'coins'; amount: number; convertedFromOverflow?: boolean }
+  | {
+      kind: 'tank_cards';
+      tankId: string;
+      amount: number;
+      rarity?: UnitRarity;
+      convertedFromOverflow?: boolean;
+    }
   | { kind: 'weapon_cards'; tankId: string; weaponId: string; amount: number }
   | { kind: 'parts'; amount: number }
-  | { kind: 'avatar'; avatarId: string };
+  | { kind: 'avatar'; avatarId: string }
+  | { kind: 'skin'; tankId: string; skinId: SkinId; rarity?: SkinRarity; duplicate?: boolean }
+  | { kind: 'unlock_unit'; tankId: string; rarity?: UnitRarity };
 
 export interface ChestOpenResult {
-  kind: ChestKind;
+  /** Итоговый тир после Starr-Drop и гаранта пити. */
+  tier: ChestTier;
+  /** Исходный тир, с которым открывали сундук. */
+  baseTier: ChestTier;
+  source: ChestSource;
   loot: LootCard[];
+  /** Для каждого из 3 тапов: новый тир при апгрейде на этом тапе, иначе null. */
+  starrSteps: (ChestTier | null)[];
+  pityTriggered: boolean;
 }
 
 export interface BattleResultStats {
@@ -328,6 +375,8 @@ export interface BattleRewardSummary {
   chestReady: boolean;
   /** Следующий уровень кампании, если он разблокирован; иначе null. */
   unlockedLevel: number | null;
+  /** Награда-сундук нового тира (Спринт L2); в L1 не заполняется. */
+  chest?: ChestOpenResult;
 }
 
 export interface BattleModifiers {
@@ -411,6 +460,8 @@ export interface BattleLauncher {
   exitBattle(): void;
   /** Пауза боя при скрытии вкладки/окна VK (без авто-возобновления). */
   pauseForBackground(): void;
+  /** Снятие только фоновой паузы (ручную паузу игрока не трогает). */
+  resumeForBackground?(): void;
   applySettings(settings: GameSettings): void;
   onBattleEnd(listener: (payload: BattleEndPayload) => void): () => void;
   /** Live-события боя для трекинга миссий и тостов (S5 эмитит, S7 слушает). */

@@ -20,7 +20,7 @@ import {
   getClaimableProgressLevels,
   getWinStreakMultiplierForStreak,
 } from './progression.ts';
-import { canOpenChest } from './rewards.ts';
+import { canClaimAdChest } from '../chestService.ts';
 import { isDailyBonusReady } from './missions.ts';
 import { getLoginCalendarState } from './loginCalendar.ts';
 import {
@@ -69,9 +69,9 @@ export function shouldShowHangarBadge(progress: GameProgress): boolean {
   return false;
 }
 
-/** Красная точка на «МАГАЗИН»: готов бесплатный сундук. */
+/** Красная точка на «МАГАЗИН»: есть ожидающий сундук или доступен рекламный сундук. */
 export function shouldShowShopBadge(progress: GameProgress, now: number): boolean {
-  return canOpenChest('free', progress, now);
+  return progress.pendingChests.length > 0 || canClaimAdChest(progress, now);
 }
 
 /** Красная точка на «ПРОГРЕСС»: есть доступная незабранная награда шкалы. */

@@ -1,12 +1,9 @@
 // Чистая логика наград мета-игры: итоги боя (монеты/XP/винстрик/рекорды),
-// сундуки (лут из 3 карточек, доступность, открытие), витрина магазина и покупка карточек.
+// сброс счётчика сундука за 4 победы (сам сундук выдаёт MetaStore), витрина магазина и покупка карточек.
 // Без Phaser/DOM; вход не мутируется, rng инъектируется для тестов.
 
 import {
   BATTLE_REWARDS,
-  CHESTS,
-  FREE_CHEST_BATTLES,
-  FREE_CHEST_COOLDOWN_MS,
   SHOP_CARD_CONFIGS,
   SHOP_CARDS_COUNT,
   SHOP_REFRESH_BATTLES,
@@ -19,19 +16,13 @@ import { CAMPAIGN_TOTAL_LEVELS } from '../config/progression.ts';
 import type { RewardRange } from '../config/economy.ts';
 import {
   addPlayerXp,
-  applyTankCards,
   getWinStreakMultiplierForStreak,
   updateAchievementsFromBattle,
-  updateAchievementsFromProgress,
 } from './progression.ts';
-import { rollAvatarDrop } from './avatars.ts';
-import { AVATAR_IDS } from '../types.ts';
 import type {
   BattleResultStats,
   BattleRewardSummary,
-  ChestKind,
   GameProgress,
-  LootCard,
   ShopCard,
   ShopState,
 } from '../types.ts';
@@ -41,6 +32,9 @@ export type Rng = () => number;
 
 /** Сколько побед на карте нужно для большого сундука (main-menu.md §3.1: 0/4). */
 export const MAP_CHEST_WINS_REQUIRED = 4;
+
+/** Legacy-поле freeChestBattles продолжает копиться до прежнего потолка (3). */
+const LEGACY_BATTLES_CAP = 3;
 
 /** Доступные типы карточек витрины магазина. */
 const SHOP_CARD_KINDS: readonly ('tank_cards' | 'weapon_cards')[] = [
@@ -245,7 +239,7 @@ export function applyBattleResult(
     win && level >= oldCurrent ? Math.min(CAMPAIGN_TOTAL_LEVELS, level + 1) : oldCurrent;
   const bestWinStreak = Math.max(toNonNegativeInt(progress.bestWinStreak), summary.winStreak);
   const freeChestBattles = Math.min(
-    FREE_CHEST_BATTLES,
+    LEGACY_BATTLES_CAP,
     toNonNegativeInt(progress.freeChestBattles) + 1,
   );
   const damageDealt = Number.isFinite(stats.damageDealt) ? Math.max(0, stats.damageDealt) : 0;
@@ -280,158 +274,11 @@ export function applyBattleResult(
   };
   next = updateAchievementsFromBattle(next, stats);
   next = refreshShopIfNeeded(next, now, rng);
+  if (summary.chestReady) {
+    // Сам сундук за 4/4 выдаёт MetaStore (в т.ч. при полной очереди), здесь только сброс счётчика.
+    next = { ...next, chestWinsProgress: 0 };
+  }
   return { progress: next, summary };
-}
-
-// ---------------------------------------------------------------------------
-// Сундуки: генерация лута, начисление, доступность, открытие
-// ---------------------------------------------------------------------------
-
-/**
- * Генерирует ровно 3 карточки сундука по ТЗ: монеты, карточки танка, оружие или детали.
- * Танк выбирается из открытых (с bias на выбранный); для карточки оружия берётся
- * пушка этого же танка. Детерминирован при переданном rng.
- */
-export function generateChestLoot(
-  kind: ChestKind,
-  progress: GameProgress,
-  rng: Rng = Math.random,
-): LootCard[] {
-  const chest = CHESTS[kind] ?? CHESTS.battle;
-  const tankId = pickLootTankId(progress, rng);
-  const coins: LootCard = { kind: 'coins', amount: randomInRange(rng, chest.coins) };
-  const tankCards: LootCard = {
-    kind: 'tank_cards',
-    tankId,
-    amount: randomInRange(rng, chest.tankCards),
-  };
-  let third: LootCard;
-  const rawUnit = rng();
-  const unit = Number.isFinite(rawUnit) ? clampNumber(rawUnit, 0, 0.999999999) : 0;
-  if (unit < 0.5) {
-    const config = getTankConfig(tankId);
-    const weaponIds = config ? config.weaponIds : ['bazooka'];
-    third = {
-      kind: 'weapon_cards',
-      tankId,
-      weaponId: pick(weaponIds, rng),
-      amount: randomInRange(rng, chest.weaponCards),
-    };
-  } else {
-    third = { kind: 'parts', amount: randomInRange(rng, chest.parts) };
-  }
-  // Аватар (если выпал) заменяет третью карточку; при пустой коллекции/без дропа — прежний лут.
-  const avatarDrop = rollAvatarDrop(progress, chest.kind, rng);
-  if (avatarDrop) {
-    third = avatarDrop.card;
-  }
-  return [coins, tankCards, third];
-}
-
-/**
- * Начисляет лут сундука: монеты и детали идут в валюты, tank_cards и weapon_cards
- * увеличивают cards соответствующего танка (отдельной валюты карточек оружия в сохранении
- * нет — карточки оружия также двигают звёзды танка) с авто-повышением звёзд.
- */
-export function applyChestLoot(progress: GameProgress, loot: readonly LootCard[]): GameProgress {
-  let next = progress;
-  let coinsAdded = 0;
-  let partsAdded = 0;
-  for (const card of loot) {
-    if (card.kind === 'avatar') {
-      if (
-        (AVATAR_IDS as readonly string[]).includes(card.avatarId) &&
-        !next.unlockedAvatars.includes(card.avatarId)
-      ) {
-        const unlocked = new Set([...next.unlockedAvatars, card.avatarId]);
-        next = {
-          ...next,
-          unlockedAvatars: AVATAR_IDS.filter((id) => unlocked.has(id)),
-        };
-      }
-      continue;
-    }
-    const amount = toNonNegativeInt(card.amount);
-    if (amount <= 0) {
-      continue;
-    }
-    if (card.kind === 'coins') {
-      coinsAdded += amount;
-    } else if (card.kind === 'parts') {
-      partsAdded += amount;
-    } else {
-      next = applyTankCards(next, card.tankId, amount);
-    }
-  }
-  if (coinsAdded > 0 || partsAdded > 0) {
-    next = { ...next, coins: next.coins + coinsAdded, parts: next.parts + partsAdded };
-  }
-  if (next === progress) {
-    next = { ...progress };
-  }
-  return updateAchievementsFromProgress(next);
-}
-
-function isFreeChestReady(progress: GameProgress, now: number): boolean {
-  if (progress.lastFreeChestAt <= 0) {
-    return true;
-  }
-  if (toNonNegativeInt(progress.freeChestBattles) >= FREE_CHEST_BATTLES) {
-    return true;
-  }
-  if (!Number.isFinite(now)) {
-    return false;
-  }
-  return now - progress.lastFreeChestAt >= FREE_CHEST_COOLDOWN_MS;
-}
-
-/** Проверяет доступность сундука: battle — всегда, map — 4 победы, free — 4 часа/3 боя. */
-export function canOpenChest(kind: ChestKind, progress: GameProgress, now: number): boolean {
-  switch (kind) {
-    case 'battle':
-      return true;
-    case 'map':
-      return progress.chestWinsProgress >= MAP_CHEST_WINS_REQUIRED;
-    case 'free':
-      return isFreeChestReady(progress, now);
-    case 'heroic':
-      return progress.gems >= CHESTS.heroic.gemCost;
-    case 'epic':
-      return progress.gems >= CHESTS.epic.gemCost;
-    default:
-      return false;
-  }
-}
-
-/**
- * Открывает сундук: проверяет доступность, списывает кристаллы (heroic/epic),
- * обнуляет прогресс сундука карты (map) или обновляет таймер/бои (free),
- * генерирует и начисляет лут. При недоступности возвращает null.
- */
-export function openChest(
-  progress: GameProgress,
-  kind: ChestKind,
-  now: number,
-  rng: Rng = Math.random,
-): { progress: GameProgress; loot: LootCard[] } | null {
-  if (!canOpenChest(kind, progress, now)) {
-    return null;
-  }
-  const chest = CHESTS[kind];
-  if (!chest) {
-    return null;
-  }
-  const loot = generateChestLoot(kind, progress, rng);
-  const base: GameProgress = { ...progress };
-  if (kind === 'map') {
-    base.chestWinsProgress = 0;
-  } else if (kind === 'free') {
-    base.lastFreeChestAt = now;
-    base.freeChestBattles = 0;
-  } else if (kind === 'heroic' || kind === 'epic') {
-    base.gems = progress.gems - chest.gemCost;
-  }
-  return { progress: applyChestLoot(base, loot), loot };
 }
 
 // ---------------------------------------------------------------------------

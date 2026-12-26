@@ -3,7 +3,7 @@
 // имя и статистика игрока, текущий дивизион с прогрессом и наградой перехода,
 // правила трофеев в модалке и таблица лиги из 20 участников с живым обновлением.
 
-import { avatarSvg, clear, createModal, el, formatNumber, icon } from '../../index';
+import { avatarSvg, clear, createButton3D, createModal, el, formatNumber, icon } from '../../index';
 import type { IconName, ModalHandle } from '../../index';
 import type { ScreenContext, ScreenHandle } from '../../../../meta/app/contracts';
 import {
@@ -29,6 +29,7 @@ import { DEFAULT_AVATAR_ID, DEFAULT_PLAYER_NAME } from '../../../../meta/types.t
 import type { GameProgress } from '../../../../meta/types.ts';
 import { openAvatarPicker } from '../../hub/AvatarPicker';
 import { tr } from '../../../../i18n.ts';
+import { showInviteBox, showLeaderBoardBox } from '../../../../platform/vkPlatform.ts';
 
 const AVATAR_ART_SIZE = 76;
 const TABLE_AVATAR_SIZE = 44;
@@ -402,6 +403,49 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
 
   const metaRow = el('div', { className: 'tt-profile-meta' }, statsEl, promoRow);
 
+  // --- Социальные кнопки ВК: пригласить друга и лидерборд --------------------
+
+  const inviteButton = createButton3D({
+    label: tr('ПРИГЛАСИТЬ ДРУГА', 'INVITE FRIEND'),
+    scheme: 'blue',
+    size: 'sm',
+    icon: 'profile',
+    className: 'tt-profile-action-btn tt-profile-invite-btn',
+    onClick: () => {
+      if (destroyed) {
+        return;
+      }
+      void showInviteBox();
+    },
+  });
+  inviteButton.element.title = tr(
+    'Пригласить друга в TopTanks',
+    'Invite a friend to TopTanks',
+  );
+  const leaderboardButton = createButton3D({
+    label: tr('ЛИДЕРБОРД', 'LEADERBOARD'),
+    scheme: 'gold',
+    size: 'sm',
+    icon: 'trophy',
+    className: 'tt-profile-action-btn tt-profile-leaderboard-btn',
+    onClick: () => {
+      if (destroyed) {
+        return;
+      }
+      void showLeaderBoardBox(lastProgress.meta.trophies);
+    },
+  });
+  leaderboardButton.element.title = tr(
+    'Открыть лидерборд ВКонтакте',
+    'Open the VK leaderboard',
+  );
+  const actionsRow = el(
+    'div',
+    { className: 'tt-profile-actions' },
+    inviteButton.element,
+    leaderboardButton.element,
+  );
+
   // --- Таблица лиги (20 участников, 3 колонки) -------------------------------
 
   const tableHead = el(
@@ -466,6 +510,7 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
     { className: 'tt-profile-tab', attrs: { 'data-tab': 'profile' } },
     head,
     metaRow,
+    actionsRow,
     tablePanel,
     noticeEl,
   );
@@ -860,6 +905,13 @@ export function mountProfileTab(container: HTMLElement, ctx: ScreenContext): Scr
           picker.destroy();
         } catch (error) {
           console.error('[ProfileTab] avatar picker destroy failed', error);
+        }
+      }
+      for (const button of [inviteButton, leaderboardButton]) {
+        try {
+          button.destroy();
+        } catch (error) {
+          console.error('[ProfileTab] action button destroy failed', error);
         }
       }
       playerRowEl = null;

@@ -30,14 +30,32 @@ import {
   getMetaWeapon,
   getTankConfig,
 } from '../../../meta/config/index.ts';
-import type { AvatarRarity } from '../../../meta/config/avatars.ts';
+import {
+  CHEST_TIER_CONFIGS,
+  CHEST_TIER_RANK,
+  OVERFLOW_COINS_PER_CARD,
+  SKIN_DUPLICATE_COINS,
+  SKIN_RARITY,
+  STARR_TAP_COUNT,
+  getSkinDef,
+  getTankUnitRarity,
+} from '../../../meta/lootConfig.ts';
+import {
+  getStarUpgradeInfo,
+  getTankCardUnlockInfo,
+} from '../../../meta/logic/progression.ts';
 import type {
   BattleRewardSummary,
-  ChestKind,
   ChestOpenResult,
+  ChestTier,
+  GameProgress,
   LootCard,
+  SkinId,
+  UnitRarity,
 } from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
+import { getGameShareLink, shareGame } from '../../../platform/vkPlatform.ts';
+import { hasShareableLoot } from '../../../meta/logic/socialPrompts.ts';
 
 export type { LootAction, LootFlowMode, LootFlowOptions } from '../../../meta/app/contracts';
 
@@ -47,13 +65,42 @@ const STYLE_ID = 'tt-s7-loot';
 const CARD_REVEAL_STAGGER_MS = 260;
 const CARD_REVEAL_SETTLE_MS = 640;
 const UNAVAILABLE_AUTO_CLOSE_MS = 1600;
+const STARR_BURST_DELAY_MS = 500;
+const STARR_REVEAL_DELAY_MS = 350;
 
-const MAX_LOOT_CARDS = 3;
 const CHEST_ICON_SIZE = 140;
 const SKULL_ICON_SIZE = 88;
 const LOOT_AVATAR_SIZE = 112;
+const CARD_TANK_WIDTH = 96;
 
-function getAvatarRarityLabel(rarity: AvatarRarity): string {
+const CHEST_TIER_ICONS: Readonly<Record<ChestTier, IconName>> = {
+  basic: 'chest',
+  rare: 'chest-heroic',
+  epic: 'chest-epic',
+  legendary: 'chest-legendary',
+};
+
+function getChestTierIcon(tier: ChestTier): IconName {
+  return CHEST_TIER_ICONS[tier] ?? 'chest';
+}
+
+function getTierShortName(tier: ChestTier): string {
+  return CHEST_TIER_CONFIGS[tier].name.replace(/\s+(сундук|chest)$/i, '');
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) {
+    return `rgba(56, 189, 248, ${alpha})`;
+  }
+  const value = Number.parseInt(match[1] ?? '38bdf8', 16);
+  const r = (value >> 16) & 0xff;
+  const g = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getAvatarRarityLabel(rarity: UnitRarity): string {
   switch (rarity) {
     case 'common':
       return tr('Обычный', 'Common');
@@ -63,6 +110,19 @@ function getAvatarRarityLabel(rarity: AvatarRarity): string {
       return tr('Эпический', 'Epic');
     case 'legendary':
       return tr('Легендарный', 'Legendary');
+  }
+}
+
+function getCardRarityLabel(rarity: UnitRarity): string {
+  switch (rarity) {
+    case 'common':
+      return tr('Обычные карточки', 'Common cards');
+    case 'rare':
+      return tr('Редкие карточки', 'Rare cards');
+    case 'epic':
+      return tr('Эпические карточки', 'Epic cards');
+    case 'legendary':
+      return tr('Легендарные карточки', 'Legendary cards');
   }
 }
 
@@ -116,14 +176,17 @@ const LOOT_CSS = `
 }
 
 .tt-modal.tt-loot-modal--chest {
+  --tt-tier-color: #38bdf8;
+  --tt-tier-glow: #7dd3fc;
+  --tt-tier-soft: rgba(56, 189, 248, 0.18);
   background:
-    radial-gradient(90% 65% at 50% 0%, rgba(56, 189, 248, 0.18), transparent 62%),
+    radial-gradient(90% 65% at 50% 0%, var(--tt-tier-soft), transparent 62%),
     linear-gradient(180deg, #1e293b 0%, #172033 52%, #0f172a 100%);
-  border-color: rgba(56, 189, 248, 0.5);
+  border-color: var(--tt-tier-color);
   box-shadow:
     0 24px 60px rgba(2, 6, 23, 0.7),
-    0 0 0 1px rgba(56, 189, 248, 0.14),
-    0 0 28px rgba(56, 189, 248, 0.16),
+    0 0 0 1px var(--tt-tier-soft),
+    0 0 30px var(--tt-tier-soft),
     inset 0 2px 0 rgba(255, 255, 255, 0.1);
 }
 
@@ -378,7 +441,8 @@ const LOOT_CSS = `
 }
 
 .tt-loot-cards {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
   justify-content: center;
   gap: 14px;
@@ -394,10 +458,9 @@ const LOOT_CSS = `
   --tt-card-glow: rgba(251, 191, 36, 0.45);
   position: relative;
   display: block;
-  flex: 1 1 0;
+  width: 100%;
   min-width: 0;
-  max-width: 230px;
-  height: clamp(196px, 30vh, 244px);
+  height: clamp(188px, 28vh, 232px);
   padding: 0;
   border: 0;
   border-radius: 12px;
@@ -617,6 +680,259 @@ const LOOT_CSS = `
   white-space: nowrap;
 }
 
+.tt-loot-card__badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100% - 12px);
+  padding: 2px 6px;
+  border: 1px solid var(--tt-card-border);
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.tt-loot-card__reward-sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.tt-loot-card__note {
+  max-width: 100%;
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  overflow-wrap: anywhere;
+}
+
+.tt-loot-card__note--ready {
+  color: #86efac;
+}
+
+.tt-loot-card__note--muted {
+  color: #cbd5e1;
+}
+
+/* --- Starr-Drop сцена (3 тапа) -------------------------------------------- */
+
+.tt-loot-flow--starr {
+  gap: clamp(8px, 1.8vh, 14px);
+}
+
+.tt-loot-starr__name {
+  margin: 0;
+  color: var(--tt-tier-color, #38bdf8);
+  font-size: clamp(22px, 3.6vw, 32px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.45),
+    0 0 16px var(--tt-tier-soft, rgba(56, 189, 248, 0.25));
+}
+
+.tt-loot-starr__banner-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(32px, 6vh, 46px);
+  width: 100%;
+}
+
+.tt-loot-starr__banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 6px 16px;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 12px;
+  background: linear-gradient(
+    180deg,
+    var(--tt-tier-glow, #7dd3fc) 0%,
+    var(--tt-tier-color, #38bdf8) 100%
+  );
+  color: #0f172a;
+  font-size: clamp(16px, 2.6vw, 24px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.55),
+    0 0 22px var(--tt-tier-glow-soft, rgba(125, 211, 252, 0.4)),
+    inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  animation: tt-starr-banner-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+  overflow-wrap: anywhere;
+}
+
+.tt-loot-starr__banner[hidden] {
+  display: none;
+}
+
+.tt-loot-starr__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: min(320px, 82vw);
+  height: clamp(168px, 30vh, 236px);
+  margin: 0;
+  overflow: visible;
+}
+
+.tt-loot-starr__chest {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(132px, 24vh, 184px);
+  height: clamp(132px, 24vh, 184px);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  filter:
+    drop-shadow(0 10px 16px rgba(2, 6, 23, 0.5))
+    drop-shadow(0 0 18px var(--tt-tier-glow-soft, rgba(125, 211, 252, 0.35)));
+  animation: tt-loot-chest-pulse 1.4s ease-in-out infinite;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tt-loot-starr__chest svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tt-loot-starr__chest:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+}
+
+.tt-loot-starr__chest:disabled {
+  cursor: default;
+}
+
+.tt-loot-starr__chest.is-tapping {
+  animation: tt-starr-tap 0.34s cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+
+.tt-loot-starr__flash {
+  position: absolute;
+  inset: 4%;
+  z-index: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    var(--tt-tier-glow, #7dd3fc) 34%,
+    transparent 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tt-loot-starr__flash.is-flashing {
+  animation: tt-starr-flash 0.42s ease-out;
+}
+
+.tt-loot-starr__taps {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.tt-loot-starr__tap {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.34);
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.26);
+  transform: rotate(45deg);
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.tt-loot-starr__tap.is-done {
+  border-color: var(--tt-tier-glow, #7dd3fc);
+  background: var(--tt-tier-color, #38bdf8);
+  box-shadow: 0 0 12px var(--tt-tier-glow-soft, rgba(125, 211, 252, 0.5));
+  transform: rotate(45deg) scale(1.08);
+}
+
+.tt-loot-flow--starr.is-burst .tt-loot-starr__chest,
+.tt-loot-starr__chest.is-burst {
+  animation: tt-starr-burst 0.35s ease-out forwards;
+}
+
+.tt-loot-flow--starr.is-burst .tt-loot-starr__flash {
+  animation: tt-starr-burst-flash 0.35s ease-out forwards;
+}
+
+.tt-loot-flow--starr.is-burst .tt-loot-rays {
+  animation-duration: 0.45s;
+}
+
+.tt-loot-reveal__starr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.tt-loot-reveal__starr-line {
+  margin: 0;
+  color: #fde68a;
+  font-size: clamp(13px, 1.8vw, 16px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
 .tt-loot-actions {
   display: flex;
   flex-wrap: wrap;
@@ -650,6 +966,13 @@ const LOOT_CSS = `
 
 .tt-loot-actions .tt-loot-open-btn {
   min-width: 260px;
+}
+
+/* Компактная кнопка «ПОДЕЛИТЬСЯ» рядом с основной (открыть/закрыть). */
+.tt-loot-actions .tt-loot-share-btn {
+  min-width: 0;
+  padding: 12px 18px;
+  font-size: 20px;
 }
 
 .tt-loot-btn-pop {
@@ -753,6 +1076,80 @@ const LOOT_CSS = `
   }
 }
 
+@keyframes tt-starr-banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes tt-starr-tap {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-10px) scale(1.08) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(2px) scale(0.96) rotate(3deg);
+  }
+  75% {
+    transform: translateY(-4px) scale(1.03) rotate(-1deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes tt-starr-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  30% {
+    opacity: 0.95;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+@keyframes tt-starr-burst {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  55% {
+    transform: scale(1.22) rotate(4deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.65) rotate(-6deg);
+    opacity: 0;
+  }
+}
+
+@keyframes tt-starr-burst-flash {
+  0% {
+    opacity: 0.2;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
 @media (max-width: 480px) {
   .tt-modal.tt-loot-modal {
     padding: 12px 12px 14px;
@@ -793,12 +1190,35 @@ const LOOT_CSS = `
   }
 
   .tt-loot-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+    max-height: min(52vh, 520px);
+    overflow-y: auto;
+    padding: 2px;
+  }
+
+  .tt-loot-card {
+    height: clamp(168px, 26vh, 208px);
   }
 
   .tt-loot-card__face {
     gap: 3px;
     padding: 8px 4px;
+  }
+
+  .tt-loot-starr__stage {
+    width: min(270px, 80vw);
+    height: clamp(150px, 27vh, 200px);
+  }
+
+  .tt-loot-starr__chest {
+    width: clamp(116px, 21vh, 150px);
+    height: clamp(116px, 21vh, 150px);
+  }
+
+  .tt-loot-starr__tap {
+    width: 15px;
+    height: 15px;
   }
 
   .tt-loot-reward-chip {
@@ -968,12 +1388,42 @@ const LOOT_CSS = `
   }
 
   .tt-loot-cards {
-    gap: 10px;
+    gap: 8px;
+    max-height: min(44vh, 190px);
+    overflow-y: auto;
+    padding: 2px;
   }
 
   .tt-loot-card {
-    max-width: 190px;
-    height: 146px;
+    height: 128px;
+  }
+
+  .tt-loot-starr__name {
+    font-size: 20px;
+  }
+
+  .tt-loot-starr__banner-slot {
+    min-height: 26px;
+  }
+
+  .tt-loot-starr__banner {
+    padding: 3px 10px;
+    font-size: 15px;
+  }
+
+  .tt-loot-starr__stage {
+    width: min(220px, 60vw);
+    height: clamp(88px, 30vh, 130px);
+  }
+
+  .tt-loot-starr__chest {
+    width: clamp(84px, 27vh, 116px);
+    height: clamp(84px, 27vh, 116px);
+  }
+
+  .tt-loot-starr__tap {
+    width: 13px;
+    height: 13px;
   }
 
   .tt-loot-card__face {
@@ -1022,6 +1472,18 @@ const LOOT_CSS = `
     font-size: 24px;
   }
 
+  .tt-loot-card__badge {
+    top: 3px;
+    left: 3px;
+    padding: 1px 4px;
+    font-size: 9px;
+  }
+
+  .tt-loot-card__reward-sub,
+  .tt-loot-card__note {
+    font-size: 9px;
+  }
+
   .tt-loot-actions {
     gap: 8px;
     margin-top: 0;
@@ -1063,6 +1525,22 @@ const LOOT_CSS = `
     width: 100%;
     max-width: 280px;
     min-width: 0;
+  }
+
+  .tt-loot-actions--with-share {
+    flex-wrap: nowrap;
+  }
+
+  .tt-loot-actions--with-share .tt-btn,
+  .tt-loot-flow--victory .tt-loot-actions--with-share .tt-btn,
+  .tt-loot-flow--victory .tt-loot-actions--with-share .tt-loot-open-btn {
+    flex: 1 1 0;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    padding: 8px 12px;
+    font-size: 18px;
+    gap: 6px;
   }
 }
 
@@ -1148,8 +1626,29 @@ const LOOT_CSS = `
   }
 
   .tt-loot-card {
-    max-width: 168px;
-    height: 112px;
+    height: 108px;
+  }
+
+  .tt-loot-starr__stage {
+    width: min(180px, 52vw);
+    height: 74px;
+  }
+
+  .tt-loot-starr__chest {
+    width: 68px;
+    height: 68px;
+  }
+
+  .tt-loot-card__badge {
+    top: 3px;
+    left: 3px;
+    padding: 1px 4px;
+    font-size: 9px;
+  }
+
+  .tt-loot-card__reward-sub,
+  .tt-loot-card__note {
+    font-size: 9px;
   }
 
   .tt-loot-card__face {
@@ -1215,6 +1714,22 @@ const LOOT_CSS = `
     max-width: 280px;
     min-width: 0;
   }
+
+  .tt-loot-actions--with-share {
+    flex-wrap: nowrap;
+  }
+
+  .tt-loot-actions--with-share .tt-btn,
+  .tt-loot-flow--victory .tt-loot-actions--with-share .tt-btn,
+  .tt-loot-flow--victory .tt-loot-actions--with-share .tt-loot-open-btn {
+    flex: 1 1 0;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    padding: 7px 10px;
+    font-size: 16px;
+    gap: 5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1225,12 +1740,19 @@ const LOOT_CSS = `
   .tt-loot-level-up,
   .tt-loot-card__question,
   .tt-loot-btn-pop,
+  .tt-loot-starr__chest,
+  .tt-loot-starr__chest.is-tapping,
+  .tt-loot-starr__flash.is-flashing,
+  .tt-loot-starr__banner,
+  .tt-loot-flow--starr.is-burst .tt-loot-starr__chest,
+  .tt-loot-flow--starr.is-burst .tt-loot-starr__flash,
   .tt-loot-card.is-revealed .tt-loot-card__flash {
     animation: none !important;
   }
 
   .tt-loot-card,
-  .tt-loot-card__inner {
+  .tt-loot-card__inner,
+  .tt-loot-starr__tap {
     transition: none;
   }
 
@@ -1250,19 +1772,26 @@ function ensureLootStyles(): void {
   document.head.append(style);
 }
 
-type LootPhase = 'victory' | 'cards' | 'reveal' | 'final' | 'lose' | 'unavailable';
+type LootPhase = 'victory' | 'lose' | 'unavailable' | 'starr' | 'cards' | 'reveal' | 'final';
 type CardTone = 'pink' | 'blue';
+type NoteTone = 'default' | 'ready' | 'muted';
 
 interface LootCardView {
   tone: CardTone;
   kindLabel: string;
   title: string;
+  subtitle?: string;
   value: string;
   iconName?: IconName;
   tankId?: string;
+  skinId?: SkinId;
   avatarId?: string;
   rarityLabel?: string;
   rarityColor?: string;
+  badge?: string;
+  note?: string;
+  status?: string;
+  noteTone?: NoteTone;
 }
 
 interface BuiltCards {
@@ -1291,26 +1820,10 @@ function modalVariantClass(mode: LootFlowMode): string {
   return 'tt-loot-modal--chest';
 }
 
-function getChestTitle(kind: ChestKind): string {
-  switch (kind) {
-    case 'battle':
-      return tr('БОЕВОЙ СУНДУК', 'Battle chest');
-    case 'map':
-      return tr('СУНДУК ЗА ПОБЕДЫ', 'Victory chest');
-    case 'free':
-      return tr('БЕСПЛАТНЫЙ СУНДУК', 'Free chest');
-    case 'heroic':
-      return tr('ГЕРОИЧЕСКИЙ СУНДУК', 'Heroic chest');
-    case 'epic':
-      return tr('ЭПИЧЕСКИЙ СУНДУК', 'Epic chest');
-    default:
-      return tr('СУНДУК', 'Chest');
-  }
-}
-
-function describeLootCard(card: LootCard, index: number): LootCardView {
+function describeLootCard(card: LootCard, index: number, progress: GameProgress): LootCardView {
   const tone: CardTone = CARD_TONES[index % CARD_TONES.length] ?? 'pink';
-  const value = card.kind === 'avatar' ? tr('НОВЫЙ', 'NEW') : `x${formatNumber(card.amount)}`;
+  const value =
+    'amount' in card ? `x${formatNumber(card.amount)}` : tr('НОВЫЙ', 'NEW');
   switch (card.kind) {
     case 'coins':
       return {
@@ -1319,15 +1832,72 @@ function describeLootCard(card: LootCard, index: number): LootCardView {
         title: tr('МОНЕТЫ', 'Coins'),
         value,
         iconName: 'coin',
+        badge: card.convertedFromOverflow ? tr('5★ → МОНЕТЫ', '5★ → COINS') : undefined,
       };
     case 'tank_cards': {
       const name = getTankConfig(card.tankId)?.name ?? card.tankId;
+      const rarity = card.rarity ?? getTankUnitRarity(card.tankId);
+      const rarityLabel = getCardRarityLabel(rarity);
+      if (card.convertedFromOverflow) {
+        const overflowCoins = card.amount * OVERFLOW_COINS_PER_CARD[rarity];
+        return {
+          tone,
+          kindLabel: tr('КАРТОЧКИ ТАНКА', 'Tank cards'),
+          title: name,
+          value,
+          tankId: card.tankId,
+          rarityLabel,
+          badge: tr('КОНВЕРТАЦИЯ', 'CONVERSION'),
+          note: tr(
+            `5★ → +${formatNumber(overflowCoins)} монет`,
+            `5★ → +${formatNumber(overflowCoins)} coins`,
+          ),
+        };
+      }
+      const tank = Object.hasOwn(progress.tanks, card.tankId)
+        ? progress.tanks[card.tankId]
+        : undefined;
+      let note: string | undefined;
+      let status: string | undefined;
+      let noteTone: NoteTone = 'default';
+      if (!tank || !tank.unlocked) {
+        const info = getTankCardUnlockInfo(card.tankId, progress);
+        if (info.isLocked && info.required > 0) {
+          const shownCards = Math.min(info.cards, info.required);
+          note = tr(
+            `ОТКРЫТИЕ: ${shownCards}/${info.required}`,
+            `UNLOCK: ${shownCards}/${info.required}`,
+          );
+          if (info.canUnlock) {
+            status = tr('ГОТОВО К ОТКРЫТИЮ!', 'READY TO UNLOCK!');
+          }
+        }
+      } else {
+        const info = getStarUpgradeInfo(card.tankId, progress);
+        if (info.isMax) {
+          note = tr('МАКСИМУМ', 'MAX');
+          noteTone = 'muted';
+        } else if (info.cardsRequired !== null) {
+          const shownCards = Math.min(info.cards, info.cardsRequired);
+          note = tr(
+            `К ★${info.stars + 1}: ${shownCards}/${info.cardsRequired}`,
+            `To ★${info.stars + 1}: ${shownCards}/${info.cardsRequired}`,
+          );
+          if (info.canUpgrade) {
+            status = tr('МОЖНО ПОВЫСИТЬ ★', 'UPGRADE AVAILABLE ★');
+          }
+        }
+      }
       return {
         tone,
         kindLabel: tr('КАРТОЧКИ ТАНКА', 'Tank cards'),
         title: name,
         value,
         tankId: card.tankId,
+        rarityLabel,
+        note,
+        status,
+        noteTone,
       };
     }
     case 'weapon_cards': {
@@ -1359,6 +1929,39 @@ function describeLootCard(card: LootCard, index: number): LootCardView {
         avatarId: card.avatarId,
         rarityLabel: def ? getAvatarRarityLabel(def.rarity) : undefined,
         rarityColor: def ? AVATAR_RARITY_COLORS[def.rarity] : undefined,
+      };
+    }
+    case 'skin': {
+      const tankName = getTankConfig(card.tankId)?.name ?? card.tankId;
+      const skinDef = getSkinDef(card.skinId);
+      const skinName = skinDef?.name ?? card.skinId;
+      const rarity = card.rarity ?? skinDef?.rarity ?? SKIN_RARITY[card.skinId] ?? 'common';
+      const duplicate = card.duplicate === true;
+      const duplicateCoins = SKIN_DUPLICATE_COINS[rarity] ?? 0;
+      return {
+        tone,
+        kindLabel: tr('СКИН', 'Skin'),
+        title: skinName,
+        subtitle: tankName,
+        value: duplicate
+          ? tr(`+${formatNumber(duplicateCoins)} монет`, `+${formatNumber(duplicateCoins)} coins`)
+          : tr('НОВЫЙ', 'NEW'),
+        tankId: card.tankId,
+        skinId: card.skinId,
+        rarityLabel: getAvatarRarityLabel(rarity),
+        badge: duplicate ? tr('ДУБЛИКАТ', 'DUPLICATE') : undefined,
+      };
+    }
+    case 'unlock_unit': {
+      const tankName = getTankConfig(card.tankId)?.name ?? card.tankId;
+      const rarity = card.rarity ?? getTankUnitRarity(card.tankId);
+      return {
+        tone,
+        kindLabel: tr('НОВЫЙ ТАНК', 'New tank'),
+        title: tankName,
+        value: tr('НОВАЯ ТЕХНИКА!', 'NEW VEHICLE!'),
+        tankId: card.tankId,
+        rarityLabel: getAvatarRarityLabel(rarity),
       };
     }
   }
@@ -1427,35 +2030,39 @@ function createSummaryBlock(summary: BattleRewardSummary | undefined): HTMLEleme
   return el('div', { className: 'tt-loot-summary' }, rewardsRow, levelRow);
 }
 
-function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards {
-  const row = el('div', {
-    className: interactive ? 'tt-loot-cards is-interactive' : 'tt-loot-cards',
-  });
+function buildCards(loot: readonly LootCard[], progress: GameProgress): BuiltCards {
+  const row = el('div', { className: 'tt-loot-cards' });
   const cards: HTMLButtonElement[] = [];
-  const visibleLoot = loot.slice(0, MAX_LOOT_CARDS);
 
-  visibleLoot.forEach((card, index) => {
-    const view = describeLootCard(card, index);
+  loot.forEach((card, index) => {
+    const view = describeLootCard(card, index, progress);
     const indexLabel = index + 1;
-    const rewardText = [view.kindLabel, view.title, view.rarityLabel, view.value]
+    const rewardText = [
+      view.kindLabel,
+      view.title,
+      view.subtitle,
+      view.rarityLabel,
+      view.value,
+      view.note,
+      view.status,
+    ]
       .filter((part): part is string => Boolean(part))
       .join(' ');
-    const accessibleLabel = interactive
-      ? tr(`Открыть карту ${indexLabel}`, `Open card ${indexLabel}`)
-      : tr(`Карта ${indexLabel}: ${rewardText}`, `Card ${indexLabel}: ${rewardText}`);
+    const accessibleLabel = tr(
+      `Карта ${indexLabel}: ${rewardText}`,
+      `Card ${indexLabel}: ${rewardText}`,
+    );
 
     const cardEl = el('button', {
       className: `tt-loot-card tt-loot-card--${view.tone}`,
       attrs: {
         type: 'button',
         'aria-label': accessibleLabel,
-        title: interactive ? accessibleLabel : rewardText,
+        title: rewardText,
         'data-card-index': String(index),
       },
     });
-    if (!interactive) {
-      cardEl.disabled = true;
-    }
+    cardEl.disabled = true;
 
     const inner = el('span', { className: 'tt-loot-card__inner' });
     const back = el(
@@ -1471,6 +2078,9 @@ function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards
       attrs: { 'aria-hidden': 'true' },
     });
     front.append(el('span', { className: 'tt-loot-card__flash' }));
+    if (view.badge) {
+      front.append(el('span', { className: 'tt-loot-card__badge', text: view.badge }));
+    }
 
     const iconWrap = el('span', {
       className: view.avatarId
@@ -1480,7 +2090,7 @@ function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards
     if (view.avatarId) {
       iconWrap.innerHTML = avatarSvg(view.avatarId, LOOT_AVATAR_SIZE);
     } else if (view.tankId) {
-      iconWrap.append(tankSvg(view.tankId, { width: 96 }));
+      iconWrap.append(tankSvg(view.tankId, { width: CARD_TANK_WIDTH, skin: view.skinId }));
     } else {
       iconWrap.append(icon(view.iconName ?? 'gift', 56));
     }
@@ -1503,7 +2113,25 @@ function buildCards(loot: readonly LootCard[], interactive: boolean): BuiltCards
       front.append(tags);
     }
     front.append(el('span', { className: 'tt-loot-card__reward-label', text: view.title }));
+    if (view.subtitle) {
+      front.append(el('span', { className: 'tt-loot-card__reward-sub', text: view.subtitle }));
+    }
     front.append(el('span', { className: 'tt-loot-card__reward-value', text: view.value }));
+    if (view.note) {
+      const noteClass =
+        view.noteTone === 'muted'
+          ? 'tt-loot-card__note tt-loot-card__note--muted'
+          : 'tt-loot-card__note';
+      front.append(el('span', { className: noteClass, text: view.note }));
+    }
+    if (view.status) {
+      front.append(
+        el('span', {
+          className: 'tt-loot-card__note tt-loot-card__note--ready',
+          text: view.status,
+        }),
+      );
+    }
 
     inner.append(back, front);
     cardEl.append(inner);
@@ -1524,14 +2152,17 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
   let destroyed = false;
   let finished = false;
   let phase: LootPhase =
-    options.mode === 'battle-lose' ? 'lose' : options.mode === 'chest' ? 'cards' : 'victory';
-
-  let chestRequested = false;
-  let chestResult: ChestOpenResult | null = null;
+    options.mode === 'battle-lose'
+      ? 'lose'
+      : options.mode === 'chest'
+        ? options.chestResult
+          ? 'starr'
+          : 'unavailable'
+        : 'victory';
 
   const timers = new Set<number>();
   let buttons: Button3DHandle[] = [];
-  let activeCards: HTMLButtonElement[] = [];
+  let activeCardEls: HTMLButtonElement[] = [];
 
   const flowRoot = el('div', { className: 'tt-loot-flow' });
   const modal: ModalHandle = createModal({
@@ -1551,6 +2182,20 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
   function focusDialog(): void {
     if (dialogEl && !destroyed) {
       dialogEl.focus({ preventScroll: true });
+    }
+  }
+
+  function applyTierVars(tier: ChestTier): void {
+    const config = CHEST_TIER_CONFIGS[tier] ?? CHEST_TIER_CONFIGS.basic;
+    const targets: HTMLElement[] = [];
+    if (dialogEl) targets.push(dialogEl);
+    targets.push(flowRoot);
+    for (const target of targets) {
+      target.style.setProperty('--tt-tier-color', config.color);
+      target.style.setProperty('--tt-tier-glow', config.glowColor);
+      target.style.setProperty('--tt-tier-soft', hexToRgba(config.color, 0.2));
+      target.style.setProperty('--tt-tier-glow-soft', hexToRgba(config.glowColor, 0.35));
+      target.dataset.tier = tier;
     }
   }
 
@@ -1574,20 +2219,15 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     timers.clear();
   }
 
-  function handleCardClick(event: MouseEvent): void {
-    event.preventDefault();
-    handleRevealRequest();
-  }
-
   function resetContent(): void {
     for (const button of buttons) {
       button.destroy();
     }
     buttons = [];
-    for (const card of activeCards) {
-      card.removeEventListener('click', handleCardClick);
+    for (const card of activeCardEls) {
+      card.remove();
     }
-    activeCards = [];
+    activeCardEls = [];
     clear(flowRoot);
   }
 
@@ -1612,27 +2252,6 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     }
   }
 
-  function openChestOnce(kind: ChestKind): ChestOpenResult | null {
-    if (chestRequested) {
-      return chestResult;
-    }
-    chestRequested = true;
-    try {
-      chestResult = options.ctx.store.openChest(kind);
-    } catch (error) {
-      console.error('[LootFlow] openChest failed', error);
-      chestResult = null;
-    }
-    return chestResult;
-  }
-
-  function handleRevealRequest(): void {
-    if (destroyed || finished || phase !== 'cards' || !chestResult) {
-      return;
-    }
-    renderRevealStep(chestResult.loot);
-  }
-
   function handleRevealedClose(): void {
     if (destroyed || finished || phase !== 'reveal') {
       return;
@@ -1648,19 +2267,11 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
     if (destroyed || finished || phase !== 'victory') {
       return;
     }
-    const result = openChestOnce('battle');
-    if (!result) {
-      renderUnavailableState(
-        tr(
-          'Не удалось открыть сундук. Награды за бой уже начислены.',
-          'Could not open the chest. Battle rewards have already been granted.',
-        ),
-        'menu',
-        tr('СУНДУК', 'Chest'),
-      );
+    if (options.chestResult) {
+      renderStarrStep(options.chestResult);
       return;
     }
-    renderCardsHiddenStep(result.loot, tr('СУНДУК ПОБЕДЫ', 'Victory chest'));
+    renderFinalStep();
   }
 
   // --- Шаги Loot Flow --------------------------------------------------------
@@ -1676,8 +2287,9 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       { className: 'tt-loot-ribbon' },
       el('span', { text: tr('ПОБЕДА', 'Victory') }),
     );
+    const previewTier = options.chestResult?.baseTier ?? 'basic';
     const chestIconWrap = el('div', { className: 'tt-loot-chest-icon' });
-    chestIconWrap.append(icon('chest', CHEST_ICON_SIZE));
+    chestIconWrap.append(icon(getChestTierIcon(previewTier), CHEST_ICON_SIZE));
     const chestStage = el(
       'div',
       { className: 'tt-loot-chest-stage', attrs: { 'aria-hidden': 'true' } },
@@ -1694,6 +2306,25 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       className: 'tt-loot-open-btn',
       onClick: () => handleVictoryOpenClick(),
     });
+    const actionChildren: HTMLElement[] = [openButton.element];
+    let actionsClass = 'tt-loot-actions';
+    if (options.bossVictory === true) {
+      const shareButton = addButton({
+        label: tr('ПОДЕЛИТЬСЯ', 'Share'),
+        scheme: 'blue',
+        size: 'md',
+        icon: 'trophy',
+        className: 'tt-loot-share-btn',
+        onClick: () => {
+          if (destroyed || finished) {
+            return;
+          }
+          void shareGame(getGameShareLink());
+        },
+      });
+      actionChildren.push(shareButton.element);
+      actionsClass += ' tt-loot-actions--with-share';
+    }
 
     const main = el('div', { className: 'tt-loot-result__main' }, ribbon, chestStage);
     const side = el('div', { className: 'tt-loot-result__side' });
@@ -1707,54 +2338,206 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
         }),
       );
     }
-    side.append(el('div', { className: 'tt-loot-actions' }, openButton.element));
+    side.append(el('div', { className: actionsClass }, ...actionChildren));
     flowRoot.append(main, side);
     focusDialog();
   }
 
-  function renderCardsHiddenStep(loot: readonly LootCard[], headingText: string): void {
-    phase = 'cards';
+  function renderStarrStep(result: ChestOpenResult): void {
+    phase = 'starr';
     resetContent();
-    flowRoot.className = 'tt-loot-flow tt-loot-flow--cards';
-    setDialogLabel(headingText);
+    flowRoot.className = 'tt-loot-flow tt-loot-flow--starr';
 
-    const built = buildCards(loot, true);
-    activeCards = built.cards;
-    for (const card of built.cards) {
-      card.addEventListener('click', handleCardClick);
-    }
-    const openButton = addButton({
-      label: tr('ОТКРЫТЬ', 'Open'),
-      scheme: 'green',
-      size: 'md',
-      icon: 'gift',
-      className: 'tt-loot-open-btn',
-      onClick: () => handleRevealRequest(),
+    let tapIndex = 0;
+    let currentTier = result.baseTier;
+    applyTierVars(currentTier);
+
+    const nameEl = el('h3', {
+      className: 'tt-loot-starr__name',
+      text: CHEST_TIER_CONFIGS[currentTier].name,
     });
+    setDialogLabel(CHEST_TIER_CONFIGS[currentTier].name);
 
-    flowRoot.append(
-      el('h3', { className: 'tt-loot-heading', text: headingText }),
-      el('p', {
-        className: 'tt-loot-hint',
-        text: tr('Нажми на карту или «ОТКРЫТЬ»', 'Tap a card or press "Open"'),
-      }),
-      built.row,
-      el('div', { className: 'tt-loot-actions' }, openButton.element),
-    );
+    const bannerEl = el('div', {
+      className: 'tt-loot-starr__banner',
+      attrs: { role: 'status', 'aria-live': 'polite' },
+    });
+    bannerEl.hidden = true;
+    const bannerSlot = el('div', { className: 'tt-loot-starr__banner-slot' }, bannerEl);
+
+    const rays = el('div', {
+      className: 'tt-loot-rays',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    const halo = el('div', {
+      className: 'tt-loot-halo',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    const flashEl = el('span', {
+      className: 'tt-loot-starr__flash',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    const chestButtonEl = el('button', {
+      className: 'tt-loot-starr__chest',
+      attrs: { type: 'button' },
+    });
+    const stage = el('div', { className: 'tt-loot-starr__stage' }, rays, halo, flashEl, chestButtonEl);
+
+    const hintEl = el('p', {
+      className: 'tt-loot-hint',
+      text: tr('Нажми на сундук 3 раза!', 'Tap the chest 3 times!'),
+    });
+    const tapEls: HTMLElement[] = [];
+    const tapsEl = el('div', {
+      className: 'tt-loot-starr__taps',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    for (let index = 0; index < STARR_TAP_COUNT; index += 1) {
+      const tapEl = el('span', { className: 'tt-loot-starr__tap' });
+      tapEls.push(tapEl);
+      tapsEl.append(tapEl);
+    }
+
+    function renderChestIcon(tier: ChestTier): void {
+      clear(chestButtonEl);
+      chestButtonEl.append(icon(getChestTierIcon(tier), 160));
+    }
+
+    function updateTapUi(): void {
+      tapEls.forEach((element, index) => {
+        element.classList.toggle('is-done', index < tapIndex);
+      });
+      const done = tapIndex >= STARR_TAP_COUNT;
+      chestButtonEl.disabled = done;
+      const tapNumber = Math.min(STARR_TAP_COUNT, tapIndex + 1);
+      chestButtonEl.setAttribute(
+        'aria-label',
+        done
+          ? tr('Сундук открывается', 'Chest is opening')
+          : tr(
+              `Нажми на сундук (тап ${tapNumber} из ${STARR_TAP_COUNT})`,
+              `Tap the chest (tap ${tapNumber} of ${STARR_TAP_COUNT})`,
+            ),
+      );
+    }
+
+    function updateTierVisual(tier: ChestTier): void {
+      applyTierVars(tier);
+      const config = CHEST_TIER_CONFIGS[tier];
+      nameEl.textContent = config.name;
+      setDialogLabel(config.name);
+      renderChestIcon(tier);
+    }
+
+    function restartClass(element: HTMLElement, className: string): void {
+      element.classList.remove(className);
+      void element.offsetWidth;
+      element.classList.add(className);
+    }
+
+    function showBanner(text: string): void {
+      bannerEl.textContent = text;
+      bannerEl.hidden = false;
+      bannerEl.style.animation = 'none';
+      void bannerEl.offsetWidth;
+      bannerEl.style.animation = '';
+    }
+
+    function handleTap(): void {
+      if (destroyed || finished || phase !== 'starr' || tapIndex >= STARR_TAP_COUNT) {
+        return;
+      }
+      restartClass(chestButtonEl, 'is-tapping');
+      restartClass(flashEl, 'is-flashing');
+
+      const step = result.starrSteps[tapIndex] ?? null;
+      if (step && CHEST_TIER_RANK[step] > CHEST_TIER_RANK[currentTier]) {
+        currentTier = step;
+        updateTierVisual(currentTier);
+        const nameUpper = CHEST_TIER_CONFIGS[currentTier].name.toUpperCase();
+        const isPity =
+          tapIndex === STARR_TAP_COUNT - 1 && result.pityTriggered && step === result.tier;
+        showBanner(
+          isPity
+            ? tr(`ГАРАНТ! ${nameUpper}`, `PITY! ${nameUpper}`)
+            : tr(`АПГРЕЙД! ${nameUpper}`, `UPGRADE! ${nameUpper}`),
+        );
+      }
+
+      tapIndex += 1;
+      updateTapUi();
+
+      if (tapIndex >= STARR_TAP_COUNT) {
+        const reduced = prefersReducedMotion();
+        schedule(
+          () => {
+            if (destroyed || finished || phase !== 'starr') {
+              return;
+            }
+            flowRoot.classList.add('is-burst');
+            chestButtonEl.classList.add('is-burst');
+            schedule(
+              () => {
+                if (destroyed || finished || phase !== 'starr') {
+                  return;
+                }
+                renderRevealStep(result.loot, result);
+              },
+              reduced ? 0 : STARR_REVEAL_DELAY_MS,
+            );
+          },
+          reduced ? 0 : STARR_BURST_DELAY_MS,
+        );
+      }
+    }
+
+    renderChestIcon(currentTier);
+    updateTapUi();
+    chestButtonEl.addEventListener('click', handleTap);
+
+    flowRoot.append(nameEl, bannerSlot, stage, hintEl, tapsEl);
     focusDialog();
   }
 
-  function renderRevealStep(loot: readonly LootCard[]): void {
+  function renderRevealStep(loot: readonly LootCard[], result: ChestOpenResult): void {
     phase = 'reveal';
     resetContent();
     flowRoot.className = 'tt-loot-flow tt-loot-flow--reveal';
+    applyTierVars(result.tier);
     setDialogLabel(
       options.mode === 'battle-win'
         ? tr('Награды за победу', 'Victory rewards')
-        : getChestTitle(options.kind),
+        : CHEST_TIER_CONFIGS[result.tier].name,
     );
 
-    const built = buildCards(loot, false);
+    const headerChildren: HTMLElement[] = [
+      el('h3', { className: 'tt-loot-heading', text: tr('НАГРАДЫ', 'Rewards') }),
+    ];
+    if (result.tier !== result.baseTier || result.pityTriggered) {
+      const lines: HTMLElement[] = [];
+      if (result.tier !== result.baseTier) {
+        const from = getTierShortName(result.baseTier);
+        const to = getTierShortName(result.tier);
+        lines.push(
+          el('p', {
+            className: 'tt-loot-reveal__starr-line',
+            text: tr(`Starr-Drop: ${from} → ${to}`, `Starr-Drop: ${from} → ${to}`),
+          }),
+        );
+      }
+      if (result.pityTriggered) {
+        lines.push(
+          el('p', {
+            className: 'tt-loot-reveal__starr-line',
+            text: tr('Сработал гарант!', 'Pity triggered!'),
+          }),
+        );
+      }
+      headerChildren.push(el('div', { className: 'tt-loot-reveal__starr' }, ...lines));
+    }
+
+    const progress = options.ctx.store.getState().progress;
+    const built = buildCards(loot, progress);
     const closeButton = addButton({
       label: tr('ЗАКРЫТЬ', 'Close'),
       scheme: 'gold',
@@ -1764,11 +2547,30 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
       className: 'tt-loot-close-btn',
       onClick: () => handleRevealedClose(),
     });
+    const actionChildren: HTMLElement[] = [closeButton.element];
+    let actionsClass = 'tt-loot-actions';
+    if (hasShareableLoot(loot)) {
+      const shareButton = addButton({
+        label: tr('ПОДЕЛИТЬСЯ', 'Share'),
+        scheme: 'blue',
+        size: 'md',
+        icon: 'trophy',
+        className: 'tt-loot-share-btn',
+        onClick: () => {
+          if (destroyed || finished) {
+            return;
+          }
+          void shareGame(getGameShareLink());
+        },
+      });
+      actionChildren.push(shareButton.element);
+      actionsClass += ' tt-loot-actions--with-share';
+    }
 
     flowRoot.append(
-      el('h3', { className: 'tt-loot-heading', text: tr('НАГРАДЫ', 'Rewards') }),
+      ...headerChildren,
       built.row,
-      el('div', { className: 'tt-loot-actions' }, closeButton.element),
+      el('div', { className: actionsClass }, ...actionChildren),
     );
     focusDialog();
 
@@ -1932,15 +2734,14 @@ export function openLootFlow(options: LootFlowOptions): ScreenHandle {
   if (options.mode === 'battle-lose') {
     renderLoseStep();
   } else if (options.mode === 'chest') {
-    const result = openChestOnce(options.kind);
-    if (!result) {
+    if (options.chestResult) {
+      renderStarrStep(options.chestResult);
+    } else {
       renderUnavailableState(
         tr('Сундук сейчас недоступен.', 'This chest is unavailable right now.'),
         'close',
-        getChestTitle(options.kind),
+        tr('СУНДУК', 'CHEST'),
       );
-    } else {
-      renderCardsHiddenStep(result.loot, getChestTitle(options.kind));
     }
   } else {
     renderVictoryStep();

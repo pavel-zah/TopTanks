@@ -79,6 +79,15 @@ export const ANALYTICS_EVENTS = [
   'achievement_tier_claimed',
   'tank_selected',
   'weapon_equipped',
+
+  // Новая система лута/карточек/звёзд/скинов (Спринт L1).
+  'chest_granted',
+  'chest_bought',
+  'ad_chest_claimed',
+  'tank_star_upgraded',
+  'tank_unlocked',
+  'skin_selected',
+  'skin_bought',
 ] as const;
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];

@@ -9,13 +9,14 @@ import {
   clear,
   createButton3D,
   createCurrencyPill,
+  createModal,
   createNotificationDot,
   el,
   formatNumber,
   icon,
   tankSvg,
 } from '../index';
-import type { Button3DHandle, Button3DScheme, IconName } from '../index';
+import type { Button3DHandle, Button3DScheme, IconName, ModalHandle } from '../index';
 import { createUpgradeArrow } from '../components/UpgradeArrow';
 import {
   hangarAchievementsArt,
@@ -39,15 +40,25 @@ import {
   calculateTankStats,
   canBuyTank,
   canUpgradeTank,
-  getMasteryBonuses,
+  canUnlockTankWithCards,
   getPlayerLevelProgress,
   getPowerRating,
   getStarProgress,
+  getStarUpgradeInfo,
+  getTankCardUnlockInfo,
   getTankUpgradePreview,
   getWeaponLevel,
   getWeaponUpgradeCost,
 } from '../../../meta/logic/progression.ts';
 import type { TankStats } from '../../../meta/logic/progression.ts';
+import {
+  canBuySkin,
+  getSelectedSkinId,
+  hasUnseenSkins,
+  isSkinUnlocked,
+} from '../../../meta/logic/skins.ts';
+import { SKIN_DEFS, STAR_4_PERKS } from '../../../meta/lootConfig.ts';
+import type { SkinDef } from '../../../meta/lootConfig.ts';
 import {
   INITIAL_UNLOCKED_WEAPON_SLOTS,
   isHangarWeaponUnlocked,
@@ -55,7 +66,7 @@ import {
   shouldShowProgressBadge,
   shouldShowSkillsBadge,
 } from '../../../meta/logic/selectors.ts';
-import type { GameProgress } from '../../../meta/types.ts';
+import type { GameProgress, SkinId, SkinRarity, TankId } from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
 import { openWeaponModal } from './WeaponModal';
 
@@ -66,9 +77,18 @@ const STAT_ICON_SIZE = 28;
 const POWER_ICON_SIZE = 20;
 const WEAPON_ICON_SIZE = 32;
 const TANK_ART_WIDTH = 160;
+const SKIN_PREVIEW_WIDTH = 150;
 const UPGRADE_COUNT_UP_MS = 720;
 const UPGRADE_CELEBRATION_MS = 950;
 const SPARK_CLEANUP_MS = 1200;
+const MODAL_HINT_DURATION_MS = 2000;
+
+const SKIN_RARITY_COLORS: Readonly<Record<SkinRarity, string>> = {
+  common: '#94a3b8',
+  rare: '#38bdf8',
+  epic: '#a855f7',
+  legendary: '#fbbf24',
+};
 
 interface SparkSpec {
   dx: number;
@@ -414,6 +434,46 @@ const HANGAR_CSS = `
   );
   transform: translateX(-50%);
   pointer-events: none;
+}
+/* 5★: усиленное золотое свечение подиума и корона мастера. */
+.tt-hangar__podium.is-max-stars::before {
+  background: radial-gradient(
+    closest-side,
+    rgba(253, 224, 71, 0.62),
+    rgba(251, 191, 36, 0.28) 55%,
+    transparent 78%
+  );
+  animation: tt-hangar-max-stars-glow 2.8s ease-in-out infinite;
+}
+@keyframes tt-hangar-max-stars-glow {
+  0%,
+  100% {
+    filter: blur(4px) brightness(1);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    filter: blur(4px) brightness(1.32);
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+.tt-hangar__podium-crown {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  z-index: 2;
+  width: clamp(28px, 3vw, 40px);
+  height: clamp(28px, 3vw, 40px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter:
+    drop-shadow(0 0 10px rgba(253, 224, 71, 0.85))
+    drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+}
+.tt-hangar__podium-crown .tt-icon,
+.tt-hangar__podium-crown svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 /* Точка монтирования 2.5D-рига танка (Трек A.3): контейнер .tt-hangar__tank-float.
    Анимацию покоя (качание корпуса, осмотр башни, ствол, тень) ведёт rAF-риг из TankDisplayRig. */
@@ -808,6 +868,7 @@ const HANGAR_CSS = `
 .tt-hangar__identity {
   display: flex;
   align-items: center;
+  flex: 1 1 auto;
   gap: 10px;
   min-width: 0;
 }
@@ -843,6 +904,61 @@ const HANGAR_CSS = `
   text-transform: uppercase;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   white-space: nowrap;
+}
+.tt-hangar__skins-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #475569, #334155);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  cursor: pointer;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 2px 0 #1e293b,
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .tt-hangar__skins-btn:hover {
+    filter: brightness(1.1);
+  }
+}
+.tt-hangar__skins-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 0 0 #1e293b,
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.tt-hangar__skins-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+.tt-hangar__skins-btn .tt-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+.tt-hangar__skins-btn-label {
+  pointer-events: none;
+}
+.tt-hangar__skins-btn .tt-dot {
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
 }
 .tt-hangar__power {
   display: inline-flex;
@@ -901,6 +1017,63 @@ const HANGAR_CSS = `
 }
 .tt-hangar__star-progress.is-max .tt-hangar__star-next {
   filter: drop-shadow(0 0 8px rgba(253, 224, 71, 0.85)) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
+}
+.tt-hangar__star-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: #fde68a;
+  font-size: clamp(13px, 1.25vw, 15px);
+  font-weight: 800;
+  line-height: 1.15;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-hangar__star-meta.is-max {
+  justify-content: center;
+  color: #fde047;
+}
+.tt-hangar__star-cards {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tt-hangar__star-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.tt-hangar__star-cost .tt-icon {
+  width: 16px;
+  height: 16px;
+}
+.tt-hangar__perk {
+  min-width: 0;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  font-size: clamp(12px, 1.15vw, 14px);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tt-hangar__perk.is-active {
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(163, 230, 53, 0.28), rgba(77, 124, 15, 0.32));
+  box-shadow:
+    0 0 0 1px rgba(163, 230, 53, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-hangar__perk.is-preview {
+  color: rgba(226, 232, 240, 0.68);
+  background: rgba(15, 23, 42, 0.45);
 }
 
 .tt-hangar__stats-list {
@@ -992,13 +1165,20 @@ const HANGAR_CSS = `
   }
 }
 
-/* Футер панели: цена слева, крупная кнопка справа. */
+/* Футер панели: строка «цена + кнопка уровня», под ней — кнопка звезды. */
 .tt-hangar__upgrade {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-top: auto;
+  min-width: 0;
+}
+.tt-hangar__upgrade-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-shrink: 0;
-  margin-top: auto;
   min-width: 0;
 }
 .tt-hangar__cost {
@@ -1056,6 +1236,33 @@ const HANGAR_CSS = `
 .tt-hangar__upgrade-btn .tt-btn__icon svg {
   width: 1.15em;
   height: 1.15em;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
+}
+.tt-hangar__star-upgrade-btn-wrap {
+  position: relative;
+  display: flex;
+}
+.tt-hangar__star-upgrade-btn-wrap .upgrade-arrow-indicator {
+  top: -10px;
+  right: -5px;
+  width: 24px;
+  height: 28px;
+}
+.tt-hangar .tt-hangar__star-upgrade-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  gap: 8px;
+  border-radius: 10px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  --tt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-hangar__star-upgrade-btn .tt-btn__icon svg {
+  width: 18px;
+  height: 18px;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
 }
 .tt-hangar__arrow {
@@ -1173,7 +1380,8 @@ const HANGAR_CSS = `
 }
 .tt-hangar__tank-card > .tt-hangar__tank-art,
 .tt-hangar__tank-card > .tt-hangar__tank-stars,
-.tt-hangar__tank-card > .tt-hangar__tank-action {
+.tt-hangar__tank-card > .tt-hangar__tank-action,
+.tt-hangar__tank-card > .tt-hangar__card-progress {
   position: relative;
   z-index: 1;
 }
@@ -1199,6 +1407,105 @@ const HANGAR_CSS = `
 .tt-hangar__tank-card.is-locked:hover {
   transform: none;
   filter: none;
+}
+.tt-hangar__tank-card.is-ready {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(163, 230, 53, 0.3), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(165deg, #334155 0%, #1e293b 100%);
+  box-shadow:
+    0 0 0 3px rgba(163, 230, 53, 0.85),
+    0 0 14px rgba(163, 230, 53, 0.35),
+    0 5px 0 #0f172a,
+    0 10px 18px rgba(2, 6, 23, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.16);
+  animation: tt-hangar-ready-pulse 1.6s ease-in-out infinite;
+}
+.tt-hangar__tank-card.is-locked.is-ready .tt-hangar__tank-art {
+  opacity: 1;
+  filter: none;
+}
+@keyframes tt-hangar-ready-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px rgba(163, 230, 53, 0.85),
+      0 0 14px rgba(163, 230, 53, 0.35),
+      0 5px 0 #0f172a,
+      0 10px 18px rgba(2, 6, 23, 0.42),
+      inset 0 2px 0 rgba(255, 255, 255, 0.16);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(190, 242, 100, 1),
+      0 0 24px rgba(163, 230, 53, 0.7),
+      0 5px 0 #0f172a,
+      0 10px 18px rgba(2, 6, 23, 0.42),
+      inset 0 2px 0 rgba(255, 255, 255, 0.22);
+  }
+}
+.tt-hangar__card-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  margin-bottom: 3px;
+  pointer-events: none;
+}
+.tt-hangar__card-progress .tt-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+}
+.tt-hangar__card-progress-text {
+  overflow: hidden;
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+.tt-hangar__unlock-wrap {
+  position: relative;
+  display: flex;
+  width: 100%;
+}
+.tt-hangar__unlock-wrap .tt-btn {
+  width: 100%;
+}
+.tt-hangar__unlock-badge {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #7c2d12;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow:
+    0 2px 0 #92400e,
+    0 0 10px rgba(253, 224, 71, 0.7);
+  pointer-events: none;
+  animation: tt-hangar-unlock-badge 1.2s ease-in-out infinite;
+}
+@keyframes tt-hangar-unlock-badge {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.08);
+  }
 }
 .tt-hangar__tank-art {
   display: flex;
@@ -1459,6 +1766,17 @@ const HANGAR_CSS = `
   }
   .tt-hangar__head { gap: 4px; }
   .tt-hangar__identity { gap: 5px; }
+  .tt-hangar .tt-hangar__skins-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 2px 6px;
+    gap: 3px;
+    border-radius: 8px;
+    font-size: 11px;
+  }
+  .tt-hangar .tt-hangar__skins-btn .tt-icon { width: 14px; height: 14px; }
+  .tt-hangar .tt-hangar__skins-btn-label { display: none; }
+  .tt-hangar .tt-hangar__skins-btn .tt-dot { top: -5px; right: -5px; width: 15px; height: 15px; }
   .tt-hangar__tier-badge {
     min-width: 26px;
     height: 26px;
@@ -1482,6 +1800,9 @@ const HANGAR_CSS = `
   .tt-hangar__star-progress { gap: 6px; }
   .tt-hangar__star-progress .tt-progress { height: 12px; border-radius: 6px; }
   .tt-hangar__star-next { width: 20px; height: 20px; }
+  .tt-hangar__star-meta { font-size: 12px; gap: 4px; }
+  .tt-hangar__star-cost .tt-icon { width: 13px; height: 13px; }
+  .tt-hangar__perk { padding: 2px 5px; border-radius: 6px; font-size: 11px; }
   .tt-hangar__stats-list { gap: 2px; }
   .tt-hangar__stat {
     min-height: 26px;
@@ -1493,7 +1814,23 @@ const HANGAR_CSS = `
   .tt-hangar .tt-hangar__stat-value { font-size: 24px; }
   .tt-hangar__stat-delta { min-width: 2em; font-size: 18px; }
 
-  .tt-hangar__upgrade { gap: 2px; }
+  .tt-hangar__upgrade { gap: 4px; }
+  .tt-hangar__upgrade-row { gap: 2px; }
+  .tt-hangar .tt-hangar__star-upgrade-btn {
+    min-height: 40px;
+    padding: 4px 6px;
+    gap: 4px;
+    border-radius: 8px;
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  .tt-hangar__star-upgrade-btn .tt-btn__icon svg { width: 14px; height: 14px; }
+  .tt-hangar__star-upgrade-btn-wrap .upgrade-arrow-indicator {
+    top: -8px;
+    right: -5px;
+    width: 20px;
+    height: 24px;
+  }
   .tt-hangar__cost { gap: 2px; }
   .tt-hangar__cost .tt-icon { width: 18px; height: 18px; }
   .tt-hangar .tt-hangar__cost-value { font-size: 20px; }
@@ -1580,6 +1917,10 @@ const HANGAR_CSS = `
       inset 0 1px 0 rgba(255, 255, 255, 0.32);
   }
   .tt-hangar__tank-action .tt-btn__icon svg { width: 18px; height: 18px; }
+  .tt-hangar__card-progress { margin-bottom: 2px; gap: 1px; }
+  .tt-hangar__card-progress .tt-progress { height: 6px; border-radius: 3px; }
+  .tt-hangar__card-progress-text { font-size: 10px; }
+  .tt-hangar__unlock-badge { top: -5px; right: -4px; width: 16px; height: 16px; font-size: 11px; }
   .tt-hangar__toast {
     bottom: 4px;
     padding: 6px 14px;
@@ -1868,6 +2209,25 @@ const HANGAR_CSS = `
   .tt-hangar .tt-hangar__identity {
     gap: 5px;
   }
+  .tt-hangar .tt-hangar__skins-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 2px 4px;
+    border-radius: 6px;
+  }
+  .tt-hangar .tt-hangar__skins-btn-label {
+    display: none;
+  }
+  .tt-hangar .tt-hangar__skins-btn .tt-icon {
+    width: 14px;
+    height: 14px;
+  }
+  .tt-hangar .tt-hangar__skins-btn .tt-dot {
+    top: -5px;
+    right: -5px;
+    width: 14px;
+    height: 14px;
+  }
   .tt-hangar .tt-hangar__tier-badge {
     min-width: 24px;
     height: 24px;
@@ -1904,6 +2264,19 @@ const HANGAR_CSS = `
     width: 16px;
     height: 16px;
   }
+  .tt-hangar .tt-hangar__star-meta {
+    gap: 4px;
+    font-size: 10px;
+  }
+  .tt-hangar .tt-hangar__star-cost .tt-icon {
+    width: 12px;
+    height: 12px;
+  }
+  .tt-hangar .tt-hangar__perk {
+    padding: 1px 4px;
+    border-radius: 5px;
+    font-size: 10px;
+  }
   .tt-hangar .tt-hangar__stats-list {
     gap: 2px;
   }
@@ -1928,6 +2301,24 @@ const HANGAR_CSS = `
     flex-shrink: 0;
     gap: 3px;
     margin-top: 0;
+  }
+  .tt-hangar .tt-hangar__upgrade-row {
+    gap: 3px;
+  }
+  .tt-hangar .tt-hangar__star-upgrade-btn {
+    min-height: 40px;
+    padding: 2px 6px;
+    gap: 3px;
+    border-radius: 8px;
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  .tt-hangar .tt-hangar__star-upgrade-btn .tt-btn__icon svg {
+    width: 13px;
+    height: 13px;
+  }
+  .tt-hangar .tt-hangar__star-upgrade-btn-wrap .upgrade-arrow-indicator {
+    display: none;
   }
   .tt-hangar .tt-hangar__cost {
     gap: 2px;
@@ -2012,6 +2403,14 @@ const HANGAR_CSS = `
       0 4px 8px rgba(2, 6, 23, 0.4),
       inset 0 2px 0 rgba(255, 255, 255, 0.14);
   }
+  .tt-hangar .tt-hangar__tank-card.is-ready {
+    box-shadow:
+      0 0 0 2px rgba(163, 230, 53, 0.9),
+      0 0 12px rgba(163, 230, 53, 0.45),
+      0 3px 0 #0f172a,
+      0 4px 8px rgba(2, 6, 23, 0.4),
+      inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  }
   .tt-hangar .tt-hangar__tank-card .upgrade-arrow-indicator {
     top: 2px;
     right: auto;
@@ -2054,8 +2453,8 @@ const HANGAR_CSS = `
   .tt-hangar .tt-hangar__tank-action .tt-btn {
     width: 100%;
     min-width: 0;
-    min-height: clamp(28px, 7.5vh, 34px);
-    height: clamp(28px, 7.5vh, 34px);
+    min-height: clamp(40px, 11vh, 44px);
+    height: clamp(40px, 11vh, 44px);
     padding: 2px 4px;
     gap: 3px;
     border-radius: 8px;
@@ -2078,6 +2477,29 @@ const HANGAR_CSS = `
     width: 14px;
     height: 14px;
   }
+  .tt-hangar .tt-hangar__card-progress {
+    margin-bottom: 1px;
+    gap: 0;
+  }
+  .tt-hangar .tt-hangar__card-progress .tt-progress {
+    height: 4px;
+    border-radius: 2px;
+  }
+  .tt-hangar .tt-hangar__card-progress-text {
+    display: none;
+  }
+  .tt-hangar .tt-hangar__unlock-badge {
+    top: -4px;
+    right: -3px;
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    font-size: 9px;
+  }
+  .tt-hangar .tt-hangar__podium-crown {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 /* Большие экраны: раздвигаем кнопки навигации в ангаре, на маленьких — без изменений. */
@@ -2092,6 +2514,221 @@ const HANGAR_CSS = `
 @media (orientation: landscape) and (min-width: 600px) and (min-height: 375px) and (max-height: 480px) {
   .tt-hangar .tt-hangar__side {
     gap: clamp(10px, 3vh, 14px);
+  }
+}
+
+@media (max-height: 340px) {
+  .tt-hangar__star-meta,
+  .tt-hangar__perk {
+    display: none;
+  }
+  .tt-hangar .tt-hangar__star-upgrade-btn {
+    min-height: 40px;
+    padding: 2px 6px;
+    font-size: 12px;
+  }
+  .tt-hangar .tt-hangar__star-upgrade-btn .tt-btn__icon svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/* --- Модалка скинов танка (Спринт L4) ------------------------------------- */
+.tt-modal.tt-skins-modal {
+  width: min(920px, 100%);
+  padding: 10px 12px 12px;
+}
+.tt-skins-modal .tt-modal__header {
+  margin-bottom: 8px;
+  gap: 10px;
+}
+.tt-skins-modal .tt-modal__title {
+  font-size: clamp(20px, 2.2vw, 24px);
+  line-height: 1.1;
+}
+.tt-skins-modal .tt-modal__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.tt-skins {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.tt-skins__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.tt-skins__card {
+  --skin-rarity: #94a3b8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 2px solid var(--skin-rarity);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1e293b 0%, #172033 100%);
+  box-shadow:
+    0 4px 0 #0f172a,
+    0 8px 16px rgba(2, 6, 23, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.tt-skins__card.is-selected {
+  border-color: #fde047;
+  box-shadow:
+    0 0 0 2px rgba(253, 224, 71, 0.9),
+    0 0 18px rgba(253, 224, 71, 0.35),
+    0 4px 0 #0f172a,
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.tt-skins__card.is-locked {
+  background: linear-gradient(180deg, #172033 0%, #0f172a 100%);
+}
+.tt-skins__preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  padding: 6px;
+  border: 1px solid var(--skin-rarity);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.14), transparent 70%),
+    rgba(2, 6, 23, 0.55);
+}
+.tt-skins__preview svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 112px;
+  filter: drop-shadow(0 4px 4px rgba(2, 6, 23, 0.45));
+}
+.tt-skins__name {
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.tt-skins__rarity {
+  align-self: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+.tt-skins__action {
+  display: flex;
+  justify-content: center;
+  margin-top: auto;
+  min-width: 0;
+}
+.tt-skins__action .tt-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 15px;
+}
+.tt-skins__selected {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #65a30d, #4d7c0f);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow:
+    0 3px 0 #365314,
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.tt-skins__selected .tt-icon {
+  width: 16px;
+  height: 16px;
+}
+.tt-skins__locked {
+  display: block;
+  width: 100%;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+}
+.tt-skins__hint {
+  min-height: 20px;
+  padding: 2px 6px;
+  color: #fde68a;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.tt-skins__hint.is-visible {
+  opacity: 1;
+}
+@media (max-width: 760px) {
+  .tt-skins__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tt-skins__preview {
+    min-height: 72px;
+  }
+  .tt-skins__preview svg {
+    max-height: 80px;
+  }
+}
+@media (max-height: 560px) {
+  .tt-modal.tt-skins-modal {
+    padding: 6px 10px 8px;
+  }
+  .tt-skins-modal .tt-modal__header {
+    margin-bottom: 4px;
+  }
+  .tt-skins__card {
+    gap: 4px;
+    padding: 6px;
+  }
+  .tt-skins__preview {
+    min-height: 56px;
+    padding: 2px;
+  }
+  .tt-skins__preview svg {
+    max-height: 64px;
+  }
+  .tt-skins__name {
+    font-size: 13px;
+  }
+  .tt-skins__action .tt-btn,
+  .tt-skins__selected {
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .tt-skins__hint {
+    min-height: 14px;
+    font-size: 12px;
   }
 }
 
@@ -2111,8 +2748,11 @@ const HANGAR_CSS = `
   .tt-hangar__tank-float,
   .tt-hangar__tank-float.is-celebrating,
   .tt-hangar__podium.is-celebrating::before,
+  .tt-hangar__podium.is-max-stars::before,
   .tt-hangar__spark,
   .tt-hangar__card-rays::before,
+  .tt-hangar__tank-card.is-ready,
+  .tt-hangar__unlock-badge,
   .tt-hangar__stat.is-upgraded,
   .tt-hangar__stat.is-upgraded .tt-hangar__stat-value,
   .tt-hangar__arrow {
@@ -2163,8 +2803,24 @@ function resolveSelectedTankId(progress: GameProgress): string {
   return STARTING_UNLOCKED_TANK;
 }
 
-function isGoldenTank(tankId: string, progress: GameProgress): boolean {
-  return getMasteryBonuses(tankId, progress).some((bonus) => bonus.goldenSkin === true);
+function getSkinRarityLabel(rarity: SkinRarity): string {
+  switch (rarity) {
+    case 'common':
+      return tr('Обычный', 'Common');
+    case 'rare':
+      return tr('Редкий', 'Rare');
+    case 'epic':
+      return tr('Эпический', 'Epic');
+    case 'legendary':
+      return tr('Легендарный', 'Legendary');
+  }
+}
+
+function getStarPerkPreview(tankId: string): string | null {
+  if (!Object.hasOwn(STAR_4_PERKS, tankId)) {
+    return null;
+  }
+  return STAR_4_PERKS[tankId as TankId]?.label ?? null;
 }
 
 function formatDelta(value: number): string {
@@ -2387,6 +3043,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let lastProgress: GameProgress = store.getState().progress;
   let hintTimer: number | null = null;
   let weaponModal: ScreenHandle | null = null;
+  let skinsModal: ScreenHandle | null = null;
   let dynamicButtons: Button3DHandle[] = [];
   let tankRig: TankDisplayRigHandle | null = null;
   let celebrationTimers: number[] = [];
@@ -2607,6 +3264,291 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }
   }
 
+  function closeSkinsModal(): void {
+    const handle = skinsModal;
+    skinsModal = null;
+    if (!handle) {
+      return;
+    }
+    try {
+      handle.destroy();
+    } catch (error) {
+      console.error('[Hangar] skins modal destroy failed', error);
+    }
+  }
+
+  function openSkinsModal(tankId: string): void {
+    if (destroyed) {
+      return;
+    }
+    closeSkinsModal();
+    const config = getTankConfig(tankId);
+    if (!config) {
+      return;
+    }
+
+    let closed = false;
+    let modalDestroyed = false;
+    let unsubscribe: (() => void) | null = null;
+    let modalHintTimer: number | null = null;
+    let modalButtons: Button3DHandle[] = [];
+    let lastModalProgress: GameProgress = store.getState().progress;
+
+    const gridEl = el('div', { className: 'tt-skins__grid' });
+    const hintEl = el('div', {
+      className: 'tt-skins__hint',
+      attrs: { role: 'status', 'aria-live': 'polite' },
+    });
+    const content = el('div', { className: 'tt-skins' }, gridEl, hintEl);
+
+    function showModalHint(message: string): void {
+      if (closed || modalDestroyed) {
+        return;
+      }
+      hintEl.textContent = message;
+      hintEl.classList.add('is-visible');
+      if (modalHintTimer !== null) {
+        window.clearTimeout(modalHintTimer);
+      }
+      modalHintTimer = window.setTimeout(() => {
+        modalHintTimer = null;
+        hintEl.classList.remove('is-visible');
+      }, MODAL_HINT_DURATION_MS);
+    }
+
+    function destroyModalButtons(): void {
+      for (const button of modalButtons) {
+        try {
+          button.destroy();
+        } catch (error) {
+          console.error('[Hangar] skin modal button destroy failed', error);
+        }
+      }
+      modalButtons = [];
+    }
+
+    function handleSelectSkin(skinId: SkinId): void {
+      if (closed || modalDestroyed) {
+        return;
+      }
+      if (!store.selectSkin(tankId, skinId)) {
+        showModalHint(tr('Не удалось выбрать скин.', 'Could not select skin.'));
+        return;
+      }
+      showModalHint(tr('Скин выбран!', 'Skin selected!'));
+    }
+
+    function handleBuySkin(def: SkinDef): void {
+      if (closed || modalDestroyed) {
+        return;
+      }
+      const progress = store.getState().progress;
+      if (!canBuySkin(progress, tankId, def.id)) {
+        if (def.priceCoins !== undefined && progress.coins < def.priceCoins) {
+          showModalHint(
+            tr(
+              `Не хватает монет: нужно ${formatNumber(def.priceCoins)}, есть ${formatNumber(progress.coins)}.`,
+              `Not enough coins: need ${formatNumber(def.priceCoins)}, have ${formatNumber(progress.coins)}.`,
+            ),
+          );
+        } else if (def.priceGems !== undefined && progress.gems < def.priceGems) {
+          showModalHint(
+            tr(
+              `Не хватает кристаллов: нужно ${formatNumber(def.priceGems)}, есть ${formatNumber(progress.gems)}.`,
+              `Not enough gems: need ${formatNumber(def.priceGems)}, have ${formatNumber(progress.gems)}.`,
+            ),
+          );
+        } else {
+          showModalHint(tr('Покупка сейчас недоступна.', 'Purchase unavailable right now.'));
+        }
+        return;
+      }
+      if (!store.buySkin(tankId, def.id)) {
+        showModalHint(tr('Не удалось купить скин.', 'Could not buy skin.'));
+        return;
+      }
+      showModalHint(tr('Скин открыт!', 'Skin unlocked!'));
+    }
+
+    function renderModal(progress: GameProgress): void {
+      if (closed || modalDestroyed) {
+        return;
+      }
+      destroyModalButtons();
+      clear(gridEl);
+      const selectedSkin = getSelectedSkinId(progress, tankId);
+
+      for (const def of SKIN_DEFS) {
+        const unlocked = isSkinUnlocked(progress, tankId, def.id);
+        const selected = selectedSkin === def.id;
+        const rarityColor = SKIN_RARITY_COLORS[def.rarity];
+        const classes = ['tt-skins__card'];
+        classes.push(selected ? 'is-selected' : unlocked ? 'is-unlocked' : 'is-locked');
+
+        const preview = el(
+          'div',
+          { className: 'tt-skins__preview', attrs: { 'aria-hidden': 'true' } },
+          tankSvg(tankId, { width: SKIN_PREVIEW_WIDTH, skin: def.id }),
+        );
+        const nameEl = el('div', { className: 'tt-skins__name', text: def.name });
+        const rarityEl = el('span', {
+          className: 'tt-skins__rarity',
+          text: getSkinRarityLabel(def.rarity),
+          style: { background: rarityColor, color: '#0f172a' },
+        });
+
+        let actionEl: HTMLElement;
+        if (selected) {
+          actionEl = el(
+            'div',
+            { className: 'tt-skins__action' },
+            el(
+              'span',
+              { className: 'tt-skins__selected' },
+              icon('check', 16),
+              el('span', { text: tr('ВЫБРАН', 'SELECTED') }),
+            ),
+          );
+        } else if (unlocked) {
+          const button = createButton3D({
+            label: tr('ВЫБРАТЬ', 'SELECT'),
+            scheme: 'blue',
+            size: 'sm',
+            icon: 'check',
+            className: 'tt-skins__btn',
+            onClick: () => handleSelectSkin(def.id),
+          });
+          const title = tr(
+            `Выбрать скин «${def.name}»`,
+            `Select skin "${def.name}"`,
+          );
+          button.element.title = title;
+          button.element.setAttribute('aria-label', title);
+          modalButtons.push(button);
+          actionEl = el('div', { className: 'tt-skins__action' }, button.element);
+        } else if (def.priceCoins !== undefined || def.priceGems !== undefined) {
+          const price = def.priceCoins ?? def.priceGems ?? 0;
+          const currencyWord =
+            def.priceCoins !== undefined ? tr('монет', 'coins') : tr('кристаллов', 'gems');
+          const canBuy = canBuySkin(progress, tankId, def.id);
+          let reason: string;
+          if (canBuy) {
+            reason = tr(
+              `Купить скин «${def.name}» за ${formatNumber(price)} ${currencyWord}`,
+              `Buy skin "${def.name}" for ${formatNumber(price)} ${currencyWord}`,
+            );
+          } else if (def.priceCoins !== undefined && progress.coins < def.priceCoins) {
+            reason = tr(
+              `Не хватает монет: нужно ${formatNumber(price)}, есть ${formatNumber(progress.coins)}`,
+              `Not enough coins: need ${formatNumber(price)}, have ${formatNumber(progress.coins)}`,
+            );
+          } else if (def.priceGems !== undefined && progress.gems < def.priceGems) {
+            reason = tr(
+              `Не хватает кристаллов: нужно ${formatNumber(price)}, есть ${formatNumber(progress.gems)}`,
+              `Not enough gems: need ${formatNumber(price)}, have ${formatNumber(progress.gems)}`,
+            );
+          } else {
+            reason = tr('Покупка недоступна', 'Purchase unavailable');
+          }
+          const button = createButton3D({
+            label: formatNumber(price),
+            scheme: 'gold',
+            size: 'sm',
+            icon: def.priceCoins !== undefined ? 'coin' : 'gem',
+            disabled: !canBuy,
+            className: 'tt-skins__btn',
+            onClick: () => handleBuySkin(def),
+          });
+          button.element.title = reason;
+          button.element.setAttribute('aria-label', reason);
+          modalButtons.push(button);
+          actionEl = el('div', { className: 'tt-skins__action' }, button.element);
+        } else {
+          actionEl = el(
+            'div',
+            { className: 'tt-skins__action' },
+            el('span', {
+              className: 'tt-skins__locked',
+              text: tr(
+                'Откроется на 5★ или из Легендарного сундука',
+                'Unlocks at 5★ or from a Legendary Chest',
+              ),
+            }),
+          );
+        }
+
+        gridEl.append(
+          el(
+            'div',
+            {
+              className: classes.join(' '),
+              attrs: { 'data-skin': def.id },
+              style: { '--skin-rarity': rarityColor },
+            },
+            preview,
+            nameEl,
+            rarityEl,
+            actionEl,
+          ),
+        );
+      }
+    }
+
+    renderModal(lastModalProgress);
+
+    function cleanup(): void {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = null;
+      }
+      if (modalHintTimer !== null) {
+        window.clearTimeout(modalHintTimer);
+        modalHintTimer = null;
+      }
+      destroyModalButtons();
+    }
+
+    const modal = createModal({
+      title: tr(`Скины · ${config.name}`, `Skins · ${config.name}`),
+      content,
+      dismissible: true,
+      className: 'tt-skins-modal',
+      onClose: () => {
+        cleanup();
+        if (skinsModal === handle) {
+          skinsModal = null;
+        }
+      },
+    });
+
+    const handle: ScreenHandle = {
+      destroy(): void {
+        if (modalDestroyed) {
+          return;
+        }
+        modalDestroyed = true;
+        modal.destroy();
+        cleanup();
+        if (skinsModal === handle) {
+          skinsModal = null;
+        }
+      },
+    };
+    skinsModal = handle;
+
+    unsubscribe = store.subscribe((state) => {
+      if (closed || modalDestroyed || state.progress === lastModalProgress) {
+        return;
+      }
+      lastModalProgress = state.progress;
+      renderModal(state.progress);
+    });
+  }
+
   function openWeapons(initialWeaponId: string): void {
     if (destroyed) {
       return;
@@ -2772,6 +3714,130 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     );
   }
 
+  function describeStarUnlock(newStars: number, tankId: string): string {
+    switch (newStars) {
+      case 2:
+        return tr('открыто 5-е оружие', '5th weapon unlocked');
+      case 3:
+        return tr('открыто 6-е оружие', '6th weapon unlocked');
+      case 4: {
+        const perk = getStarPerkPreview(tankId);
+        return perk
+          ? tr(`открыт 4★ перк: ${perk}`, `4★ perk unlocked: ${perk}`)
+          : tr('открыт 4★ перк', '4★ perk unlocked');
+      }
+      case 5:
+        return tr(
+          'открыт золотой скин «Золотой Мастер», максимум звёзд',
+          'Golden Master skin unlocked, max stars reached',
+        );
+      default:
+        return tr('звезда повышена', 'star upgraded');
+    }
+  }
+
+  function handleUpgradeStar(tankId: string): void {
+    if (destroyed) {
+      return;
+    }
+    const progress = store.getState().progress;
+    const config = getTankConfig(tankId);
+    const tank = progress.tanks[tankId];
+    if (!config || !tank) {
+      return;
+    }
+    const info = getStarUpgradeInfo(tankId, progress);
+    if (info.isMax) {
+      showHint(
+        tr(
+          `«${config.name}»: максимум звёзд — ${MAX_TANK_STARS}★.`,
+          `"${config.name}": max stars — ${MAX_TANK_STARS}★.`,
+        ),
+      );
+      return;
+    }
+    if (!tank.unlocked) {
+      showHint(tr('Сначала откройте танк.', 'Unlock the tank first.'));
+      return;
+    }
+    if (!info.canUpgrade) {
+      const needCards = info.cardsRequired ?? 0;
+      const needCoins = info.coinsCost ?? 0;
+      const missing: string[] = [];
+      if (info.cards < needCards) {
+        missing.push(
+          tr(
+            `карточек нужно ${needCards}, есть ${info.cards}`,
+            `cards needed ${needCards}, have ${info.cards}`,
+          ),
+        );
+      }
+      if (progress.coins < needCoins) {
+        missing.push(
+          tr(
+            `монет нужно ${formatNumber(needCoins)}, есть ${formatNumber(progress.coins)}`,
+            `coins needed ${formatNumber(needCoins)}, have ${formatNumber(progress.coins)}`,
+          ),
+        );
+      }
+      showHint(
+        tr(
+          `Не хватает: ${missing.join('; ')}.`,
+          `Missing: ${missing.join('; ')}.`,
+        ),
+      );
+      return;
+    }
+    const beforeStats = calculateTankStats(tankId, progress);
+    if (!store.upgradeTankStar(tankId)) {
+      showHint(tr('Не удалось повысить звезду.', 'Could not upgrade the star.'));
+      return;
+    }
+    // store.upgradeTankStar() синхронно перерисовывает экран — празднуем на новых DOM-узлах.
+    const afterStats = calculateTankStats(tankId, store.getState().progress);
+    playUpgradeCelebration(beforeStats, afterStats);
+    const newStars = Math.min(MAX_TANK_STARS, info.stars + 1);
+    const unlockedText = describeStarUnlock(newStars, tankId);
+    showHint(
+      tr(
+        `«${config.name}»: ${newStars}★! ${unlockedText}.`,
+        `"${config.name}": ${newStars}★! ${unlockedText}.`,
+      ),
+    );
+  }
+
+  function handleUnlockTankWithCards(tankId: string): void {
+    if (destroyed) {
+      return;
+    }
+    const progress = store.getState().progress;
+    const config = getTankConfig(tankId);
+    if (!config) {
+      return;
+    }
+    if (!canUnlockTankWithCards(progress, tankId)) {
+      const info = getTankCardUnlockInfo(tankId, progress);
+      showHint(
+        tr(
+          `Недостаточно карточек: нужно ${info.required}, есть ${info.cards}.`,
+          `Not enough cards: need ${info.required}, have ${info.cards}.`,
+        ),
+      );
+      return;
+    }
+    if (!store.unlockTankWithCards(tankId)) {
+      showHint(tr('Не удалось открыть танк.', 'Could not unlock the tank.'));
+      return;
+    }
+    store.selectTank(tankId);
+    showHint(
+      tr(
+        `Танк «${config.name}» открыт за карточки!`,
+        `Tank "${config.name}" unlocked with cards!`,
+      ),
+    );
+  }
+
   function handleBuyTank(tankId: string): void {
     if (destroyed) {
       return;
@@ -2815,7 +3881,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   ): void {
     const tank = progress.tanks[tankId];
     const stars = clamp(toFiniteInt(tank?.stars, 1), 1, MAX_TANK_STARS);
-    const golden = isGoldenTank(tankId, progress);
+    const skin = getSelectedSkinId(progress, tankId);
+    const isMaxStars = stars >= MAX_TANK_STARS;
 
     const starRow = el('div', {
       className: 'tt-hangar__stars',
@@ -2839,13 +3906,25 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     // Точка монтирования 2.5D-рига (Трек A.3): пятислойный живой SVG в .tt-hangar__tank-float.
     const tankFloat = el('div', { className: 'tt-hangar__tank-float' });
     try {
-      tankRig = mountTankDisplayRig(tankFloat, { tankId, golden });
+      tankRig = mountTankDisplayRig(tankFloat, { tankId, skin });
     } catch (error) {
       console.error('[Hangar] tank rig mount failed', error);
       tankRig = null;
-      tankFloat.append(tankSvg(tankId, { golden }));
+      tankFloat.append(tankSvg(tankId, { skin }));
     }
-    const podiumEl = el('div', { className: 'tt-hangar__podium' }, tankFloat);
+    const podiumCrown = isMaxStars
+      ? el(
+          'span',
+          { className: 'tt-hangar__podium-crown', attrs: { 'aria-hidden': 'true' } },
+          icon('crown', 36),
+        )
+      : null;
+    const podiumEl = el(
+      'div',
+      { className: `tt-hangar__podium${isMaxStars ? ' is-max-stars' : ''}` },
+      tankFloat,
+      podiumCrown,
+    );
 
     const strip = el('div', {
       className: 'tt-hangar__weapons',
@@ -2953,6 +4032,20 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const deltas = preview ? preview.deltas : null;
     const power = getPowerRating(tankId, progress);
 
+    const skinsTitle = tr(`Скины танка «${config.name}»`, `Skins of "${config.name}"`);
+    const skinsButton = el('button', {
+      className: 'tt-hangar__skins-btn',
+      attrs: { type: 'button', title: skinsTitle, 'aria-label': skinsTitle },
+      onClick: () => openSkinsModal(tankId),
+    });
+    skinsButton.append(
+      icon('palette', 16),
+      el('span', { className: 'tt-hangar__skins-btn-label', text: tr('СКИНЫ', 'SKINS') }),
+    );
+    skinsButton.append(
+      createNotificationDot({ visible: hasUnseenSkins(progress, tankId) }).element,
+    );
+
     const head = el(
       'div',
       { className: 'tt-hangar__head' },
@@ -2968,6 +4061,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           },
         }),
         el('h2', { className: 'tt-hangar__name', text: config.name }),
+        skinsButton,
       ),
       el(
         'div',
@@ -2987,6 +4081,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     );
 
     const starProgress = getStarProgress(tankId, progress);
+    const starInfo = getStarUpgradeInfo(tankId, progress);
     const isMaxStars = starProgress.required === null;
     const required = starProgress.required ?? 0;
     const percent = isMaxStars
@@ -3032,6 +4127,52 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       ),
       el('span', { className: 'tt-hangar__star-next' }, icon('star', 26)),
     );
+
+    const starCardsText = isMaxStars
+      ? tr(`МАКС ${MAX_TANK_STARS}★`, `MAX ${MAX_TANK_STARS}★`)
+      : tr(
+          `Карточки: ${starProgress.current}/${required}`,
+          `Cards: ${starProgress.current}/${required}`,
+        );
+    const starMetaTitle = isMaxStars
+      ? tr('Максимум звёзд', 'Max stars')
+      : tr(
+          `Карточки: ${starProgress.current}/${required}; цена следующей звезды: ${formatNumber(starInfo.coinsCost ?? 0)} монет`,
+          `Cards: ${starProgress.current}/${required}; next star cost: ${countEn(starInfo.coinsCost ?? 0, 'coin', 'coins')}`,
+        );
+    const starMeta = el(
+      'div',
+      {
+        className: `tt-hangar__star-meta${isMaxStars ? ' is-max' : ''}`,
+        attrs: { title: starMetaTitle, 'aria-label': starMetaTitle },
+      },
+      el('span', { className: 'tt-hangar__star-cards', text: starCardsText }),
+      !isMaxStars && starInfo.coinsCost !== null
+        ? el(
+            'span',
+            { className: 'tt-hangar__star-cost' },
+            icon('coin', 16),
+            el('span', { text: formatNumber(starInfo.coinsCost) }),
+          )
+        : null,
+    );
+
+    const perkPreview = getStarPerkPreview(tankId);
+    const perkActive = starInfo.stars >= 4 && starInfo.perk !== null;
+    const perkLabel = perkActive && starInfo.perk ? starInfo.perk.label : perkPreview;
+    const perkRow = perkLabel
+      ? el('div', {
+          className: `tt-hangar__perk${perkActive ? ' is-active' : ' is-preview'}`,
+          text: perkActive
+            ? tr(`4★ перк: ${perkLabel}`, `4★ perk: ${perkLabel}`)
+            : tr(`4★: ${perkLabel}`, `4★: ${perkLabel}`),
+          attrs: {
+            title: perkActive
+              ? tr(`Активный 4★ перк: ${perkLabel}`, `Active 4★ perk: ${perkLabel}`)
+              : tr(`Перк 4★: ${perkLabel}`, `4★ perk: ${perkLabel}`),
+          },
+        })
+      : null;
 
     const statsList = el('div', { className: 'tt-hangar__stats-list' });
     const statDefs: ReadonlyArray<{
@@ -3098,6 +4239,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     let costEl: HTMLElement;
     let actionButton: Button3DHandle;
     let actionArrow: HTMLElement | null = null;
+    let starButtonWrap: HTMLElement | null = null;
 
     if (!owned) {
       const purchase = resolveTankPurchase(tankId, progress);
@@ -3207,6 +4349,50 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         actionArrow = createUpgradeArrow();
       }
       dynamicButtons.push(actionButton);
+
+      const needCards = starInfo.cardsRequired ?? 0;
+      const needCoins = starInfo.coinsCost ?? 0;
+      let starTitle: string;
+      if (starInfo.isMax) {
+        starTitle = tr('Максимум звёзд', 'Max stars');
+      } else if (!starInfo.canUpgrade) {
+        starTitle = tr(
+          `Нужно ${needCards} карточек и ${formatNumber(needCoins)} монет; есть ${Math.min(starInfo.cards, needCards)}/${needCards} карточек и ${formatNumber(progress.coins)} монет`,
+          `Need ${countEn(needCards, 'card', 'cards')} and ${countEn(needCoins, 'coin', 'coins')}; have ${Math.min(starInfo.cards, needCards)}/${needCards} cards and ${countEn(progress.coins, 'coin', 'coins')}`,
+        );
+      } else {
+        starTitle = tr(
+          `Повысить звезду до ${starInfo.stars + 1}★ (${needCards} карточек + ${formatNumber(needCoins)} монет)`,
+          `Upgrade star to ${starInfo.stars + 1}★ (${countEn(needCards, 'card', 'cards')} + ${countEn(needCoins, 'coin', 'coins')})`,
+        );
+      }
+      const starButton = createButton3D({
+        label: starInfo.isMax
+          ? tr(`МАКС ${MAX_TANK_STARS}★`, `MAX ${MAX_TANK_STARS}★`)
+          : tr('★ ПОВЫСИТЬ ЗВЕЗДУ', '★ UPGRADE STAR'),
+        scheme: starInfo.canUpgrade ? 'green' : 'neutral',
+        size: 'md',
+        icon: 'star',
+        disabled: !starInfo.canUpgrade,
+        className: 'tt-hangar__star-upgrade-btn',
+        onClick: () => handleUpgradeStar(tankId),
+      });
+      starButton.element.title = starTitle;
+      starButton.element.setAttribute('aria-label', starTitle);
+      let starArrow: HTMLElement | null = null;
+      if (starInfo.canUpgrade) {
+        const starIconWrap = starButton.element.querySelector<HTMLElement>('.tt-btn__icon');
+        starIconWrap?.classList.add('tt-hangar__arrow');
+        starButton.element.classList.add('btn-sheen');
+        starArrow = createUpgradeArrow();
+      }
+      dynamicButtons.push(starButton);
+      starButtonWrap = el(
+        'div',
+        { className: 'tt-hangar__star-upgrade-btn-wrap' },
+        starButton.element,
+        starArrow,
+      );
     }
 
     const actionWrap = el(
@@ -3215,8 +4401,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       actionButton.element,
       actionArrow,
     );
-    const upgradeRow = el('div', { className: 'tt-hangar__upgrade' }, costEl, actionWrap);
-    statsPanel.append(head, starBar, statsList, upgradeRow);
+    const upgradeMain = el('div', { className: 'tt-hangar__upgrade-row' }, costEl, actionWrap);
+    const upgradeRow = el(
+      'div',
+      { className: 'tt-hangar__upgrade' },
+      upgradeMain,
+      starButtonWrap,
+    );
+    const metaRows: HTMLElement[] = [starBar, starMeta];
+    if (perkRow) {
+      metaRows.push(perkRow);
+    }
+    statsPanel.append(head, ...metaRows, statsList, upgradeRow);
   }
 
   function renderCarousel(progress: GameProgress): HTMLElement[] {
@@ -3233,12 +4429,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       const selected = unlocked && tankId === selectedId;
       const stars = clamp(toFiniteInt(tank.stars, 1), 1, MAX_TANK_STARS);
       const level = clamp(toFiniteInt(tank.level, 1), 1, config.maxLevel);
-      const golden = unlocked && isGoldenTank(tankId, progress);
+      const skin = getSelectedSkinId(progress, tankId);
 
       const art = el(
         'span',
         { className: 'tt-hangar__tank-art' },
-        tankSvg(tankId, { golden, width: TANK_ART_WIDTH }),
+        tankSvg(tankId, { skin, width: TANK_ART_WIDTH }),
       );
       const tierBadge = el('span', {
         className: 'tt-hangar__tank-tier',
@@ -3268,7 +4464,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           starsRow.append(starWrap);
         }
 
-        const canUpgradeNow = canUpgradeTank(progress, tankId);
+        const canUpgradeStarNow = getStarUpgradeInfo(tankId, progress).canUpgrade;
+        const canUpgradeNow = canUpgradeTank(progress, tankId) || canUpgradeStarNow;
         const card = el(
           'button',
           {
@@ -3294,38 +4491,128 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         continue;
       }
 
+      const unlockInfo = getTankCardUnlockInfo(tankId, progress);
+      const canUnlockNow = unlockInfo.canUnlock;
       const purchase = resolveTankPurchase(tankId, progress);
       const buyableNow = canBuyTank(progress, tankId);
-      const buyButton = createButton3D({
-        label: purchase?.buttonLabel ?? tr('КУПИТЬ', 'BUY'),
-        scheme: purchase?.scheme ?? 'neutral',
-        size: 'sm',
-        icon: purchase?.icon ?? 'lock',
-        disabled: !purchase?.buyable,
-        onClick: () => handleBuyTank(tankId),
-      });
-      const buyHint = purchase?.hint ?? tr('Покупка недоступна', 'Purchase unavailable');
-      buyButton.element.title = buyHint;
-      buyButton.element.setAttribute(
-        'aria-label',
-        `${config.name}: ${buyHint}${purchase?.conditionText ? ` (${purchase.conditionText})` : ''}`,
-      );
-      dynamicButtons.push(buyButton);
+      const showBuyable = buyableNow && !canUnlockNow;
+
+      let progressEl: HTMLElement | null = null;
+      if (unlockInfo.required > 0) {
+        const shown = Math.min(unlockInfo.cards, unlockInfo.required);
+        const percent = clamp((shown / unlockInfo.required) * 100, 0, 100);
+        const progressLabel = tr(
+          `Карточки для открытия: ${shown}/${unlockInfo.required}`,
+          `Cards to unlock: ${shown}/${unlockInfo.required}`,
+        );
+        progressEl = el(
+          'div',
+          {
+            className: 'tt-hangar__card-progress',
+            attrs: { title: progressLabel, 'aria-label': progressLabel },
+          },
+          el(
+            'div',
+            {
+              className: 'tt-progress tt-progress--gold',
+              attrs: {
+                role: 'progressbar',
+                'aria-label': progressLabel,
+                'aria-valuemin': '0',
+                'aria-valuemax': String(unlockInfo.required),
+                'aria-valuenow': String(shown),
+              },
+            },
+            el('div', {
+              className: 'tt-progress__fill',
+              style: { width: `${percent.toFixed(1)}%` },
+            }),
+          ),
+          el('span', {
+            className: 'tt-hangar__card-progress-text',
+            text: tr(
+              `${shown}/${unlockInfo.required} карточек`,
+              `${shown}/${unlockInfo.required} cards`,
+            ),
+          }),
+        );
+      }
+
+      let actionEl: HTMLElement;
+      if (canUnlockNow) {
+        const unlockButton = createButton3D({
+          label: tr('ОТКРЫТЬ!', 'UNLOCK!'),
+          scheme: 'green',
+          size: 'sm',
+          icon: 'check',
+          className: 'tt-hangar__unlock-btn',
+          onClick: () => handleUnlockTankWithCards(tankId),
+        });
+        const unlockHint = tr(
+          `Открыть танк «${config.name}» за ${unlockInfo.required} карточек`,
+          `Unlock "${config.name}" for ${countEn(unlockInfo.required, 'card', 'cards')}`,
+        );
+        unlockButton.element.title = unlockHint;
+        unlockButton.element.setAttribute('aria-label', unlockHint);
+        dynamicButtons.push(unlockButton);
+        actionEl = el(
+          'span',
+          { className: 'tt-hangar__tank-action' },
+          el(
+            'span',
+            { className: 'tt-hangar__unlock-wrap' },
+            unlockButton.element,
+            el('span', {
+              className: 'tt-hangar__unlock-badge',
+              text: '!',
+              attrs: { 'aria-hidden': 'true' },
+            }),
+          ),
+        );
+      } else {
+        const buyButton = createButton3D({
+          label: purchase?.buttonLabel ?? tr('КУПИТЬ', 'BUY'),
+          scheme: purchase?.scheme ?? 'neutral',
+          size: 'sm',
+          icon: purchase?.icon ?? 'lock',
+          disabled: !purchase?.buyable,
+          onClick: () => handleBuyTank(tankId),
+        });
+        const buyHint = purchase?.hint ?? tr('Покупка недоступна', 'Purchase unavailable');
+        buyButton.element.title = buyHint;
+        buyButton.element.setAttribute(
+          'aria-label',
+          `${config.name}: ${buyHint}${purchase?.conditionText ? ` (${purchase.conditionText})` : ''}`,
+        );
+        dynamicButtons.push(buyButton);
+        actionEl = el('span', { className: 'tt-hangar__tank-action' }, buyButton.element);
+      }
+
+      const lockedAria = canUnlockNow
+        ? tr(
+            `${config.name}: карточки ${Math.min(unlockInfo.cards, unlockInfo.required)}/${unlockInfo.required}, можно открыть за карточки`,
+            `${config.name}: cards ${Math.min(unlockInfo.cards, unlockInfo.required)}/${unlockInfo.required}, can unlock with cards`,
+          )
+        : tr(
+            `${config.name}: закрыт, карточки ${Math.min(unlockInfo.cards, unlockInfo.required)}/${unlockInfo.required}`,
+            `${config.name}: locked, cards ${Math.min(unlockInfo.cards, unlockInfo.required)}/${unlockInfo.required}`,
+          );
 
       const card = el(
         'div',
         {
-          className: `tt-hangar__tank-card is-locked${buyableNow ? ' is-buyable' : ''}`,
-          attrs: { 'data-tank': tankId },
+          className: `tt-hangar__tank-card is-locked${canUnlockNow ? ' is-ready' : ''}${showBuyable ? ' is-buyable' : ''}`,
+          attrs: { 'data-tank': tankId, 'aria-label': lockedAria },
         },
-        buyableNow
+        showBuyable
           ? el('span', { className: 'tt-hangar__card-rays', attrs: { 'aria-hidden': 'true' } })
           : null,
         art,
         tierBadge,
         elementBadge,
-        el('span', { className: 'tt-hangar__tank-action' }, buyButton.element),
-        buyableNow ? createUpgradeArrow() : null,
+        progressEl,
+        actionEl,
+        showBuyable ? createUpgradeArrow() : null,
       );
       cards.push(card);
     }
@@ -3383,6 +4670,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       destroyed = true;
       unsubscribe();
       closeWeaponModal();
+      closeSkinsModal();
       if (hintTimer !== null) {
         window.clearTimeout(hintTimer);
         hintTimer = null;

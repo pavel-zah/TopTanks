@@ -1,6 +1,6 @@
-// Экран «Магазин» (S9/S8): верхняя панель валют, вкладки «Сундуки» (бесплатный/героический/
-// эпический), «Карточки» (витрина из 3 карточек за монеты) и «Бустеры» (расходники на бой
-// за монеты с экипировкой до 3 слотов). Чистый DOM/CSS/SVG поверх
+// Экран «Магазин» (S9/S8): верхняя панель валют, вкладки «Сундуки» (4 тира + рекламный
+// Базовый сундук и очередь pending), «Карточки» (витрина из 3 карточек за монеты) и «Бустеры»
+// (расходники на бой за монеты с экипировкой до 3 слотов). Чистый DOM/CSS/SVG поверх
 // HTML-меню; подписка на MetaStore и таймеры очищаются в destroy().
 
 import {
@@ -17,11 +17,12 @@ import {
 import type { Button3DHandle, IconName, ModalHandle, NotificationDotHandle } from '../index';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
 import {
+  AD_CHEST_DAILY_LIMIT,
+  AD_CHEST_TIER,
   BOOSTER_DEFS,
   BOOSTER_PRICES,
-  CHESTS,
-  FREE_CHEST_BATTLES,
-  FREE_CHEST_COOLDOWN_MS,
+  CHEST_TIER_CONFIGS,
+  CHEST_TIERS,
   MAX_BOOSTER_COUNT,
   MAX_EQUIPPED_BOOSTERS,
   SHOP_CARD_CONFIGS,
@@ -30,9 +31,20 @@ import {
   getTankConfig,
 } from '../../../meta/config/index.ts';
 import type { BoosterDef } from '../../../meta/config/index.ts';
+import {
+  canBuyChest,
+  canClaimAdChest,
+  getAdChestsRemainingToday,
+} from '../../../meta/chestService.ts';
+import { showRewardedAd } from '../../../platform/vkPlatform.ts';
 import { getStarProgress } from '../../../meta/logic/progression.ts';
-import { canOpenChest } from '../../../meta/logic/rewards.ts';
-import type { BoosterId, GameProgress, ShopCard } from '../../../meta/types.ts';
+import type {
+  BoosterId,
+  ChestTier,
+  GameProgress,
+  ShopCard,
+  UnitRarity,
+} from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
 
 const getScreenTitle = (): string => tr('МАГАЗИН', 'SHOP');
@@ -70,26 +82,39 @@ const getCardAmountFallbackLabel = (kind: ShopCard['kind']): string =>
     : tr('карточек оружия', 'weapon cards');
 
 type ShopTab = 'chests' | 'cards' | 'boosters';
-type ShopChestKind = 'free' | 'heroic' | 'epic';
+type ChestActionKind = 'coins' | 'gems' | 'ad';
 
-const SHOP_CHEST_KINDS: readonly ShopChestKind[] = ['free', 'heroic', 'epic'];
-
-function getChestCardTitle(kind: ShopChestKind): string {
-  if (kind === 'free') {
-    return tr('БЕСПЛАТНЫЙ', 'FREE');
-  }
-  if (kind === 'heroic') {
-    return tr('ГЕРОИЧЕСКИЙ', 'HEROIC');
-  }
-  return tr('ЭПИЧЕСКИЙ', 'EPIC');
-}
-
-// Иконки сундуков по виду (общий набор icons.ts).
-const SHOP_CHEST_ICONS: Readonly<Record<ShopChestKind, IconName>> = {
-  free: 'chest-free',
-  heroic: 'chest-heroic',
+// Иконки сундуков по тиру (общий набор icons.ts).
+const SHOP_CHEST_ICONS: Readonly<Record<ChestTier, IconName>> = {
+  basic: 'chest',
+  rare: 'chest-heroic',
   epic: 'chest-epic',
+  legendary: 'chest-legendary',
 };
+
+const CHEST_DROP_ICON: IconName = 'tank';
+
+function getCardDropLabel(rarities: readonly UnitRarity[]): string {
+  const ruWords: Readonly<Record<UnitRarity, string>> = {
+    common: 'обычные',
+    rare: 'редкие',
+    epic: 'эпические',
+    legendary: 'легендарные',
+  };
+  const enWords: Readonly<Record<UnitRarity, string>> = {
+    common: 'common',
+    rare: 'rare',
+    epic: 'epic',
+    legendary: 'legendary',
+  };
+  const ruNames = rarities.map((rarity) => ruWords[rarity]);
+  const enNames = rarities.map((rarity) => enWords[rarity]);
+  const ruJoin = ruNames.join(' и ');
+  const enJoin = enNames.join(' and ');
+  const ruCapital = ruJoin.charAt(0).toUpperCase() + ruJoin.slice(1);
+  const enCapital = enJoin.charAt(0).toUpperCase() + enJoin.slice(1);
+  return tr(`${ruCapital} карточки`, `${enCapital} cards`);
+}
 
 // Геометрические иконки бустеров из общего набора icons.ts.
 const BOOSTER_ICONS: Readonly<Record<BoosterId, IconName>> = {
@@ -261,7 +286,7 @@ const SHOP_CSS = `
 
 .tt-shop-screen .tt-shop-chests {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: none;
   align-items: stretch;
   gap: var(--tt-gap-md);
@@ -273,9 +298,9 @@ const SHOP_CSS = `
   margin: auto;
 }
 .tt-shop-screen .tt-card.tt-shop-chest {
-  --tt-shop-chest-accent: #a3e635;
-  --tt-shop-chest-glow: rgba(163, 230, 53, 0.55);
-  --tt-shop-chest-glow-soft: rgba(163, 230, 53, 0.16);
+  --tt-shop-chest-accent: #38bdf8;
+  --tt-shop-chest-glow: rgba(56, 189, 248, 0.55);
+  --tt-shop-chest-glow-soft: rgba(56, 189, 248, 0.16);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -296,24 +321,29 @@ const SHOP_CSS = `
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 }
-.tt-shop-screen .tt-card.tt-shop-chest--heroic {
+.tt-shop-screen .tt-card.tt-shop-chest--basic {
   --tt-shop-chest-accent: #38bdf8;
   --tt-shop-chest-glow: rgba(56, 189, 248, 0.55);
   --tt-shop-chest-glow-soft: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.5);
 }
-.tt-shop-screen .tt-card.tt-shop-chest--epic {
-  --tt-shop-chest-accent: #fbbf24;
-  --tt-shop-chest-glow: rgba(251, 191, 36, 0.6);
-  --tt-shop-chest-glow-soft: rgba(251, 191, 36, 0.18);
-  border-color: rgba(251, 191, 36, 0.55);
-}
-.tt-shop-screen .tt-shop-chest--free.is-ready {
+.tt-shop-screen .tt-card.tt-shop-chest--rare {
+  --tt-shop-chest-accent: #a3e635;
+  --tt-shop-chest-glow: rgba(163, 230, 53, 0.55);
+  --tt-shop-chest-glow-soft: rgba(163, 230, 53, 0.16);
   border-color: rgba(163, 230, 53, 0.55);
-  box-shadow:
-    0 0 0 3px rgba(163, 230, 53, 0.25),
-    0 10px 22px rgba(2, 6, 23, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.tt-shop-screen .tt-card.tt-shop-chest--epic {
+  --tt-shop-chest-accent: #c084fc;
+  --tt-shop-chest-glow: rgba(192, 132, 252, 0.6);
+  --tt-shop-chest-glow-soft: rgba(192, 132, 252, 0.18);
+  border-color: rgba(192, 132, 252, 0.55);
+}
+.tt-shop-screen .tt-card.tt-shop-chest--legendary {
+  --tt-shop-chest-accent: #fbbf24;
+  --tt-shop-chest-glow: rgba(251, 191, 36, 0.62);
+  --tt-shop-chest-glow-soft: rgba(251, 191, 36, 0.2);
+  border-color: rgba(251, 191, 36, 0.6);
 }
 .tt-shop-screen .tt-shop-chest__head {
   display: flex;
@@ -426,6 +456,14 @@ const SHOP_CSS = `
   opacity: 0.58;
   filter: grayscale(0.5) brightness(0.82);
 }
+.tt-shop-screen .tt-shop-chest__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  margin-top: auto;
+}
 .tt-shop-screen .tt-shop-chest__button.tt-btn {
   position: relative;
   display: inline-flex;
@@ -433,10 +471,10 @@ const SHOP_CSS = `
   justify-content: center;
   flex: 0 0 auto;
   width: 100%;
-  height: 68px;
-  min-height: 68px;
+  height: 60px;
+  min-height: 60px;
   margin: 0;
-  padding: 12px 16px;
+  padding: 10px 14px;
   gap: 10px;
   border-radius: 12px;
   color: #ffffff;
@@ -475,19 +513,73 @@ const SHOP_CSS = `
   pointer-events: none;
 }
 .tt-shop-screen .tt-shop-chest__button-badge[hidden] { display: none; }
-@keyframes tt-shop-chest-glow-pulse {
-  0%, 100% { transform: scale(1); opacity: 0.82; }
-  50% { transform: scale(1.12); opacity: 1; }
+.tt-shop-screen .tt-shop-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  align-self: center;
+  width: min(100%, 560px);
+  min-height: 62px;
+  margin: 0 auto var(--tt-gap-sm);
+  padding: 10px 20px;
+  border: 2px solid rgba(253, 224, 71, 0.85);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #a3e635 0%, #65a30d 55%, #4d7c0f 100%);
+  color: #ffffff;
+  font-family: var(--tt-font);
+  font-size: clamp(19px, 2.2vw, 25px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  box-shadow:
+    0 5px 0 #365314,
+    0 0 0 4px rgba(253, 224, 71, 0.25),
+    0 10px 22px rgba(2, 6, 23, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.42);
+  animation: tt-shop-pending-pulse 1.6s ease-in-out infinite;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
-@keyframes tt-shop-chest-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+.tt-shop-screen .tt-shop-pending[hidden] { display: none; }
+.tt-shop-screen .tt-shop-pending svg {
+  display: block;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
-.tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__glow {
-  animation: tt-shop-chest-glow-pulse 1.8s ease-in-out infinite;
+.tt-shop-screen .tt-shop-pending:hover { filter: brightness(1.08); }
+.tt-shop-screen .tt-shop-pending:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 2px 0 #365314,
+    0 0 0 3px rgba(253, 224, 71, 0.2),
+    0 6px 14px rgba(2, 6, 23, 0.4),
+    inset 0 2px 0 rgba(255, 255, 255, 0.34);
 }
-.tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__art {
-  animation: tt-shop-chest-bob 1.8s ease-in-out infinite;
+.tt-shop-screen .tt-shop-pending:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+@keyframes tt-shop-pending-pulse {
+  0%, 100% {
+    box-shadow:
+      0 5px 0 #365314,
+      0 0 0 4px rgba(253, 224, 71, 0.25),
+      0 10px 22px rgba(2, 6, 23, 0.45),
+      inset 0 2px 0 rgba(255, 255, 255, 0.42);
+  }
+  50% {
+    box-shadow:
+      0 5px 0 #365314,
+      0 0 0 9px rgba(253, 224, 71, 0),
+      0 12px 26px rgba(2, 6, 23, 0.52),
+      0 0 26px rgba(253, 224, 71, 0.4),
+      inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  }
 }
 
 /* --- Вкладка «Карточки» --------------------------------------------------- */
@@ -976,14 +1068,53 @@ const SHOP_CSS = `
 
 @media (max-width: 559px) {
   .tt-shop-screen .tt-shop-chests {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;
-    grid-auto-rows: minmax(340px, auto);
+    grid-auto-rows: minmax(0, auto);
+    gap: 8px;
     flex: 0 0 auto;
   }
   .tt-shop-screen .tt-shop-panel--chests { overflow-y: auto; }
-  .tt-shop-screen .tt-card.tt-shop-chest { min-height: 340px; height: auto; }
-  .tt-shop-screen .tt-shop-chest__stage { min-height: 150px; padding: 12px 0; }
+  .tt-shop-screen .tt-card.tt-shop-chest {
+    gap: 6px;
+    min-height: 0;
+    height: auto;
+    padding: 8px 8px 10px;
+  }
+  .tt-shop-screen .tt-shop-chest__name { min-height: 0; font-size: 16px; }
+  .tt-shop-screen .tt-shop-chest__info-btn { width: 40px; height: 40px; font-size: 17px; }
+  .tt-shop-screen .tt-shop-chest__stage { min-height: 0; padding: 4px 0; }
+  .tt-shop-screen .tt-shop-chest__art,
+  .tt-shop-screen .tt-shop-chest__art > svg {
+    width: clamp(72px, 20vw, 104px);
+    height: clamp(72px, 20vw, 104px);
+  }
+  .tt-shop-screen .tt-shop-chest__glow { width: 120px; height: 120px; }
+  .tt-shop-screen .tt-shop-chest__actions { gap: 5px; }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn {
+    height: 48px;
+    min-height: 48px;
+    padding: 6px 8px;
+    gap: 5px;
+    border-radius: 10px;
+    font-size: 17px;
+  }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__icon svg { width: 20px; height: 20px; }
+  .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__label { font-size: 17px; }
+  .tt-shop-screen .tt-shop-chest__button-badge {
+    top: 2px;
+    right: 5px;
+    min-width: 32px;
+    padding: 1px 4px;
+    font-size: 12px;
+  }
+  .tt-shop-screen .tt-shop-pending {
+    min-height: 50px;
+    padding: 8px 12px;
+    margin-bottom: 8px;
+    font-size: 18px;
+  }
+  .tt-shop-screen .tt-shop-pending svg { width: 26px; height: 26px; }
 }
 
 @media (max-width: 520px) {
@@ -1018,22 +1149,31 @@ const SHOP_CSS = `
   .tt-shop-screen .tt-shop-panel--chests { overflow-y: auto; }
   .tt-shop-screen .tt-shop-chests {
     flex: 0 0 auto;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: none;
     gap: 8px;
   }
+  .tt-shop-screen .tt-shop-pending {
+    min-height: 40px;
+    padding: 4px 12px;
+    margin-bottom: 6px;
+    font-size: 17px;
+  }
+  .tt-shop-screen .tt-shop-pending svg { width: 22px; height: 22px; }
   .tt-shop-screen .tt-card.tt-shop-chest { gap: 4px; padding: 8px 10px 10px; border-radius: 10px; }
+  .tt-shop-screen .tt-shop-chest__actions { gap: 4px; }
   .tt-shop-screen .tt-shop-chest__name { min-height: 28px; font-size: 18px; }
-  .tt-shop-screen .tt-shop-chest__info-btn { width: 32px; height: 32px; border-radius: 8px; font-size: 16px; }
+  .tt-shop-screen .tt-shop-chest__info-btn { width: 40px; height: 40px; border-radius: 8px; font-size: 16px; }
   .tt-shop-screen .tt-shop-chest__art,
   .tt-shop-screen .tt-shop-chest__art > svg { width: clamp(84px, 27vh, 112px); height: clamp(84px, 27vh, 112px); }
   .tt-shop-screen .tt-shop-chest__glow { width: clamp(150px, 42vh, 200px); height: clamp(150px, 42vh, 200px); }
   .tt-shop-screen .tt-shop-chest__button.tt-btn {
-    height: 46px;
-    min-height: 46px;
-    padding: 5px 10px;
-    gap: 6px;
+    height: 44px;
+    min-height: 44px;
+    padding: 4px 8px;
+    gap: 5px;
     border-radius: 10px;
-    font-size: 18px;
+    font-size: 17px;
   }
   .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__icon svg { width: 20px; height: 20px; }
   .tt-shop-screen .tt-shop-chest__button.tt-btn .tt-btn__label { font-size: 18px; }
@@ -1074,8 +1214,10 @@ const SHOP_CSS = `
 
 @media (max-height: 320px) {
   .tt-shop-screen .tt-card.tt-shop-chest { gap: 2px; padding: 4px 8px 6px; }
+  .tt-shop-screen .tt-shop-pending { min-height: 44px; padding: 2px 8px; margin-bottom: 4px; font-size: 14px; }
+  .tt-shop-screen .tt-shop-pending svg { width: 18px; height: 18px; }
   .tt-shop-screen .tt-shop-chest__name { min-height: 22px; font-size: 16px; }
-  .tt-shop-screen .tt-shop-chest__info-btn { width: 28px; height: 28px; font-size: 15px; }
+  .tt-shop-screen .tt-shop-chest__info-btn { width: 40px; height: 40px; font-size: 15px; }
   .tt-shop-screen .tt-shop-chest__button.tt-btn {
     height: 44px;
     min-height: 44px;
@@ -1090,22 +1232,23 @@ const SHOP_CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__glow,
-  .tt-shop-screen .tt-shop-chest--free.is-ready .tt-shop-chest__art {
-    animation: none;
-  }
+  .tt-shop-screen .tt-shop-pending { animation: none; }
   .tt-shop-screen .tt-shop-tab,
   .tt-shop-screen .tt-shop-chest__info-btn { transition: none; }
 }
 
 `;
 
-interface ChestCardHandle {
-  kind: ShopChestKind;
-  element: HTMLElement;
+interface ChestActionHandle {
+  kind: ChestActionKind;
   button: Button3DHandle;
-  buttonBadgeEl: HTMLElement | null;
-  dot: NotificationDotHandle | null;
+  badgeEl: HTMLElement | null;
+}
+
+interface ChestCardHandle {
+  tier: ChestTier;
+  element: HTMLElement;
+  actions: ChestActionHandle[];
 }
 
 interface ShopCardView {
@@ -1184,17 +1327,13 @@ function coinsWord(count: number): string {
   return tr(ru, en);
 }
 
-function createChestInfoRow(
-  iconName: 'coin' | 'tank' | 'parts' | 'weapon',
-  label: string,
-  range: { min: number; max: number },
-): HTMLElement {
+function createChestInfoRow(iconName: IconName, label: string, value: string): HTMLElement {
   return el(
     'div',
     { className: 'tt-shop-chest-info__row' },
     el('span', { className: 'tt-shop-chest-info__icon' }, icon(iconName, 28)),
     el('span', { className: 'tt-shop-chest-info__label', text: label }),
-    el('span', { className: 'tt-shop-chest-info__value', text: formatRange(range) }),
+    el('span', { className: 'tt-shop-chest-info__value', text: value }),
   );
 }
 
@@ -1214,6 +1353,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   let chestViews: ChestCardHandle[] = [];
   let boosterViews: BoosterView[] = [];
   let chestInfoModal: ModalHandle | null = null;
+  let adBusy = false;
+  let adAction: ChestActionHandle | null = null;
 
   // --- Верхняя панель --------------------------------------------------------
 
@@ -1315,6 +1456,23 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   // --- Вкладка «Сундуки» -----------------------------------------------------
 
+  const pendingLabelEl = el('span', { className: 'tt-shop-pending__label' });
+  const pendingButton = el(
+    'button',
+    {
+      className: 'tt-shop-pending',
+      attrs: { type: 'button' },
+      onClick: () => {
+        if (!destroyed) {
+          ctx.openPendingChest();
+        }
+      },
+    },
+    icon('chest', 34),
+    pendingLabelEl,
+  );
+  pendingButton.hidden = true;
+
   const chestsGrid = el('div', { className: 'tt-shop-chests' });
 
   // --- Вкладка «Карточки» ----------------------------------------------------
@@ -1376,6 +1534,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-shop-panel tt-shop-panel--chests',
       attrs: { role: 'tabpanel', id: PANEL_CHESTS_ID, 'aria-labelledby': TAB_CHESTS_ID },
     },
+    pendingButton,
     chestsGrid,
   );
 
@@ -1404,8 +1563,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     body,
   );
 
-  for (const kind of SHOP_CHEST_KINDS) {
-    const handle = createChestCard(kind);
+  for (const tier of CHEST_TIERS) {
+    const handle = createChestCard(tier);
     chestViews.push(handle);
     chestsGrid.append(handle.element);
   }
@@ -1420,9 +1579,8 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   // --- Создание DOM-элементов ------------------------------------------------
 
-  function createChestCard(kind: ShopChestKind): ChestCardHandle {
-    const config = CHESTS[kind];
-    const dot = kind === 'free' ? createNotificationDot({ visible: false }) : null;
+  function createChestCard(tier: ChestTier): ChestCardHandle {
+    const config = CHEST_TIER_CONFIGS[tier];
 
     const glowEl = el('span', {
       className: 'tt-shop-chest__glow',
@@ -1432,10 +1590,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       className: 'tt-shop-chest__art',
       attrs: { 'aria-hidden': 'true' },
     });
-    artEl.append(icon(SHOP_CHEST_ICONS[kind], 176));
-    if (dot) {
-      artEl.append(dot.element);
-    }
+    artEl.append(icon(SHOP_CHEST_ICONS[tier], 176));
     const stageEl = el('div', { className: 'tt-shop-chest__stage' }, glowEl, artEl);
 
     const infoLabel = tr(`Состав сундука «${config.name}»`, `Contents of "${config.name}"`);
@@ -1444,7 +1599,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
       {
         className: 'tt-shop-chest__info-btn',
         attrs: { type: 'button', 'aria-label': infoLabel, title: infoLabel },
-        onClick: () => openChestInfoModal(kind),
+        onClick: () => openChestInfoModal(tier),
       },
       el('span', {
         className: 'tt-shop-chest__info-symbol',
@@ -1456,57 +1611,107 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     const head = el(
       'div',
       { className: 'tt-shop-chest__head' },
-      el('h2', { className: 'tt-shop-chest__name', text: getChestCardTitle(kind) }),
+      el('h2', { className: 'tt-shop-chest__name', text: config.name }),
       infoButton,
     );
 
-    const button = createButton3D({
-      label: kind === 'free' ? tr('ОТКРЫТЬ', 'OPEN') : formatNumber(config.gemCost),
-      scheme: kind === 'free' ? 'green' : kind === 'heroic' ? 'blue' : 'gold',
-      size: 'lg',
-      icon: kind === 'free' ? 'chest' : 'gem',
-      className: 'tt-shop-chest__button',
-      onClick: () => handleOpenChest(kind),
-    });
+    const actionsEl = el('div', { className: 'tt-shop-chest__actions' });
+    const actions: ChestActionHandle[] = [];
+    const addAction = (
+      kind: ChestActionKind,
+      options: Parameters<typeof createButton3D>[0],
+    ): ChestActionHandle => {
+      const button = createButton3D(options);
+      const action: ChestActionHandle = { kind, button, badgeEl: null };
+      actions.push(action);
+      actionsEl.append(button.element);
+      return action;
+    };
 
-    let buttonBadgeEl: HTMLElement | null = null;
-    if (kind === 'free') {
-      buttonBadgeEl = el('span', {
+    if (config.coinPrice > 0) {
+      addAction('coins', {
+        label: formatNumber(config.coinPrice),
+        scheme: 'gold',
+        size: 'lg',
+        icon: 'coin',
+        className: 'tt-shop-chest__button',
+        onClick: () => handleBuyChestClick(tier, 'coins'),
+      });
+    }
+    if (config.gemPrice > 0) {
+      addAction('gems', {
+        label: formatNumber(config.gemPrice),
+        scheme: tier === 'legendary' ? 'gold' : 'blue',
+        size: 'lg',
+        icon: 'gem',
+        className: 'tt-shop-chest__button',
+        onClick: () => handleBuyChestClick(tier, 'gems'),
+      });
+    }
+    if (tier === 'basic') {
+      const ad = addAction('ad', {
+        label: tr('БЕСПЛАТНО', 'FREE'),
+        scheme: 'green',
+        size: 'lg',
+        icon: 'play',
+        className: 'tt-shop-chest__button tt-shop-chest__ad-btn',
+        onClick: () => {
+          void handleAdChestClick();
+        },
+      });
+      const badgeEl = el('span', {
         className: 'tt-shop-chest__button-badge',
         attrs: { 'aria-hidden': 'true' },
       });
-      buttonBadgeEl.hidden = true;
-      button.element.append(buttonBadgeEl);
+      ad.button.element.append(badgeEl);
+      ad.badgeEl = badgeEl;
+      adAction = ad;
     }
 
     const element = el(
       'article',
       {
-        className: `tt-card tt-shop-chest tt-shop-chest--${kind}`,
-        dataset: { chest: kind },
+        className: `tt-card tt-shop-chest tt-shop-chest--${tier}`,
+        dataset: { chest: tier },
       },
       head,
       stageEl,
-      button.element,
+      actionsEl,
     );
 
-    return { kind, element, button, buttonBadgeEl, dot };
+    return { tier, element, actions };
   }
 
-  function openChestInfoModal(kind: ShopChestKind): void {
+  function openChestInfoModal(tier: ChestTier): void {
     if (destroyed) {
       return;
     }
     closeChestInfoModal();
-    const config = CHESTS[kind];
-    const content = el(
-      'div',
-      { className: 'tt-shop-chest-info' },
-      createChestInfoRow('coin', tr('Монеты', 'Coins'), config.coins),
-      createChestInfoRow('tank', tr('Карточки танка', 'Tank cards'), config.tankCards),
-      createChestInfoRow('parts', tr('Шестерёнки', 'Gears'), config.parts),
-      createChestInfoRow('weapon', tr('Карточки оружия', 'Weapon cards'), config.weaponCards),
-    );
+    const config = CHEST_TIER_CONFIGS[tier];
+    const rows: HTMLElement[] = [
+      createChestInfoRow('coin', tr('Монеты', 'Coins'), formatRange(config.coins)),
+    ];
+    if (config.parts.max > 0) {
+      rows.push(
+        createChestInfoRow('parts', tr('Шестерёнки', 'Gears'), formatRange(config.parts)),
+      );
+    }
+    for (const rule of config.cardDrops) {
+      const value =
+        rule.chance < 1
+          ? `${formatRange(rule)} · ${Math.round(rule.chance * 100)}%`
+          : formatRange(rule);
+      rows.push(createChestInfoRow(CHEST_DROP_ICON, getCardDropLabel(rule.rarities), value));
+    }
+    if (config.skinChance > 0) {
+      const chance = `${Math.round(config.skinChance * 100)}%`;
+      const label =
+        tier === 'legendary'
+          ? tr('Скин или новый танк', 'Skin or new tank')
+          : tr('Скин', 'Skin');
+      rows.push(createChestInfoRow('star', label, chance));
+    }
+    const content = el('div', { className: 'tt-shop-chest-info' }, ...rows);
     const handle = createModal({
       title: config.name,
       content,
@@ -1698,93 +1903,125 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
   }
 
   function updateChestCard(handle: ChestCardHandle, progress: GameProgress, now: number): void {
-    const config = CHESTS[handle.kind];
-    const ready = canOpenChest(handle.kind, progress, now);
-    handle.button.setDisabled(!ready);
-
-    if (handle.kind === 'free') {
-      const battles = clampInt(progress.freeChestBattles, 0, FREE_CHEST_BATTLES);
-      handle.dot?.setVisible(ready);
-      handle.element.classList.toggle('is-ready', ready);
-
-      if (ready) {
-        handle.button.setLabel(tr('ОТКРЫТЬ', 'OPEN'));
-        if (handle.buttonBadgeEl) {
-          const showBadge = battles >= FREE_CHEST_BATTLES;
-          handle.buttonBadgeEl.hidden = !showBadge;
-          handle.buttonBadgeEl.textContent = `${battles}/${FREE_CHEST_BATTLES}`;
-        }
-        handle.button.element.title = tr(
-          'Бесплатный сундук готов — откройте его',
-          'Free chest is ready — open it',
-        );
-        handle.button.element.setAttribute(
-          'aria-label',
-          tr('Открыть бесплатный сундук', 'Open free chest'),
-        );
-        handle.element.title = tr(
-          'Бесплатный сундук готов к открытию',
-          'Free chest is ready to open',
-        );
-        return;
-      }
-
-      const lastAt = Number.isFinite(progress.lastFreeChestAt) ? progress.lastFreeChestAt : 0;
-      const remainingMs = lastAt > 0 ? lastAt + FREE_CHEST_COOLDOWN_MS - now : 0;
-      const timerText = formatDuration(remainingMs, true);
-      handle.button.setLabel(timerText);
-      if (handle.buttonBadgeEl) {
-        handle.buttonBadgeEl.hidden = false;
-        handle.buttonBadgeEl.textContent = `${battles}/${FREE_CHEST_BATTLES}`;
-      }
-      const hint = tr(
-        `Сундук будет доступен через ${timerText} или после ${FREE_CHEST_BATTLES} боёв (сейчас ${battles}/${FREE_CHEST_BATTLES})`,
-        `Chest will be available in ${timerText} or after ${FREE_CHEST_BATTLES} battles (now ${battles}/${FREE_CHEST_BATTLES})`,
-      );
-      handle.button.element.title = hint;
-      handle.button.element.setAttribute(
-        'aria-label',
-        tr(`Открыть бесплатный сундук пока нельзя: ${hint}`, `Cannot open free chest yet: ${hint}`),
-      );
-      handle.element.title = hint;
-      return;
-    }
-
-    const cost = config.gemCost;
+    const config = CHEST_TIER_CONFIGS[handle.tier];
+    const coins = Number.isFinite(progress.coins) ? Math.max(0, Math.floor(progress.coins)) : 0;
     const gems = Number.isFinite(progress.gems) ? Math.max(0, Math.floor(progress.gems)) : 0;
-    handle.element.classList.toggle('is-unaffordable', !ready);
+    let anyAvailable = false;
 
-    if (ready) {
-      const hint = tr(
-        `Открыть ${config.name.toLowerCase()} за ${formatNumber(cost)} ${crystalsWord(cost)}`,
-        `Open ${config.name.toLowerCase()} for ${formatNumber(cost)} ${crystalsWord(cost)}`,
-      );
-      handle.button.element.title = hint;
-      handle.button.element.setAttribute('aria-label', hint);
-      handle.element.title = hint;
-      return;
+    for (const action of handle.actions) {
+      if (action.kind === 'coins') {
+        const can = canBuyChest(progress, handle.tier, 'coins');
+        anyAvailable = anyAvailable || can;
+        action.button.setDisabled(!can);
+        const cost = config.coinPrice;
+        if (can) {
+          const hint = tr(
+            `Купить ${config.name.toLowerCase()} за ${formatNumber(cost)} ${coinsWord(cost)}`,
+            `Buy ${config.name.toLowerCase()} for ${formatNumber(cost)} ${coinsWord(cost)}`,
+          );
+          action.button.element.title = hint;
+          action.button.element.setAttribute('aria-label', hint);
+        } else {
+          const hint = tr(
+            `Нужно ${formatNumber(cost)} ${coinsWord(cost)}, у вас ${formatNumber(coins)}`,
+            `Requires ${formatNumber(cost)} ${coinsWord(cost)}, you have ${formatNumber(coins)}`,
+          );
+          action.button.element.title = hint;
+          action.button.element.setAttribute(
+            'aria-label',
+            tr(
+              `Купить ${config.name.toLowerCase()} пока нельзя: ${hint}`,
+              `Cannot buy ${config.name.toLowerCase()} yet: ${hint}`,
+            ),
+          );
+        }
+        continue;
+      }
+
+      if (action.kind === 'gems') {
+        const can = canBuyChest(progress, handle.tier, 'gems');
+        anyAvailable = anyAvailable || can;
+        action.button.setDisabled(!can);
+        const cost = config.gemPrice;
+        if (can) {
+          const hint = tr(
+            `Купить ${config.name.toLowerCase()} за ${formatNumber(cost)} ${crystalsWord(cost)}`,
+            `Buy ${config.name.toLowerCase()} for ${formatNumber(cost)} ${crystalsWord(cost)}`,
+          );
+          action.button.element.title = hint;
+          action.button.element.setAttribute('aria-label', hint);
+        } else {
+          const hint = tr(
+            `Нужно ${formatNumber(cost)} ${crystalsWord(cost)}, у вас ${formatNumber(gems)}`,
+            `Requires ${formatNumber(cost)} ${crystalsWord(cost)}, you have ${formatNumber(gems)}`,
+          );
+          action.button.element.title = hint;
+          action.button.element.setAttribute(
+            'aria-label',
+            tr(
+              `Купить ${config.name.toLowerCase()} пока нельзя: ${hint}`,
+              `Cannot buy ${config.name.toLowerCase()} yet: ${hint}`,
+            ),
+          );
+        }
+        continue;
+      }
+
+      const remaining = getAdChestsRemainingToday(progress, now);
+      const canAd = canClaimAdChest(progress, now);
+      anyAvailable = anyAvailable || canAd;
+      if (action.badgeEl) {
+        action.badgeEl.textContent = `${remaining}/${AD_CHEST_DAILY_LIMIT}`;
+      }
+      if (adBusy) {
+        action.button.setDisabled(true);
+        continue;
+      }
+      action.button.setLabel(tr('БЕСПЛАТНО', 'FREE'));
+      action.button.setDisabled(!canAd);
+      if (canAd) {
+        const hint = tr(
+          `Открыть рекламный сундук бесплатно (осталось ${remaining}/${AD_CHEST_DAILY_LIMIT})`,
+          `Open ad chest for free (${remaining}/${AD_CHEST_DAILY_LIMIT} left today)`,
+        );
+        action.button.element.title = hint;
+        action.button.element.setAttribute('aria-label', hint);
+      } else {
+        const hint = tr(
+          `Лимит рекламных сундуков на сегодня исчерпан (${AD_CHEST_DAILY_LIMIT}/${AD_CHEST_DAILY_LIMIT})`,
+          `Daily ad chest limit reached (${AD_CHEST_DAILY_LIMIT}/${AD_CHEST_DAILY_LIMIT})`,
+        );
+        action.button.element.title = hint;
+        action.button.element.setAttribute(
+          'aria-label',
+          tr(`Открыть рекламный сундук пока нельзя: ${hint}`, `Cannot open ad chest yet: ${hint}`),
+        );
+      }
     }
 
-    const hint = tr(
-      `Нужно ${formatNumber(cost)} ${crystalsWord(cost)}, у вас ${formatNumber(gems)}`,
-      `Requires ${formatNumber(cost)} ${crystalsWord(cost)}, you have ${formatNumber(gems)}`,
-    );
-    handle.button.element.title = hint;
-    handle.button.element.setAttribute(
-      'aria-label',
-      tr(
-        `Открыть ${config.name.toLowerCase()} пока нельзя: ${hint}`,
-        `Cannot open ${config.name.toLowerCase()} yet: ${hint}`,
-      ),
-    );
-    handle.element.title = hint;
+    handle.element.classList.toggle('is-unaffordable', !anyAvailable);
+    handle.element.title = config.description;
   }
 
   function updateChests(progress: GameProgress, now: number): void {
     for (const handle of chestViews) {
       updateChestCard(handle, progress, now);
     }
-    chestTabDot.setVisible(canOpenChest('free', progress, now));
+    const pendingCount = progress.pendingChests.length;
+    pendingButton.hidden = pendingCount <= 0;
+    if (pendingCount > 0) {
+      const label = tr(`ОТКРЫТЬ СУНДУК (${pendingCount})`, `OPEN CHEST (${pendingCount})`);
+      pendingLabelEl.textContent = label;
+      pendingButton.title = label;
+      pendingButton.setAttribute(
+        'aria-label',
+        tr(
+          `Открыть ожидающий сундук (в очереди ${pendingCount})`,
+          `Open pending chest (${pendingCount} in queue)`,
+        ),
+      );
+    }
+    chestTabDot.setVisible(pendingCount > 0 || canClaimAdChest(progress, now));
   }
 
   function updateBoosters(progress: GameProgress): void {
@@ -2013,7 +2250,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
   // --- Действия --------------------------------------------------------------
 
-  function handleOpenChest(kind: ShopChestKind): void {
+  function handleBuyChestClick(tier: ChestTier, currency: 'coins' | 'gems'): void {
     if (destroyed) {
       return;
     }
@@ -2021,13 +2258,57 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     if (state.status !== 'ready') {
       return;
     }
-    const now = Date.now();
-    if (!canOpenChest(kind, state.progress, now)) {
+    if (!canBuyChest(state.progress, tier, currency)) {
       // Состояние могло устареть между тиками — синхронизируем кнопки/подсказки.
-      updateChests(state.progress, now);
+      updateChests(state.progress, Date.now());
       return;
     }
-    ctx.showChestFlow(kind);
+    ctx.showChestFlow(tier, { payment: currency, source: 'shop' });
+  }
+
+  async function handleAdChestClick(): Promise<void> {
+    if (destroyed || adBusy) {
+      return;
+    }
+    const state = ctx.store.getState();
+    if (state.status !== 'ready') {
+      return;
+    }
+    const now = Date.now();
+    if (!canClaimAdChest(state.progress, now)) {
+      updateChests(state.progress, now);
+      ctx.toast(
+        tr('Лимит рекламных сундуков на сегодня исчерпан', 'Daily ad chest limit reached'),
+      );
+      return;
+    }
+    adBusy = true;
+    const action = adAction;
+    if (action) {
+      action.button.setDisabled(true);
+      action.button.setLabel(tr('РЕКЛАМА…', 'AD…'));
+    }
+    let rewarded = false;
+    try {
+      const result = await showRewardedAd();
+      rewarded = result.rewarded;
+    } catch (error) {
+      console.error('[Shop] showRewardedAd failed', error);
+      rewarded = false;
+    }
+    if (destroyed) {
+      return;
+    }
+    adBusy = false;
+    if (action) {
+      action.button.setLabel(tr('БЕСПЛАТНО', 'FREE'));
+    }
+    if (rewarded) {
+      ctx.showChestFlow(AD_CHEST_TIER, { payment: 'ad', source: 'ad' });
+    } else {
+      ctx.toast(tr('Реклама не просмотрена', 'Ad was not watched'));
+    }
+    updateChests(ctx.store.getState().progress, Date.now());
   }
 
   function handleBuyCard(cardId: string): void {
@@ -2175,10 +2456,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
 
       backButton.destroy();
       for (const view of chestViews) {
-        view.button.destroy();
-        view.dot?.destroy();
+        for (const action of view.actions) {
+          action.button.destroy();
+        }
       }
       chestViews = [];
+      adAction = null;
       for (const view of cardViews) {
         view.button.destroy();
       }

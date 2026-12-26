@@ -260,6 +260,7 @@ import type {
   BattleProgressEvent,
   BattleResultStats,
   GameSettings as MetaGameSettings,
+  SkinId,
 } from '../meta/types';
 
 // Кэш настроек на время жизни страницы: при рестарте сцены настройки применяются сразу,
@@ -848,7 +849,7 @@ const STRIKE_TARGETING = {
   waterDashSegments: 8,
 } as const;
 
-// Золотой скин (мастерство 30): тёплый тинт спрайтов и мягкое свечение под танком.
+// Золотой скин (5★/сундук или старое мастерство 30): тёплый тинт спрайтов и свечение под танком.
 const GOLDEN_SKIN_FX = {
   tint: COLORS.projectile,
   glowColor: COLORS.botPower,
@@ -860,6 +861,26 @@ const GOLDEN_SKIN_FX = {
   glowAlpha: 0.24,
   glowOuterAlpha: 0.12,
 } as const;
+
+// Неоновый скин: два цветных свечения (cyan/magenta) позади танка.
+const NEON_SKIN_FX = {
+  cyanColor: 0x22d3ee,
+  magentaColor: 0xf0abfc,
+  glowWidth: 100,
+  glowHeight: 58,
+  glowOffsetY: -TANK.hitOffsetY,
+  offsetX: 14,
+  alpha: 0.22,
+  outerScale: 1.2,
+  outerAlpha: 0.1,
+} as const;
+
+function normalizeTankSkin(value: string | undefined): SkinId {
+  if (value === 'camo' || value === 'neon' || value === 'golden' || value === 'default') {
+    return value;
+  }
+  return 'default';
+}
 
 // Визуал прогрессирующих повреждений танка (S8): копоть, дым, пламя и искры.
 // Интенсивности 0..1 и число частиц приходят из pure-модуля core/tankDamageVisual.
@@ -1623,6 +1644,8 @@ export class GameScene extends Phaser.Scene {
   // Режимы сцены (срез 9): меню / бой / пауза / настройки.
   private mode: SceneMode = 'menu';
   private settingsReturnMode: SettingsReturnMode = 'menu';
+  // Пауза была поставлена именно скрытием окна/рекламой: только её снимает resumeForBackground.
+  private pausedForBackground = false;
   private settings: GameSettings = { ...SETTINGS.defaults };
   private settingsLoadToken = 0;
 
@@ -2423,6 +2446,7 @@ export class GameScene extends Phaser.Scene {
     this.fireButtonReadyCache = null;
     this.fireButtonLabelCache = '';
     this.mode = this.campaign.showMenu ? 'menu' : 'playing';
+    this.pausedForBackground = false;
     this.settingsReturnMode = 'menu';
     // Сбрасываем hitstop/slow-mo/цепочки/зум/вспышки до снятия паузы Clock и Tweens.
     this.resetHitFlashState();
@@ -2625,7 +2649,25 @@ export class GameScene extends Phaser.Scene {
       : side === 'player'
         ? (this.loadout?.tankId ?? this.meta?.request.tankId)
         : undefined;
-    const sprites = SpriteFactory.createTank(this, side, tankId);
+    // Скин: в PvP — из лоадаута каждой стороны; в кампании — выбранный скин,
+    // а при 'default' сохраняется старый золотой бонус мастерства (30 очков).
+    let skin: SkinId = 'default';
+    if (pvp) {
+      skin = normalizeTankSkin(
+        side === 'player'
+          ? pvp.player1Loadout.tankSkinId
+          : pvp.player2Loadout.tankSkinId,
+      );
+    } else if (side === 'player') {
+      const loadoutSkin = normalizeTankSkin(this.loadout?.tankSkinId ?? 'default');
+      skin =
+        loadoutSkin !== 'default'
+          ? loadoutSkin
+          : this.getActiveModifiers()?.goldenSkin
+            ? 'golden'
+            : 'default';
+    }
+    const sprites = SpriteFactory.createTank(this, side, tankId, skin);
     sprites.root.setPosition(x, surfaceY);
     sprites.shadow.setPosition(x, surfaceY + TANK_FX.shadowOffsetY);
     sprites.root.rotation = this.getSlopeRotation(x);
@@ -2647,13 +2689,15 @@ export class GameScene extends Phaser.Scene {
       idlePhase: side === 'player' ? 0 : TANK_FX.enemyIdlePhase,
       landSquashTween: null,
     };
-    if (!this.isPvp && side === 'player' && this.getActiveModifiers()?.goldenSkin) {
+    if (skin === 'golden') {
       this.applyGoldenSkin(tank);
+    } else if (skin === 'neon') {
+      this.applyNeonSkin(tank);
     }
     return tank;
   }
 
-  /** Золотой скин (мастерство 30): тёплый тинт спрайтов и мягкое свечение позади танка. */
+  /** Золотой скин: тёплый тинт спрайтов и мягкое свечение позади танка. */
   private applyGoldenSkin(tank: TankView): void {
     tank.body.setTint(GOLDEN_SKIN_FX.tint);
     tank.barrel.setTint(GOLDEN_SKIN_FX.tint);
@@ -2681,6 +2725,50 @@ export class GameScene extends Phaser.Scene {
     // Свечение добавляем первым, чтобы оно рисовалось позади корпуса и башни.
     tank.root.addAt(outer, 0);
     tank.root.addAt(inner, 0);
+  }
+
+  /** Неоновый скин: cyan/magenta свечение позади танка (без тинта спрайтов). */
+  private applyNeonSkin(tank: TankView): void {
+    const fx = NEON_SKIN_FX;
+    const outerW = fx.glowWidth * fx.outerScale;
+    const outerH = fx.glowHeight * fx.outerScale;
+    const outerCyan = this.add.ellipse(
+      fx.offsetX,
+      fx.glowOffsetY,
+      outerW,
+      outerH,
+      fx.cyanColor,
+      fx.outerAlpha,
+    );
+    const outerMagenta = this.add.ellipse(
+      -fx.offsetX,
+      fx.glowOffsetY,
+      outerW,
+      outerH,
+      fx.magentaColor,
+      fx.outerAlpha,
+    );
+    const cyan = this.add.ellipse(
+      fx.offsetX,
+      fx.glowOffsetY,
+      fx.glowWidth,
+      fx.glowHeight,
+      fx.cyanColor,
+      fx.alpha,
+    );
+    const magenta = this.add.ellipse(
+      -fx.offsetX,
+      fx.glowOffsetY,
+      fx.glowWidth,
+      fx.glowHeight,
+      fx.magentaColor,
+      fx.alpha,
+    );
+    // Свечение добавляем первым, чтобы оно рисовалось позади корпуса и башни.
+    tank.root.addAt(outerCyan, 0);
+    tank.root.addAt(outerMagenta, 0);
+    tank.root.addAt(cyan, 0);
+    tank.root.addAt(magenta, 0);
   }
 
   /** Стартовые взрывные бочки на поверхности рельефа (SVG-спрайт). */
@@ -3034,14 +3122,16 @@ export class GameScene extends Phaser.Scene {
     this.refreshViewportSize();
   }
 
-  /** Скрытый DOM-зонд: читает реальные env(safe-area-inset-*) в CSS-пикселях. */
+  /** Скрытый DOM-зонд: читает env(safe-area-inset-*) и нативные отступы ВК (--vk-inset-*) в CSS-пикселях. */
   private createSafeProbe(): void {
     const probe = document.createElement('div');
     probe.setAttribute('aria-hidden', 'true');
     probe.style.cssText =
       'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
-      'padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-right,0px);' +
-      'padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);';
+      'padding-top:max(env(safe-area-inset-top,0px),var(--vk-inset-top,0px));' +
+      'padding-right:max(env(safe-area-inset-right,0px),var(--vk-inset-right,0px));' +
+      'padding-bottom:max(env(safe-area-inset-bottom,0px),var(--vk-inset-bottom,0px));' +
+      'padding-left:max(env(safe-area-inset-left,0px),var(--vk-inset-left,0px));';
     document.body.appendChild(probe);
     this.safeProbe = probe;
   }
@@ -6634,9 +6724,10 @@ export class GameScene extends Phaser.Scene {
     this.playUiClick();
   }
 
-  private openPause(playClick = true): void {
-    if (this.mode !== 'playing') return;
-    if (this.turn.state === TURN_STATE.BATTLE_END) return;
+  private openPause(playClick = true): boolean {
+    if (this.mode !== 'playing') return false;
+    if (this.turn.state === TURN_STATE.BATTLE_END) return false;
+    this.pausedForBackground = false;
     this.mode = 'paused';
     this.time.paused = true;
     this.tweens.pauseAll();
@@ -6649,30 +6740,45 @@ export class GameScene extends Phaser.Scene {
     this.syncStrikeHud();
     if (playClick) this.playUiClick();
     this.showPauseOverlay();
+    return true;
   }
 
   /**
-   * Фоновая пауза (скрытие вкладки/окна VK): переводит бой в паузу без звука клика.
+   * Фоновая пауза (скрытие вкладки/окна VK, показ рекламы): переводит бой в паузу
+   * без звука клика и запоминает, что пауза фоновая.
    * В меню/настройках/уже на паузе или после завершения боя — безопасный no-op.
-   * На возврат из фона бой сам не возобновляется — игрок нажимает «Продолжить».
    */
   public pauseForBackground(): void {
-    this.openPause(false);
+    if (!this.openPause(false)) return;
+    this.pausedForBackground = true;
   }
 
-  private resumeFromPause(): void {
+  /**
+   * Снимает только фоновую паузу (возврат из фона/после рекламы).
+   * Ручную паузу игрока не трогает: без флага метода — no-op.
+   */
+  public resumeForBackground(): void {
+    if (!this.pausedForBackground) return;
+    this.pausedForBackground = false;
     if (this.mode !== 'paused') return;
+    this.resumeFromPause(false);
+  }
+
+  private resumeFromPause(playClick = true): void {
+    if (this.mode !== 'paused') return;
+    this.pausedForBackground = false;
     this.mode = 'playing';
     this.setLayerVisible(this.pauseOverlay, false);
     this.resumeTimeAndTweens();
     this.cameraController?.resume();
     this.updateTurnTimerHud();
     this.syncStrikeHud();
-    this.playUiClick();
+    if (playClick) this.playUiClick();
   }
 
   private restartFromPause(): void {
     if (this.mode !== 'paused') return;
+    this.pausedForBackground = false;
     this.playUiClick();
     this.resumeTimeAndTweens();
     analytics.track('battle_restart');
@@ -6682,6 +6788,7 @@ export class GameScene extends Phaser.Scene {
 
   private exitToMenuFromPause(): void {
     if (this.mode !== 'paused') return;
+    this.pausedForBackground = false;
     this.playUiClick();
     this.resumeTimeAndTweens();
     if (this.meta) {
@@ -7103,6 +7210,7 @@ export class GameScene extends Phaser.Scene {
     this.acidRenderer.destroy();
     this.destroyTankFx();
     this.vfx.destroy();
+    this.pausedForBackground = false;
     getBattleRuntime()?.notifySceneShutdown();
     this.meta = null;
     this.loadout = null;

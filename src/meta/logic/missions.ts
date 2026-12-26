@@ -4,13 +4,11 @@
 // Без Phaser/DOM; вход не мутируется, rng инъектируется для тестов.
 
 import {
-  DAILY_BONUS_CHEST_REWARD,
   DAILY_MISSION_TEMPLATES,
   getDailyMissionTemplate,
   isMissionId,
 } from '../missionsConfig.ts';
 import type {
-  DailyBonusChestReward,
   DailyMissionTemplate,
   MissionCategory,
   MissionReward,
@@ -486,27 +484,22 @@ export function isDailyBonusReady(progress: GameProgress): boolean {
   return meta.dailyMissions.every((mission) => mission.progress >= mission.target);
 }
 
-/** Забирает бонусный сундук 3/3: валюты DAILY_BONUS_CHEST_REWARD, без XP/уровней. */
+/** Забирает бонусный сундук 3/3: только отмечает флаг (сам сундук выдаёт MetaStore). */
 export function claimDailyBonusChest(
   progress: GameProgress,
-): { progress: GameProgress; ok: boolean; reward?: DailyBonusChestReward } {
+): { progress: GameProgress; ok: boolean } {
   if (!isDailyBonusReady(progress)) {
     return { progress, ok: false };
   }
-  const reward = DAILY_BONUS_CHEST_REWARD;
   return {
     progress: {
       ...progress,
-      coins: progress.coins + reward.coins,
-      parts: progress.parts + reward.parts,
-      gems: progress.gems + reward.gems,
       meta: {
         ...progress.meta,
         dailyBonusChestClaimed: true,
       },
     },
     ok: true,
-    reward: { ...reward },
   };
 }
 

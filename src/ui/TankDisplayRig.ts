@@ -18,7 +18,8 @@ import {
   resolveTankId,
 } from './meta/tankSvg';
 import type { TankLayerKey, TankRigGeometry } from './meta/tankSvg';
-import type { TankId } from '../meta/types';
+import { getSkinDef } from '../meta/lootConfig';
+import type { SkinId, TankId } from '../meta/types';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -145,6 +146,7 @@ type FxKind = 'none' | 'cryo' | 'inferno' | 'groza';
 export interface TankDisplayRigOptions {
   tankId: string;
   golden?: boolean;
+  skin?: SkinId;
 }
 
 export interface TankDisplayRigHandle {
@@ -152,6 +154,7 @@ export interface TankDisplayRigHandle {
   readonly element: SVGElement;
   setTank(tankId: string, golden?: boolean): void;
   setGolden(golden: boolean): void;
+  setSkin(skin: SkinId): void;
   /** Запустить выстрел программно (клик по танку делает то же самое). */
   triggerShot(): void;
   /** Останавливает rAF, снимает слушатели и убирает SVG из DOM. */
@@ -174,6 +177,13 @@ function escapeXml(text: string): string {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function normalizeSkin(value: SkinId | undefined, golden = false): SkinId {
+  if (value === 'default' || value === 'camo' || value === 'neon' || value === 'golden') {
+    return value;
+  }
+  return golden ? 'golden' : 'default';
 }
 
 // Кэш последних записанных атрибутов: не трогаем DOM, если значение округлилось
@@ -348,7 +358,7 @@ const EMPTY_GEOMETRY: TankRigGeometry = {
  */
 export function createTankDisplayRig(options: TankDisplayRigOptions): TankDisplayRigHandle {
   let tankId: TankId = resolveTankId(options.tankId);
-  let golden = options.golden === true;
+  let skin: SkinId = normalizeSkin(options.skin, options.golden === true);
   let geometry: TankRigGeometry = EMPTY_GEOMETRY;
   let refs: RigRefs | null = null;
   let fxKind: FxKind = 'none';
@@ -560,7 +570,7 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
   }
 
   function buildMarkup(uid: string, ids: Record<TankLayerKey, string>): string {
-    const set = buildTankLayers(tankId, golden, uid, { muzzleFlash: true });
+    const set = buildTankLayers(tankId, skin, uid, { muzzleFlash: true });
     geometry = set.geometry;
     const fx = buildFxMarkup(tankId);
     fxKind = fx.kind;
@@ -585,7 +595,8 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
         return `<g id="${ids[key]}" data-layer="${layerName}" class="tt-rig__layer tt-rig__layer--${layerName}">${set.layers[key]}</g>`;
       })
       .join('');
-    const title = `${getTankDisplayName(tankId)}${golden ? tr(' (золотой скин)', ' (golden skin)') : ''}${tr(' — нажмите, чтобы выстрелить', ' — tap to fire')}`;
+    const skinName = skin !== 'default' ? getSkinDef(skin)?.name : undefined;
+    const title = `${getTankDisplayName(tankId)}${skinName ? ` (${skinName})` : ''}${tr(' — нажмите, чтобы выстрелить', ' — tap to fire')}`;
     const sparkles = set.sparkles
       ? `<g class="tt-rig__sparkles" aria-hidden="true" pointer-events="none">${set.sparkles}</g>`
       : '';
@@ -606,10 +617,18 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
     const uid = nextTankUid();
     const ids = allocateLayerIds(uid);
     const markup = buildMarkup(uid, ids);
-    svg.setAttribute('class', `tt-tank-svg tt-rig tt-rig--${tankId}`);
-    svg.setAttribute('aria-label', getTankDisplayName(tankId));
+    svg.setAttribute(
+      'class',
+      `tt-tank-svg tt-rig tt-rig--${tankId} tt-rig--skin-${skin}`,
+    );
+    const skinName = skin !== 'default' ? getSkinDef(skin)?.name : undefined;
+    svg.setAttribute(
+      'aria-label',
+      `${getTankDisplayName(tankId)}${skinName ? ` (${skinName})` : ''}`,
+    );
     svg.setAttribute('data-tank', tankId);
-    if (golden) {
+    svg.setAttribute('data-skin', skin);
+    if (skin === 'golden') {
       svg.setAttribute('data-golden', 'true');
     } else {
       svg.removeAttribute('data-golden');
@@ -757,12 +776,13 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
         return;
       }
       const resolved = resolveTankId(nextTankId);
-      const nextIsGolden = nextGolden === undefined ? golden : nextGolden === true;
-      if (resolved === tankId && nextIsGolden === golden) {
+      const nextSkin =
+        nextGolden === undefined ? skin : nextGolden ? 'golden' : 'default';
+      if (resolved === tankId && nextSkin === skin) {
         return;
       }
       tankId = resolved;
-      golden = nextIsGolden;
+      skin = nextSkin;
       rebuild(true);
       if (!reducedMotion) {
         startLoop();
@@ -772,11 +792,26 @@ export function createTankDisplayRig(options: TankDisplayRigOptions): TankDispla
       if (destroyed) {
         return;
       }
-      const value = nextGolden === true;
-      if (value === golden) {
+      const nextSkin: SkinId =
+        nextGolden === true ? 'golden' : skin === 'golden' ? 'default' : skin;
+      if (nextSkin === skin) {
         return;
       }
-      golden = value;
+      skin = nextSkin;
+      rebuild(true);
+      if (!reducedMotion) {
+        startLoop();
+      }
+    },
+    setSkin(nextSkinId: SkinId): void {
+      if (destroyed) {
+        return;
+      }
+      const nextSkin = normalizeSkin(nextSkinId);
+      if (nextSkin === skin) {
+        return;
+      }
+      skin = nextSkin;
       rebuild(true);
       if (!reducedMotion) {
         startLoop();

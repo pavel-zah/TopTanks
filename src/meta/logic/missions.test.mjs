@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { createDefaultProgress } from '../defaults.ts';
 import { MISSION_IDS } from '../types.ts';
 import {
-  DAILY_BONUS_CHEST_REWARD,
   DAILY_MISSION_TEMPLATES,
   MISSION_CATEGORY_REWARDS,
   getDailyMissionTemplate,
@@ -150,9 +149,6 @@ test('missionsConfig: 18 шаблонов в порядке MISSION_IDS, кат�
     assert.equal(isMissionId(value), false);
   }
 
-  assert.ok(DAILY_BONUS_CHEST_REWARD.coins > 0);
-  assert.ok(DAILY_BONUS_CHEST_REWARD.parts > 0);
-  assert.ok(DAILY_BONUS_CHEST_REWARD.gems > 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -890,10 +886,10 @@ test('isDailyBonusReady и claimDailyBonusChest: 3/3, награда без XP, 
 
   const claimed = claimDailyBonusChest(allComplete);
   assert.equal(claimed.ok, true);
-  assert.deepEqual(claimed.reward, DAILY_BONUS_CHEST_REWARD);
-  assert.equal(claimed.progress.coins, 100 + DAILY_BONUS_CHEST_REWARD.coins);
-  assert.equal(claimed.progress.parts, 5 + DAILY_BONUS_CHEST_REWARD.parts);
-  assert.equal(claimed.progress.gems, 2 + DAILY_BONUS_CHEST_REWARD.gems);
+  assert.equal('reward' in claimed, false);
+  assert.equal(claimed.progress.coins, 100);
+  assert.equal(claimed.progress.parts, 5);
+  assert.equal(claimed.progress.gems, 2);
   assert.equal(claimed.progress.playerXp, 15);
   assert.equal(claimed.progress.playerLevel, allComplete.playerLevel);
   assert.equal(claimed.progress.meta.dailyBonusChestClaimed, true);

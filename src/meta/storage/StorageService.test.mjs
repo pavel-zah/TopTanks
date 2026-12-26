@@ -36,6 +36,12 @@ import {
   WEAPON_IDS_BY_TANK,
 } from '../types.ts';
 import {
+  AD_CHEST_DAILY_LIMIT,
+  MAX_PENDING_CHESTS,
+  PITY_THRESHOLD,
+  SKIN_IDS,
+} from '../lootConfig.ts';
+import {
   DEFAULT_SETTINGS,
   createDefaultProgress,
   createDefaultSettings,
@@ -178,8 +184,12 @@ function createMaxValidProgress() {
   progress.winStreak = 99;
   progress.bestWinStreak = 99;
   progress.chestWinsProgress = 4;
-  progress.lastFreeChestAt = 9999999999999;
-  progress.freeChestBattles = 3;
+  progress.pendingChests = Array.from({ length: MAX_PENDING_CHESTS }, () => 'legendary');
+  progress.unlockedSkins = Object.fromEntries(TANK_IDS.map((id) => [id, [...SKIN_IDS]]));
+  progress.selectedSkins = Object.fromEntries(TANK_IDS.map((id) => [id, 'golden']));
+  progress.adChestsClaimedToday = AD_CHEST_DAILY_LIMIT;
+  progress.adChestDate = '2026-12-22';
+  progress.pityCounter = PITY_THRESHOLD;
   progress.selectedTankId = 'groza';
   progress.selectedWeaponId = 'barrage';
   for (const tankId of TANK_IDS) {
@@ -1342,4 +1352,120 @@ test('pagehide и visibilitychange(hidden) сбрасывают отложенн
       }
     });
   });
+});
+
+test('normalizeProgress: новые поля лута/скинов/рекламы чистятся, клампятся и канонизируются', () => {
+  const normalized = normalizeProgress({
+    pendingChests: ['rare', 'bogus', 'legendary'],
+    adChestsClaimedToday: 99,
+    adChestDate: 'bad-date',
+    pityCounter: -3,
+    unlockedSkins: {
+      avanguard: ['golden', 'bogus', 'camo', 'camo'],
+      cryo: 7,
+      inferno: 1,
+      titan: 0,
+      groza: -5,
+    },
+    selectedSkins: {
+      avanguard: 'camo',
+      cryo: 2,
+      inferno: 'golden',
+      titan: 'neon',
+      groza: 99,
+    },
+    tanks: { avanguard: { stars: 5 } },
+  });
+
+  assert.deepEqual(normalized.pendingChests, ['rare', 'legendary']);
+  assert.equal(normalized.adChestsClaimedToday, AD_CHEST_DAILY_LIMIT);
+  assert.equal(normalized.adChestDate, '');
+  assert.equal(normalized.pityCounter, 0);
+
+  assert.deepEqual(normalized.unlockedSkins.avanguard, ['default', 'camo', 'golden']);
+  assert.deepEqual(normalized.unlockedSkins.cryo, ['default', 'camo', 'neon', 'golden']);
+  assert.deepEqual(normalized.unlockedSkins.inferno, ['default', 'camo']);
+  assert.deepEqual(normalized.unlockedSkins.titan, ['default']);
+  assert.deepEqual(normalized.unlockedSkins.groza, ['default']);
+
+  assert.equal(normalized.selectedSkins.avanguard, 'camo');
+  assert.equal(normalized.selectedSkins.cryo, 'neon');
+  assert.equal(normalized.selectedSkins.inferno, 'default');
+  assert.equal(normalized.selectedSkins.titan, 'default');
+  assert.equal(normalized.selectedSkins.groza, 'default');
+
+  // Компактная строка pendingChests: неизвестные коды пропускаются, лимит соблюдается.
+  const compact = normalizeProgress({ pendingChests: 'b?rllx' + 'e'.repeat(30) });
+  assert.equal(compact.pendingChests.length, MAX_PENDING_CHESTS);
+  assert.deepEqual(compact.pendingChests.slice(0, 5), [
+    'basic',
+    'rare',
+    'legendary',
+    'legendary',
+    'epic',
+  ]);
+  assert.equal(normalizeProgress({ pendingChests: 42 }).pendingChests.length, 0);
+  assert.equal(
+    normalizeProgress({ pendingChests: Array(30).fill('epic') }).pendingChests.length,
+    MAX_PENDING_CHESTS,
+  );
+
+  const clamped = normalizeProgress({
+    adChestsClaimedToday: -5,
+    adChestDate: '2026-01-02',
+    pityCounter: 99,
+    unlockedSkins: {},
+    selectedSkins: {},
+  });
+  assert.equal(clamped.adChestsClaimedToday, 0);
+  assert.equal(clamped.adChestDate, '2026-01-02');
+  assert.equal(clamped.pityCounter, PITY_THRESHOLD);
+  assert.deepEqual(clamped.unlockedSkins.avanguard, ['default']);
+  assert.equal(clamped.selectedSkins.avanguard, 'default');
+});
+
+test('компактное сохранение новых полей: формат, round-trip и отсутствие legacy', () => {
+  const progress = createDefaultProgress();
+  const rawDefault = JSON.parse(serializeProgress(progress, 1));
+  assert.equal(rawDefault.pendingChests, '');
+  assert.equal('lastFreeChestAt' in rawDefault, false);
+  assert.equal('freeChestBattles' in rawDefault, false);
+  assert.equal('unlockedSkins' in rawDefault, false);
+  assert.equal('selectedSkins' in rawDefault, false);
+  assert.equal('adChestsClaimedToday' in rawDefault, false);
+  assert.equal('adChestDate' in rawDefault, false);
+  assert.equal('pityCounter' in rawDefault, false);
+  assert.deepEqual(normalizeProgress(rawDefault), progress);
+
+  const rich = createDefaultProgress();
+  rich.pendingChests = ['basic', 'rare', 'legendary'];
+  rich.unlockedSkins.avanguard = ['default', 'camo', 'neon'];
+  rich.unlockedSkins.inferno = ['default', 'neon'];
+  rich.unlockedSkins.titan = ['default', 'golden'];
+  rich.selectedSkins.avanguard = 'neon';
+  rich.selectedSkins.titan = 'golden';
+  rich.adChestsClaimedToday = 2;
+  rich.adChestDate = '2026-12-22';
+  rich.pityCounter = 3;
+
+  const rawRich = JSON.parse(serializeProgress(rich, 2));
+  assert.equal(rawRich.pendingChests, 'brl');
+  assert.deepEqual(rawRich.unlockedSkins, { avanguard: 3, inferno: 2, titan: 4 });
+  assert.deepEqual(rawRich.selectedSkins, { avanguard: 2, titan: 3 });
+  assert.equal(rawRich.adChestsClaimedToday, 2);
+  assert.equal(rawRich.adChestDate, '2026-12-22');
+  assert.equal(rawRich.pityCounter, 3);
+  assert.equal('lastFreeChestAt' in rawRich, false);
+  assert.equal('freeChestBattles' in rawRich, false);
+  assert.deepEqual(normalizeProgress(rawRich), normalizeProgress(rich));
+  assert.deepEqual(parseProgress(JSON.stringify(rawRich)), normalizeProgress(rich));
+
+  // Legacy-поля бесплатного сундука в JSON не пишутся, но normalize их по-прежнему читает.
+  const legacy = { ...rich, lastFreeChestAt: 999, freeChestBattles: 2 };
+  const rawLegacy = JSON.parse(serializeProgress(legacy, 3));
+  assert.equal('lastFreeChestAt' in rawLegacy, false);
+  assert.equal('freeChestBattles' in rawLegacy, false);
+  const parsedLegacy = normalizeProgress(rawLegacy);
+  assert.equal(parsedLegacy.lastFreeChestAt, 0);
+  assert.equal(parsedLegacy.freeChestBattles, 0);
 });

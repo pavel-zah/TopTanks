@@ -38,13 +38,6 @@ export interface DailyMissionTemplate {
   reward: MissionReward;
 }
 
-/** Награда бонусного сундука за все 3 выполненные миссии дня (без XP/уровней). */
-export interface DailyBonusChestReward {
-  coins: number;
-  parts: number;
-  gems: number;
-}
-
 /** Награды категорий строго по ТЗ (extra.md §2). */
 export const MISSION_CATEGORY_REWARDS: Readonly<Record<MissionCategory, MissionReward>> = {
   A: { coins: 150, xp: 20 },
@@ -329,18 +322,6 @@ export const DAILY_MISSION_TEMPLATES: readonly DailyMissionTemplate[] = [
     reward: { ...MISSION_CATEGORY_REWARDS.C },
   },
 ];
-
-/**
- * Награда ежедневного бонусного сундука за все 3 выполненные миссии:
- * 500 монет + 20 шестерёнок + 10 кристаллов (без XP/уровней).
- * Сопоставимо с суммой наград трёх миссий (750 монет + 10 шестерёнок + 5 кристаллов)
- * и даёт ровно половину стоимости эпического сундука в кристаллах.
- */
-export const DAILY_BONUS_CHEST_REWARD: Readonly<DailyBonusChestReward> = {
-  coins: 500,
-  parts: 20,
-  gems: 10,
-};
 
 /** Проверяет, является ли значение каноническим id ежедневной миссии. */
 export function isMissionId(value: unknown): value is MissionId {

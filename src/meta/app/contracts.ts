@@ -3,7 +3,12 @@
 
 import type { PvpMatchConfig } from '../../game/pvpConfig.ts';
 import type { MetaStore } from '../store/MetaStore.ts';
-import type { BattleRewardSummary, ChestKind } from '../types.ts';
+import type {
+  BattleRewardSummary,
+  ChestOpenResult,
+  ChestSource,
+  ChestTier,
+} from '../types.ts';
 
 /** Идентификаторы экранов мета-меню, доступных роутеру MetaApp. */
 export type ScreenId =
@@ -46,8 +51,10 @@ export interface ScreenContext {
   startPvpBattle(config: PvpMatchConfig): void;
   /** HTML-модалка настроек поверх текущего экрана. */
   openSettings(): void;
-  /** store.openChest(kind) + анимация сундука через LootFlow ('chest'). */
-  showChestFlow(kind: ChestKind): void;
+  /** Открывает сундук тира (выдача/покупка/реклама) и показывает Starr-Drop в LootFlow. */
+  showChestFlow(tier: ChestTier, options?: ChestFlowOptions): void;
+  /** Снимает первый сундук из очереди pendingChests и открывает его в LootFlow. */
+  openPendingChest(): void;
   /** Краткое всплывающее уведомление через общий ToastManager приложения. */
   toast(message: string): void;
 }
@@ -71,11 +78,26 @@ export type LootFlowMode = 'battle-win' | 'battle-lose' | 'chest';
 /** Действие пользователя в Loot Flow, которое обрабатывает MetaApp. */
 export type LootAction = 'next' | 'retry' | 'menu' | 'close';
 
+/** Способ оплаты/выдачи сундука при открытии через showChestFlow. */
+export type ChestOpenPayment = 'grant' | 'pending' | 'coins' | 'gems' | 'ad';
+
+export interface ChestFlowOptions {
+  /** По умолчанию 'grant' — выдать сундук тира и открыть его. */
+  payment?: ChestOpenPayment;
+  source?: ChestSource;
+  onDone?: () => void;
+  onError?: () => void;
+  onOpened?: () => void;
+}
+
 /** Опции, которые MetaApp передаёт в openLootFlow (S7 реализует LootFlow.ts). */
 export interface LootFlowOptions {
   mode: LootFlowMode;
-  kind: ChestKind;
   summary?: BattleRewardSummary;
+  /** Уже открытый сундук (награды начислены в store). */
+  chestResult?: ChestOpenResult;
+  /** Победа над боссом кампании: на экране победы доступна кнопка «ПОДЕЛИТЬСЯ». */
+  bossVictory?: boolean;
   ctx: { store: MetaStore };
   onAction(action: LootAction): void;
 }

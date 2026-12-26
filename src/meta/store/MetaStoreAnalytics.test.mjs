@@ -139,8 +139,8 @@ test('MetaStore: мета-события уходят после успешны�
   await withVkAnalytics(async (calls) => {
     const { store } = await createReadyStore();
 
-    assert.ok(store.openChest('battle'));
-    assert.equal(store.openChest('map'), null); // no-op не должен ничего слать
+    assert.ok(store.openChestTier('basic', 'battle'));
+    assert.equal(store.openChestTier('bogus', 'battle'), null); // no-op не должен ничего слать
     assert.equal(store.upgradeTank('avanguard'), true);
     assert.equal(store.upgradeTank('cryo'), false);
     assert.equal(store.upgradeWeapon('avanguard', 'bazooka'), true);
@@ -171,7 +171,9 @@ test('MetaStore: мета-события уходят после успешны�
     store.selectWeapon('cryo', 'ice_shell');
     await waitForAsyncWork();
 
-    assert.deepEqual(eventsOf(calls, 'chest_opened').map((c) => c.params), [{ kind: 'battle' }]);
+    assert.deepEqual(eventsOf(calls, 'chest_opened').map((c) => c.params), [
+      { tier: 'basic', source: 'battle', upgraded: false, pity: false },
+    ]);
     assert.deepEqual(eventsOf(calls, 'tank_upgraded').map((c) => c.params), [
       { tankId: 'avanguard', level: 2 },
     ]);

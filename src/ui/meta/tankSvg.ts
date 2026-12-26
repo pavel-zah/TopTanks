@@ -1,16 +1,22 @@
-// Inline-SVG силуэты 5 танков мета-игры (Tank Stars style) и золотой скин.
+// Inline-SVG силуэты 5 танков мета-игры (Tank Stars style) и 4 скина (Спринт L4).
 // Без внешних ассетов: объём рисуется градиентами, гранями и бликами, id уникальны на вызов.
 // Для 2.5D-рига Ангара (src/ui/TankDisplayRig.ts) каждый танк разбит на слои:
 // shadow / tracks / hull / turretBack / barrel / turretFront; tankSvg собирает их обратно.
 
 import { tr } from '../../i18n.ts';
 import { getTankConfig } from '../../meta/config/tanks.ts';
-import { TANK_IDS, type TankId } from '../../meta/types';
+import { getSkinDef } from '../../meta/lootConfig.ts';
+import { TANK_IDS, type SkinId, type TankId } from '../../meta/types.ts';
+
+export type TankSkinId = SkinId;
 
 export interface TankSvgOptions {
   width?: number;
   height?: number;
+  /** Обратная совместимость: true → скин 'golden', если skin не задан. */
   golden?: boolean;
+  /** Выбранный скин танка (приоритетнее golden). */
+  skin?: SkinId;
   className?: string;
 }
 
@@ -57,11 +63,13 @@ export interface TankRigGeometry {
 
 export interface TankLayerSet {
   tankId: TankId;
+  skin: SkinId;
+  /** Совместимость: true для скина 'golden'. */
   golden: boolean;
   defs: string;
   layers: TankLayerMarkup;
   geometry: TankRigGeometry;
-  /** Золотые искры скина (пустая строка для обычной палитры). */
+  /** Декор-оверлей скина (золотые искры; пустая строка для остальных). */
   sparkles: string;
 }
 
@@ -193,6 +201,63 @@ const GOLDEN_PALETTE: TankPalette = {
   trackDark: '#2e1c05',
   glow: '#fff7cc',
 };
+
+// Камуфляж: оливково-зелёная гамма, поверх слоёв — полупрозрачные полосы/пятна.
+const CAMO_PALETTE: TankPalette = {
+  light: '#dcecb8',
+  main: '#5f7f2a',
+  dark: '#3f5a1a',
+  deep: '#24350d',
+  highlight: '#f1f8dd',
+  accent: '#c2a35a',
+  accentDark: '#7a5c1e',
+  metalLight: '#d6d5bf',
+  metal: '#8a8f72',
+  metalDark: '#4b5238',
+  trackLight: '#5a5a3c',
+  track: '#33341f',
+  trackDark: '#1b1c0f',
+  glow: '#a3e635',
+};
+
+// Кибер-неон: тёмный индиговый корпус и яркие cyan/magenta-акценты (декор + glow-фильтр).
+const NEON_PALETTE: TankPalette = {
+  light: '#a5f3fc',
+  main: '#312e81',
+  dark: '#1e1b4b',
+  deep: '#0f0a2e',
+  highlight: '#e0e7ff',
+  accent: '#22d3ee',
+  accentDark: '#c026d3',
+  metalLight: '#c4b5fd',
+  metal: '#7c3aed',
+  metalDark: '#3b0764',
+  trackLight: '#4c1d95',
+  track: '#231a5c',
+  trackDark: '#0b0820',
+  glow: '#f0abfc',
+};
+
+/** Нормализует скин; неизвестный безопасно падает в 'default' (или 'golden' по флагу). */
+function resolveSkinId(skin: SkinId | undefined, golden = false): SkinId {
+  if (skin === 'default' || skin === 'camo' || skin === 'neon' || skin === 'golden') {
+    return skin;
+  }
+  return golden ? 'golden' : 'default';
+}
+
+function getSkinPalette(skin: SkinId, tankId: TankId): TankPalette {
+  switch (skin) {
+    case 'golden':
+      return GOLDEN_PALETTE;
+    case 'camo':
+      return CAMO_PALETTE;
+    case 'neon':
+      return NEON_PALETTE;
+    default:
+      return TANK_PALETTES[tankId];
+  }
+}
 
 let tankUidSeq = 0;
 
@@ -928,6 +993,132 @@ function sparklesSvg(): string {
   </g>`;
 }
 
+// Полупрозрачные камуфляжные полосы/пятна поверх hull/turretFront/barrel.
+function camoDecorHullSvg(): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--camo" pointer-events="none">
+    <path d="M24 56 L54 48 L68 51 L44 63 Z" fill="#1a2e05" opacity="0.35"/>
+    <path d="M76 48 L104 46 L116 50 L90 56 Z" fill="#1a2e05" opacity="0.32"/>
+    <path d="M112 58 L140 52 L148 59 L124 65 Z" fill="#1a2e05" opacity="0.32"/>
+    <path d="M34 46 L56 42 L64 46 L44 50 Z" fill="#d6c68a" opacity="0.22"/>
+    <path d="M86 58 L122 52 L132 57 L100 64 Z" fill="#d6c68a" opacity="0.2"/>
+  </g>`;
+}
+
+function camoTurretSvg(): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--camo" pointer-events="none">
+    <path d="M68 32 L84 29 L94 33 L78 37 Z" fill="#1a2e05" opacity="0.32"/>
+    <path d="M84 36 L100 33 L104 37 L88 40 Z" fill="#d6c68a" opacity="0.2"/>
+  </g>`;
+}
+
+function camoBarrelSvg(): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--camo" pointer-events="none">
+    <path d="M118 28 L130 26.6 L136 29 L124 31.4 Z" fill="#1a2e05" opacity="0.34"/>
+    <path d="M126 32 L140 29.6 L144 31.6 L130 34 Z" fill="#d6c68a" opacity="0.2"/>
+  </g>`;
+}
+
+// Неоновые светящиеся линии на корпусе/башне/стволе + glow-фильтр с уникальным id.
+function neonDefsSvg(uid: string): string {
+  return `
+  <defs>
+    <filter id="${uid}-neon-glow" x="-30%" y="-40%" width="160%" height="180%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.2" result="neonBlur"/>
+      <feMerge>
+        <feMergeNode in="neonBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>`;
+}
+
+function neonHullSvg(uid: string): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--neon" pointer-events="none">
+    <g filter="url(#${uid}-neon-glow)" fill="none" stroke-linecap="round">
+      <path d="M28 55 H132" stroke="#22d3ee" stroke-width="3" opacity="0.75"/>
+      <path d="M42 63 H120" stroke="#f0abfc" stroke-width="2.4" opacity="0.7"/>
+      <path d="M62 48 H110" stroke="#22d3ee" stroke-width="1.8" opacity="0.5"/>
+    </g>
+    <g fill="none" stroke-linecap="round">
+      <path d="M28 55 H132" stroke="#a5f3fc" stroke-width="1.2" opacity="0.95"/>
+      <path d="M42 63 H120" stroke="#fdf4ff" stroke-width="1" opacity="0.9"/>
+    </g>
+  </g>`;
+}
+
+function neonTurretSvg(uid: string): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--neon" pointer-events="none">
+    <g filter="url(#${uid}-neon-glow)" fill="none" stroke-linecap="round">
+      <path d="M66 34 H102" stroke="#f0abfc" stroke-width="2.4" opacity="0.72"/>
+      <path d="M74 38 H94" stroke="#22d3ee" stroke-width="1.8" opacity="0.65"/>
+    </g>
+    <path d="M66 34 H102" fill="none" stroke="#fdf4ff" stroke-width="1" stroke-linecap="round" opacity="0.9"/>
+  </g>`;
+}
+
+function neonBarrelSvg(uid: string): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--neon" pointer-events="none">
+    <path d="M116 31.6 H138" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.55" filter="url(#${uid}-neon-glow)"/>
+    <path d="M116 31.6 H138" fill="none" stroke="#a5f3fc" stroke-width="1.4" stroke-linecap="round" opacity="0.95"/>
+  </g>`;
+}
+
+// Золотая корона-декор поверх башни (искры добавляются в TankLayerSet.sparkles).
+function goldenCrownSvg(): string {
+  return `
+  <g class="tt-tank-decor tt-tank-decor--golden" pointer-events="none">
+    <path d="M102 15 L100 6 L107 10 L112 3.4 L117 10 L124 6 L122 15 Z" fill="#fbbf24" stroke="#92400e" stroke-width="0.9" stroke-linejoin="round"/>
+    <path d="M102 15 L100 6 L107 10 L112 3.4 L117 10 L124 6 L122 15 Z" fill="none" stroke="#fde68a" stroke-width="0.6" stroke-linejoin="round" opacity="0.9"/>
+    <rect x="101.4" y="14.6" width="21.2" height="3.2" rx="1.1" fill="#f59e0b" stroke="#92400e" stroke-width="0.6"/>
+    <circle cx="112" cy="3.4" r="1.5" fill="#fff7cc"/>
+    <circle cx="100" cy="6" r="1.1" fill="#fef3c7"/>
+    <circle cx="124" cy="6" r="1.1" fill="#fef3c7"/>
+    <path d="M106.4 11.4 L112 5.6 L110.2 11.4 Z" fill="#fde68a" opacity="0.75"/>
+  </g>`;
+}
+
+interface SkinDecorMarkup {
+  defs: string;
+  hull: string;
+  turretFront: string;
+  barrel: string;
+}
+
+/** Пост-обработка слоёв: добавляет декор выбранного скина без изменения рисователей. */
+function buildSkinDecor(skin: SkinId, uid: string): SkinDecorMarkup {
+  switch (skin) {
+    case 'camo':
+      return {
+        defs: '',
+        hull: camoDecorHullSvg(),
+        turretFront: camoTurretSvg(),
+        barrel: camoBarrelSvg(),
+      };
+    case 'neon':
+      return {
+        defs: neonDefsSvg(uid),
+        hull: neonHullSvg(uid),
+        turretFront: neonTurretSvg(uid),
+        barrel: neonBarrelSvg(uid),
+      };
+    case 'golden':
+      return {
+        defs: '',
+        hull: '',
+        turretFront: goldenCrownSvg(),
+        barrel: '',
+      };
+    default:
+      return { defs: '', hull: '', turretFront: '', barrel: '' };
+  }
+}
+
 /**
  * Собирает разбитые по слоям SVG-фрагменты танка с уникальными id градиентов.
  * Используется 2.5D-ригом Ангара; tankSvg() склеивает те же слои в обратном порядке
@@ -935,24 +1126,33 @@ function sparklesSvg(): string {
  */
 export function buildTankLayers(
   tankId: string,
-  golden: boolean,
+  skin: SkinId,
   uid: string,
   opts: BuildTankLayersOptions = {},
 ): TankLayerSet {
   const resolvedId = resolveTankId(tankId);
-  const palette = golden ? GOLDEN_PALETTE : TANK_PALETTES[resolvedId];
+  const resolvedSkin = resolveSkinId(skin);
+  const palette = getSkinPalette(resolvedSkin, resolvedId);
   const raw = TANK_DATA_DRAWERS[resolvedId](palette, uid);
-  const barrel = raw.layers.barrel.replace(
-    MUZZLE_SLOT,
-    opts.muzzleFlash === true ? muzzleFlashMarkup(palette, raw.muzzle) : '',
-  );
+  const decor = buildSkinDecor(resolvedSkin, uid);
+  const barrel =
+    raw.layers.barrel.replace(
+      MUZZLE_SLOT,
+      opts.muzzleFlash === true ? muzzleFlashMarkup(palette, raw.muzzle) : '',
+    ) + decor.barrel;
   return {
     tankId: resolvedId,
-    golden,
-    defs: raw.defs,
-    layers: { ...raw.layers, barrel },
+    skin: resolvedSkin,
+    golden: resolvedSkin === 'golden',
+    defs: raw.defs + decor.defs,
+    layers: {
+      ...raw.layers,
+      hull: raw.layers.hull + decor.hull,
+      turretFront: raw.layers.turretFront + decor.turretFront,
+      barrel,
+    },
     geometry: raw.geometry,
-    sparkles: golden ? sparklesSvg() : '',
+    sparkles: resolvedSkin === 'golden' ? sparklesSvg() : '',
   };
 }
 
@@ -980,15 +1180,16 @@ function formatSize(value: number): string {
 /**
  * Возвращает inline-SVG танка по каноническому id (avanguard/cryo/inferno/titan/groza).
  * Неизвестный id безопасно отображается как Авангард (fallback).
- * golden=true перекрашивает танк в золотой скин, сохраняя силуэт.
+ * skin выбирает палитру и декор (default/camo/neon/golden); golden=true — совместимость.
  */
 export function tankSvg(tankId: string, opts: TankSvgOptions = {}): SVGElement {
   const known = (TANK_IDS as readonly string[]).includes(tankId);
-  const golden = opts.golden === true;
+  const skin = resolveSkinId(opts.skin, opts.golden === true);
   const uid = nextTankUid();
-  const set = buildTankLayers(tankId, golden, uid);
+  const set = buildTankLayers(tankId, skin, uid);
   const width = resolveWidth(opts);
   const height = resolveHeight(opts, width);
+  const skinName = set.skin !== 'default' ? getSkinDef(set.skin)?.name : undefined;
 
   // Порядок слоёв как в исходной отрисовке: ствол под башней, у РСЗО — поверх неё.
   const order: readonly TankLayerKey[] = set.geometry.barrelOverTurret
@@ -1003,17 +1204,19 @@ export function tankSvg(tankId: string, opts: TankSvgOptions = {}): SVGElement {
   svg.setAttribute('role', 'img');
   svg.setAttribute(
     'aria-label',
-    `${getTankDisplayName(set.tankId)}${golden ? tr(' (золотой скин)', ' (golden skin)') : ''}`,
+    `${getTankDisplayName(set.tankId)}${skinName ? ` (${skinName})` : ''}`,
   );
   const classes = [
     'tt-tank-svg',
     `tt-tank-svg--${set.tankId}`,
+    `tt-tank-svg--skin-${set.skin}`,
     known ? '' : 'tt-tank-svg--fallback',
     opts.className ?? '',
   ].filter(Boolean);
   svg.setAttribute('class', classes.join(' '));
   svg.setAttribute('data-tank', set.tankId);
-  if (golden) {
+  svg.setAttribute('data-skin', set.skin);
+  if (set.golden) {
     svg.setAttribute('data-golden', 'true');
   }
   svg.innerHTML = `${set.defs}${body}${set.sparkles}`;

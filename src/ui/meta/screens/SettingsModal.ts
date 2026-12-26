@@ -4,6 +4,7 @@
 
 import { createButton3D, createModal, el } from '../index';
 import { tr } from '../../../i18n.ts';
+import { addToFavorites, showInviteBox } from '../../../platform/vkPlatform.ts';
 import type { ScreenContext, ScreenHandle } from '../../../meta/app/contracts';
 import type { GameSettings, Language } from '../../../meta/types.ts';
 
@@ -247,6 +248,22 @@ const SETTINGS_CSS = `
 }
 .tt-settings__danger .tt-btn,
 .tt-settings__footer--sticky .tt-btn { width: 100%; }
+.tt-settings__vk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.tt-settings__vk-actions .tt-btn {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 19px;
+  line-height: 1.1;
+  white-space: normal;
+}
 .tt-settings__footer--sticky {
   position: sticky;
   bottom: 0;
@@ -305,6 +322,12 @@ const SETTINGS_CSS = `
     padding-right: 14px;
     font-size: 20px;
   }
+  .tt-settings__vk-actions .tt-btn {
+    flex-basis: 100%;
+    min-height: 52px;
+    padding: 10px 14px;
+    font-size: 19px;
+  }
 }
 
 @media (max-height: 460px) {
@@ -318,6 +341,7 @@ const SETTINGS_CSS = `
   .tt-settings__danger-text { font-size: 16px; }
   .tt-settings__status { min-height: 22px; font-size: 16px; }
   .tt-settings .tt-btn { min-height: 58px; font-size: 20px; }
+  .tt-settings__vk-actions .tt-btn { min-height: 48px; font-size: 18px; }
   .tt-settings__footer--sticky { padding-top: 8px; }
   .tt-settings-modal .tt-modal__close { width: 44px; height: 44px; }
   .tt-settings-modal .tt-modal__close svg { width: 20px; height: 20px; }
@@ -500,6 +524,47 @@ export function openSettingsModal(
     el('div', { className: 'tt-settings__toggles' }, vibrationRow.row, shakeRow.row),
   );
 
+  const favoriteButton = createButton3D({
+    label: tr('ДОБАВИТЬ В ИЗБРАННОЕ', 'ADD TO FAVORITES'),
+    scheme: 'blue',
+    size: 'sm',
+    icon: 'star',
+    className: 'tt-settings__favorite-btn',
+    onClick: () => {
+      if (closed || destroyed) {
+        return;
+      }
+      void addToFavorites();
+    },
+  });
+  const inviteButton = createButton3D({
+    label: tr('ПРИГЛАСИТЬ ДРУГА', 'INVITE FRIEND'),
+    scheme: 'blue',
+    size: 'sm',
+    icon: 'profile',
+    className: 'tt-settings__invite-btn',
+    onClick: () => {
+      if (closed || destroyed) {
+        return;
+      }
+      void showInviteBox();
+    },
+  });
+  const vkSection = el(
+    'section',
+    { className: 'tt-settings__section' },
+    el('h3', {
+      className: 'tt-settings__section-title',
+      text: tr('ВКонтакте', 'VKontakte'),
+    }),
+    el(
+      'div',
+      { className: 'tt-settings__vk-actions' },
+      favoriteButton.element,
+      inviteButton.element,
+    ),
+  );
+
   const statusEl = el('p', {
     className: 'tt-settings__status',
     attrs: { role: 'status', 'aria-live': 'polite' },
@@ -532,7 +597,7 @@ export function openSettingsModal(
     statusEl,
   );
 
-  content.append(soundSection, generalSection, dangerSection);
+  content.append(soundSection, generalSection, vkSection, dangerSection);
 
   const modalHandle = createModal({
     title: tr('Настройки', 'Settings'),
@@ -699,6 +764,8 @@ export function openSettingsModal(
     soundRow.input.removeEventListener('change', handleSoundChange);
     backButton.destroy();
     resetButton.destroy();
+    favoriteButton.destroy();
+    inviteButton.destroy();
     void store.flushSettings().catch((error) => {
       console.error('[SettingsModal] flushSettings failed', error);
     });

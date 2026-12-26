@@ -23,12 +23,14 @@ import {
   getWeaponLevel,
 } from '../meta/logic/progression.ts';
 import { getEquippedBoosterIds, isHangarWeaponUnlocked } from '../meta/logic/selectors.ts';
+import { getSelectedSkinId, isSkinUnlocked } from '../meta/logic/skins.ts';
 import type {
   BattleModifiers,
   BoosterId,
   CaptainId,
   GameProgress,
   SkillId,
+  SkinId,
   TankId,
 } from '../meta/types.ts';
 import { SKILL_IDS, TANK_IDS } from '../meta/types.ts';
@@ -154,6 +156,8 @@ export interface BattleLoadout {
   tankTitle: string;
   /** Вариант спрайта корпуса/башни/ствола в SpriteFactory (5 танков). */
   tankSpriteVariant: TankId;
+  /** Выбранный скин танка для боя (Спринт L1). */
+  tankSkinId: SkinId;
   tankConfig: TankConfig;
   stats: BattleLoadoutStats;
   modifiers: BattleModifiers;
@@ -181,6 +185,8 @@ export interface BuildBattleLoadoutOptions {
   activeBoosterIds?: readonly string[];
   /** Готовые модификаторы запроса (battleBridge передаёт нормализованный снимок). */
   modifiers?: BattleModifiers;
+  /** Явный скин танка (используется, если он открыт; иначе выбранный из прогресса). */
+  skinId?: SkinId;
 }
 
 function finiteOr(value: number, fallback: number): number {
@@ -425,6 +431,10 @@ export function buildBattleLoadout(
   }
 
   const activeBoosters = resolveActiveBoosters(progress, options.activeBoosterIds);
+  const tankSkinId: SkinId =
+    options.skinId && isSkinUnlocked(progressForTank, tankId, options.skinId)
+      ? options.skinId
+      : getSelectedSkinId(progressForTank, tankId);
 
   const skills = {} as Record<SkillId, number>;
   for (const skillId of SKILL_IDS) {
@@ -451,6 +461,7 @@ export function buildBattleLoadout(
     tankName: tankConfig.name,
     tankTitle: tankConfig.title,
     tankSpriteVariant: tankConfig.id as TankId,
+    tankSkinId,
     tankConfig,
     stats,
     modifiers,

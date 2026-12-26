@@ -16,6 +16,7 @@ import type {
   TankId,
   TankProgress,
 } from './types.ts';
+import { getDefaultSelectedSkins, getDefaultUnlockedSkins } from './lootConfig.ts';
 
 export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.7,
@@ -112,6 +113,8 @@ export function createDefaultProgress(): GameProgress {
     tutorialCompleted: false,
     // Промо-ролик показывается один раз перед первым боем.
     promoSeen: false,
+    // Предложение добавить игру в избранное пока не показывалось.
+    favoritePrompted: false,
     selectedTankId: 'avanguard',
     selectedWeaponId: 'bazooka',
     tanks,
@@ -122,6 +125,12 @@ export function createDefaultProgress(): GameProgress {
       battlesSinceRefresh: 0,
       cards: [],
     },
+    pendingChests: [],
+    adChestsClaimedToday: 0,
+    adChestDate: '',
+    pityCounter: 0,
+    unlockedSkins: getDefaultUnlockedSkins(),
+    selectedSkins: getDefaultSelectedSkins(),
     meta: createDefaultMetaExpansion(),
   };
 }

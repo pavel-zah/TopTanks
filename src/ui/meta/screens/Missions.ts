@@ -21,13 +21,10 @@ import type {
 } from '../index';
 import type { ScreenContext, ScreenHandle, ScreenMount } from '../../../meta/app/contracts';
 import {
-  CHESTS,
+  CHEST_TIER_CONFIGS,
   LOGIN_CALENDAR_DAYS,
-  getAvatarDef,
   getBoosterDef,
   getCalendarReward,
-  getMetaWeapon,
-  getTankConfig,
 } from '../../../meta/config/index.ts';
 import type { CalendarReward } from '../../../meta/config/index.ts';
 import { getLoginCalendarState } from '../../../meta/logic/loginCalendar.ts';
@@ -35,9 +32,9 @@ import type { LoginCalendarState } from '../../../meta/logic/loginCalendar.ts';
 import { DAILY_MISSIONS_COUNT, isDailyBonusReady } from '../../../meta/logic/missions.ts';
 import type { DailyMissionStatus } from '../../../meta/logic/missions.ts';
 import { getDailyMissionsSummary } from '../../../meta/logic/selectors.ts';
-import { DAILY_BONUS_CHEST_REWARD, getDailyMissionTemplate } from '../../../meta/missionsConfig.ts';
+import { getDailyMissionTemplate } from '../../../meta/missionsConfig.ts';
 import type { MissionCategory } from '../../../meta/missionsConfig.ts';
-import type { DailyMissionState, GameProgress, LootCard } from '../../../meta/types.ts';
+import type { ChestTier, DailyMissionState, GameProgress } from '../../../meta/types.ts';
 import { tr } from '../../../i18n.ts';
 
 const STYLE_ID = 'tt-s7-missions-styles';
@@ -62,8 +59,18 @@ const CALENDAR_VALUE_ICON_SIZE = 24;
 const CHIP_ICON_SIZE = 22;
 const COUNT_ICON_SIZE = 22;
 const STATE_ICON_SIZE = 24;
-const CALENDAR_LOOT_ICON_SIZE = 20;
 const WIDE_CALENDAR_DAY = 7;
+
+const CHEST_TIER_ICONS: Readonly<Record<ChestTier, IconName>> = {
+  basic: 'chest',
+  rare: 'chest-heroic',
+  epic: 'chest-epic',
+  legendary: 'chest-legendary',
+};
+
+function getChestTierIcon(tier: ChestTier): IconName {
+  return CHEST_TIER_ICONS[tier] ?? 'chest';
+}
 const CURRENCY_KINDS: readonly CurrencyKind[] = ['coins', 'parts', 'gems'];
 const FLY_ICON_COUNT_SINGLE = 6;
 const FLY_ICON_COUNT_MULTI = 5;
@@ -274,6 +281,7 @@ const MISSIONS_CSS = `
 .tt-mis-screen .tt-mis-chip--parts { background: rgba(51, 65, 85, 0.85); color: #ffffff; }
 .tt-mis-screen .tt-mis-chip--gems { background: rgba(157, 23, 77, 0.65); color: #ffffff; }
 .tt-mis-screen .tt-mis-chip--xp { background: rgba(120, 80, 10, 0.65); color: #ffffff; }
+.tt-mis-screen .tt-mis-chip--chest { background: rgba(63, 98, 18, 0.75); color: #ffffff; }
 
 /* --- Бонусный сундук 3/3 --------------------------------------------------- */
 
@@ -1046,30 +1054,6 @@ interface RewardAmounts {
   readonly xp?: number;
 }
 
-function createRewardChips(reward: RewardAmounts): HTMLElement[] {
-  const chips: HTMLElement[] = [];
-  for (const meta of REWARD_CHIP_META) {
-    const amount = reward[meta.key] ?? 0;
-    if (!Number.isFinite(amount) || amount <= 0) {
-      continue;
-    }
-    const text = `+${formatNumber(amount)}${meta.suffix}`;
-    const title = `${tr(meta.titleRu, meta.titleEn)}: ${text}`;
-    chips.push(
-      el(
-        'span',
-        {
-          className: `tt-mis-chip tt-mis-chip--${meta.key}`,
-          attrs: { 'aria-label': title, title },
-        },
-        icon(meta.icon, CHIP_ICON_SIZE),
-        el('span', { text }),
-      ),
-    );
-  }
-  return chips;
-}
-
 interface PrimaryRewardVisual {
   icon: IconName;
   text: string;
@@ -1094,11 +1078,12 @@ interface CalendarTileVisual {
 
 /** Крупная иконка и цифра/значение плитки календаря без мелких подписей. */
 function getCalendarTileVisual(reward: CalendarReward): CalendarTileVisual {
-  if (reward.chest) {
+  if (reward.chestTier) {
+    const chestIcon = getChestTierIcon(reward.chestTier);
     if (reward.gems && reward.gems > 0) {
-      return { icon: 'chest', value: `+${formatNumber(reward.gems)}`, valueIcon: 'gem' };
+      return { icon: chestIcon, value: `+${formatNumber(reward.gems)}`, valueIcon: 'gem' };
     }
-    return { icon: 'chest', value: 'x1', valueIcon: null };
+    return { icon: chestIcon, value: 'x1', valueIcon: null };
   }
   if (reward.boosters && reward.boosters.length > 0) {
     return { icon: 'gift', value: `x${reward.boosters.length}`, valueIcon: null };
@@ -1289,9 +1274,9 @@ function getCalendarRewardVisual(reward: CalendarReward): CalendarRewardVisual {
   let bonus: CalendarRewardBonus | null = null;
   let title = reward.label;
 
-  if (reward.chest) {
-    primaryIcon = 'chest';
-    label = CHESTS[reward.chest]?.name ?? reward.label;
+  if (reward.chestTier) {
+    primaryIcon = getChestTierIcon(reward.chestTier);
+    label = CHEST_TIER_CONFIGS[reward.chestTier]?.name ?? reward.label;
     if (reward.gems && reward.gems > 0) {
       const gemsText = `+${formatNumber(reward.gems)}`;
       bonus = {
@@ -1323,61 +1308,6 @@ function getCalendarRewardVisual(reward: CalendarReward): CalendarRewardVisual {
   return { icon: primaryIcon, label, bonus, title };
 }
 
-interface LootVisual {
-  icon: IconName;
-  text: string;
-  title: string;
-}
-
-function describeLootCard(card: LootCard): LootVisual {
-  switch (card.kind) {
-    case 'coins': {
-      const text = `+${formatNumber(card.amount)}`;
-      return { icon: 'coin', text, title: tr(`Монеты: ${text}`, `Coins: ${text}`) };
-    }
-    case 'parts': {
-      const text = `+${formatNumber(card.amount)}`;
-      return { icon: 'parts', text, title: tr(`Шестерёнки: ${text}`, `Gears: ${text}`) };
-    }
-    case 'tank_cards': {
-      const name = getTankConfig(card.tankId)?.name ?? card.tankId;
-      const amount = formatNumber(card.amount);
-      return {
-        icon: 'tank',
-        text: `${name} +${amount}`,
-        title: tr(
-          `Карточки танка «${name}»: +${amount}`,
-          `Tank cards "${name}": +${amount}`,
-        ),
-      };
-    }
-    case 'weapon_cards': {
-      const name = getMetaWeapon(card.weaponId)?.name ?? card.weaponId;
-      const amount = formatNumber(card.amount);
-      return {
-        icon: 'weapon',
-        text: `${name} +${amount}`,
-        title: tr(
-          `Карточки оружия «${name}»: +${amount}`,
-          `Weapon cards "${name}": +${amount}`,
-        ),
-      };
-    }
-    case 'avatar': {
-      const name = getAvatarDef(card.avatarId)?.name ?? card.avatarId;
-      return {
-        icon: 'crown',
-        text: name,
-        title: tr(`Новый аватар: ${name}`, `New avatar: ${name}`),
-      };
-    }
-    default: {
-      const label = tr('Награда', 'Reward');
-      return { icon: 'gift', text: label, title: label };
-    }
-  }
-}
-
 function buildCalendarDayAria(dayView: CalendarDayView): string {
   const visual = getCalendarRewardVisual(dayView.reward);
   if (dayView.status === 'available') {
@@ -1400,7 +1330,6 @@ function buildCalendarDayAria(dayView: CalendarDayView): string {
 
 interface CalendarClaimResult {
   label: string;
-  loot: readonly LootCard[];
 }
 
 export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): ScreenHandle => {
@@ -1630,7 +1559,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     ctx.toast(tr(`Награда получена: ${rewardText}`, `Reward claimed: ${rewardText}`));
   }
 
-  function handleClaimBonus(source?: Element | null): void {
+  function handleClaimBonus(): void {
     if (destroyed) {
       return;
     }
@@ -1638,15 +1567,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     if (!isDailyBonusReady(before)) {
       return;
     }
-    const origin = captureCenter(source);
     const ok = ctx.store.claimDailyBonusChest();
     if (!ok) {
       return;
     }
-    flyCurrencyGains(origin, before, ctx.store.getState().progress);
-    const reward = DAILY_BONUS_CHEST_REWARD;
-    const rewardText = formatRewardParts(reward.coins, reward.parts, reward.gems, 0);
-    ctx.toast(tr(`Сундук получен: ${rewardText}`, `Chest claimed: ${rewardText}`));
+    const chestName = CHEST_TIER_CONFIGS.rare.name;
+    ctx.toast(
+      tr(
+        `Сундук за 3/3 миссий получен: ${chestName}!`,
+        `Chest for 3/3 missions received: ${chestName}!`,
+      ),
+    );
+    ctx.openPendingChest();
   }
 
   function handleClaimCalendar(source?: Element | null): void {
@@ -1664,10 +1596,12 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     }
     flyCurrencyGains(origin, before, ctx.store.getState().progress);
     const label = res.reward?.label ?? tr('награда', 'reward');
-    const loot: readonly LootCard[] = res.loot && res.loot.length > 0 ? res.loot : [];
-    lastCalendarClaim = { label, loot };
+    lastCalendarClaim = { label };
     updateCalendarResult();
     ctx.toast(tr(`Получено: ${label}!`, `Claimed: ${label}!`));
+    if (res.chestTier) {
+      ctx.openPendingChest();
+    }
   }
 
   // --- Отрисовка -------------------------------------------------------------
@@ -1694,24 +1628,6 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         ),
       }),
     );
-    if (lastCalendarClaim.loot.length > 0) {
-      const list = el('div', { className: 'tt-mis-cal-result__list' });
-      for (const card of lastCalendarClaim.loot) {
-        const visual = describeLootCard(card);
-        list.append(
-          el(
-            'span',
-            {
-              className: 'tt-mis-cal-result__item',
-              attrs: { title: visual.title },
-            },
-            icon(visual.icon, CALENDAR_LOOT_ICON_SIZE),
-            el('span', { text: visual.text }),
-          ),
-        );
-      }
-      calendarResultEl.append(list);
-    }
   }
 
   function createMissionCard(mission: DailyMissionState, progress: GameProgress): HTMLElement {
@@ -1954,7 +1870,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
         size: 'md',
         icon: bonusReady ? 'gift' : undefined,
         disabled: !bonusReady,
-        onClick: () => handleClaimBonus(bonusButton.element),
+        onClick: () => handleClaimBonus(),
       });
       if (bonusReady) {
         const hint = tr(
@@ -1999,7 +1915,18 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
           el(
             'div',
             { className: 'tt-mis-bonus__rewards' },
-            ...createRewardChips(DAILY_BONUS_CHEST_REWARD),
+            el(
+              'span',
+              {
+                className: 'tt-mis-chip tt-mis-chip--chest',
+                attrs: {
+                  title: CHEST_TIER_CONFIGS.rare.name,
+                  'aria-label': CHEST_TIER_CONFIGS.rare.name,
+                },
+              },
+              icon(getChestTierIcon('rare'), CHIP_ICON_SIZE),
+              el('span', { text: CHEST_TIER_CONFIGS.rare.name }),
+            ),
           ),
         ),
         el(
@@ -2040,7 +1967,7 @@ export const mount: ScreenMount = (container: HTMLElement, ctx: ScreenContext): 
     if (dayView.day === WIDE_CALENDAR_DAY) {
       classes.push('tt-mis-cal-day--wide');
     }
-    if (dayView.reward.chest) {
+    if (dayView.reward.chestTier) {
       classes.push('tt-mis-cal-day--chest');
     }
     if (dayView.isToday) {

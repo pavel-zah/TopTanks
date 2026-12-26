@@ -12,7 +12,6 @@ import {
   LOGIN_CALENDAR_REWARDS,
   getCalendarReward,
 } from '../config/calendar.ts';
-import { applyChestLoot, generateChestLoot } from './rewards.ts';
 import { getLocalDateString } from './missions.ts';
 import { claimLoginReward, getLoginCalendarState } from './loginCalendar.ts';
 
@@ -72,7 +71,7 @@ test('calendar config: 7 дней строго по extra.md §6.1', () => {
   assert.equal(day1.coins, 200);
   assert.equal(day1.parts, undefined);
   assert.equal(day1.gems, undefined);
-  assert.equal(day1.chest, undefined);
+  assert.equal(day1.chestTier, undefined);
 
   const day2 = getCalendarReward(2);
   assert.equal(day2.parts, 15);
@@ -96,12 +95,12 @@ test('calendar config: 7 дней строго по extra.md §6.1', () => {
   assert.equal(getCalendarReward(5).gems, 10);
 
   const day6 = getCalendarReward(6);
-  assert.equal(day6.chest, 'heroic');
+  assert.equal(day6.chestTier, 'epic');
   assert.equal(day6.gems, undefined);
   assert.equal(day6.coins, undefined);
 
   const day7 = getCalendarReward(7);
-  assert.equal(day7.chest, 'epic');
+  assert.equal(day7.chestTier, 'legendary');
   assert.equal(day7.gems, 25);
 
   for (const day of [0, 8, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -190,7 +189,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   let state = getLoginCalendarState(progress, dayNow(1));
   assert.equal(state.dayToClaim, 1);
   assert.equal(state.canClaim, true);
-  let result = claimLoginReward(progress, dayNow(1), seededRng(101));
+  let result = claimLoginReward(progress, dayNow(1));
   assert.equal(result.ok, true);
   assert.deepEqual(result.reward, LOGIN_CALENDAR_REWARDS[0]);
   assert.equal(result.loot, undefined);
@@ -202,7 +201,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   progress = result.progress;
 
   // Повторный клейм в тот же день запрещён и не меняет ссылку.
-  const repeat = claimLoginReward(progress, localDay(2026, 1, 10, 23), seededRng(999));
+  const repeat = claimLoginReward(progress, localDay(2026, 1, 10, 23));
   assert.equal(repeat.ok, false);
   assert.equal(repeat.progress, progress);
   assert.equal(repeat.reward, undefined);
@@ -212,7 +211,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   // День 2: 15 шестерёнок.
   state = getLoginCalendarState(progress, dayNow(2));
   assert.equal(state.dayToClaim, 2);
-  result = claimLoginReward(progress, dayNow(2), seededRng(102));
+  result = claimLoginReward(progress, dayNow(2));
   assert.equal(result.ok, true);
   assert.equal(result.loot, undefined);
   assert.equal(result.progress.coins, 200);
@@ -223,7 +222,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   // День 3: 3 фиксированных бустера (по одному каждого).
   state = getLoginCalendarState(progress, dayNow(3));
   assert.equal(state.dayToClaim, 3);
-  result = claimLoginReward(progress, dayNow(3), seededRng(103));
+  result = claimLoginReward(progress, dayNow(3));
   assert.equal(result.ok, true);
   assert.equal(result.loot, undefined);
   assert.deepEqual(result.progress.meta.boostersInventory, {
@@ -235,7 +234,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   progress = result.progress;
 
   // День 4: 500 монет.
-  result = claimLoginReward(progress, dayNow(4), seededRng(104));
+  result = claimLoginReward(progress, dayNow(4));
   assert.equal(result.ok, true);
   assert.equal(result.loot, undefined);
   assert.equal(result.progress.coins, 700);
@@ -243,59 +242,41 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   progress = result.progress;
 
   // День 5: 10 кристаллов.
-  result = claimLoginReward(progress, dayNow(5), seededRng(105));
+  result = claimLoginReward(progress, dayNow(5));
   assert.equal(result.ok, true);
   assert.equal(result.loot, undefined);
   assert.equal(result.progress.gems, 10);
   assert.equal(result.progress.meta.loginStreakDay, 5);
   progress = result.progress;
 
-  // День 6: героический сундук без списания кристаллов, лут детерминирован rng.
+  // День 6: Эпический сундук (в очередь MetaStore), без списания кристаллов и без лута.
   state = getLoginCalendarState(progress, dayNow(6));
   assert.equal(state.dayToClaim, 6);
   const beforeDay6 = progress;
-  const expectedLoot6 = generateChestLoot('heroic', beforeDay6, seededRng(106));
-  result = claimLoginReward(beforeDay6, dayNow(6), seededRng(106));
+  result = claimLoginReward(beforeDay6, dayNow(6));
   assert.equal(result.ok, true);
-  assert.equal(result.reward.chest, 'heroic');
-  assert.equal(result.loot.length, 3);
-  assert.deepEqual(result.loot, expectedLoot6);
-  assert.equal(result.progress.gems, 10); // цена сундука не списана
-  assert.equal(result.progress.coins, beforeDay6.coins + expectedLoot6[0].amount);
-  const expectedProgress6 = applyChestLoot(beforeDay6, expectedLoot6);
-  assert.deepEqual(result.progress, {
-    ...expectedProgress6,
-    meta: {
-      ...expectedProgress6.meta,
-      loginStreakDay: 6,
-      lastLoginClaimDate: getLocalDateString(dayNow(6)),
-    },
-  });
+  assert.equal(result.reward.chestTier, 'epic');
+  assert.equal(result.loot, undefined);
+  assert.equal(result.progress.gems, 10);
+  assert.equal(result.progress.coins, beforeDay6.coins);
+  assert.equal(result.progress.meta.loginStreakDay, 6);
+  assert.equal(result.progress.meta.lastLoginClaimDate, getLocalDateString(dayNow(6)));
+  assert.deepEqual(result.progress.pendingChests, []);
   progress = result.progress;
 
-  // День 7: эпический сундук + 25 кристаллов (лут тоже без списания).
+  // День 7: Легендарный сундук + 25 кристаллов.
   state = getLoginCalendarState(progress, dayNow(7));
   assert.equal(state.dayToClaim, 7);
   const beforeDay7 = progress;
-  const withBonusGems = { ...beforeDay7, gems: beforeDay7.gems + 25 };
-  const expectedLoot7 = generateChestLoot('epic', withBonusGems, seededRng(107));
-  result = claimLoginReward(beforeDay7, dayNow(7), seededRng(107));
+  result = claimLoginReward(beforeDay7, dayNow(7));
   assert.equal(result.ok, true);
-  assert.equal(result.reward.chest, 'epic');
+  assert.equal(result.reward.chestTier, 'legendary');
   assert.equal(result.reward.gems, 25);
-  assert.equal(result.loot.length, 3);
-  assert.deepEqual(result.loot, expectedLoot7);
+  assert.equal(result.loot, undefined);
   assert.equal(result.progress.gems, beforeDay7.gems + 25);
+  assert.equal(result.progress.coins, beforeDay7.coins);
   assert.equal(result.progress.meta.loginStreakDay, 7);
-  const expectedProgress7 = applyChestLoot(withBonusGems, expectedLoot7);
-  assert.deepEqual(result.progress, {
-    ...expectedProgress7,
-    meta: {
-      ...expectedProgress7.meta,
-      loginStreakDay: 7,
-      lastLoginClaimDate: getLocalDateString(dayNow(7)),
-    },
-  });
+  assert.equal(result.progress.meta.lastLoginClaimDate, getLocalDateString(dayNow(7)));
   progress = result.progress;
 
   // В день получения 7-го дня повторно нельзя, dayToClaim уже указывает на день 1.
@@ -310,7 +291,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
   assert.equal(state.canClaim, true);
   assert.equal(state.isStreakBroken, false);
   const day8Base = freeze(progress);
-  const day8 = claimLoginReward(day8Base, dayNow(8), seededRng(108));
+  const day8 = claimLoginReward(day8Base, dayNow(8));
   assert.equal(day8.ok, true);
   assert.equal(day8.reward.day, 1);
   assert.equal(day8.progress.coins, day8Base.coins + 200);
@@ -320,7 +301,7 @@ test('claimLoginReward: дни 1..7 подряд, сундуки 6/7 через 
 
 test('claimLoginReward: пропуск дня сбрасывает стрик на день 1 и снова выдаёт 200 монет', () => {
   const day1 = freeze(progressWithLogin('2026-03-10', 1));
-  const claimedDay2 = claimLoginReward(day1, localDay(2026, 3, 11), seededRng(1));
+  const claimedDay2 = claimLoginReward(day1, localDay(2026, 3, 11));
   assert.equal(claimedDay2.ok, true);
   assert.equal(claimedDay2.reward.day, 2);
   assert.equal(claimedDay2.progress.meta.loginStreakDay, 2);
@@ -333,7 +314,7 @@ test('claimLoginReward: пропуск дня сбрасывает стрик н
   assert.equal(state.canClaim, true);
   assert.equal(state.isStreakBroken, true);
 
-  const claimed = claimLoginReward(base, localDay(2026, 3, 13), seededRng(2));
+  const claimed = claimLoginReward(base, localDay(2026, 3, 13));
   assert.equal(claimed.ok, true);
   assert.equal(claimed.reward.day, 1);
   assert.equal(claimed.progress.coins, base.coins + 200);
@@ -361,7 +342,7 @@ test('claimLoginReward: день 3 добавляет бустеры к суще
       },
     }),
   );
-  const result = claimLoginReward(base, localDay(2026, 4, 11), seededRng(5));
+  const result = claimLoginReward(base, localDay(2026, 4, 11));
   assert.equal(result.ok, true);
   assert.equal(result.reward.day, 3);
   assert.equal(result.progress.coins, 42);
@@ -384,7 +365,7 @@ test('claimLoginReward: локальная граница суток и отка
   const justAfterMidnight = localDay(2026, 5, 2, 0, 0);
   const base = freeze(createDefaultProgress());
 
-  const first = claimLoginReward(base, lateNight, seededRng(9));
+  const first = claimLoginReward(base, lateNight);
   assert.equal(first.ok, true);
   assert.equal(first.progress.meta.lastLoginClaimDate, '2026-05-01');
 
@@ -399,21 +380,26 @@ test('claimLoginReward: локальная граница суток и отка
   const rollbackState = getLoginCalendarState(first.progress, rollbackNow);
   assert.equal(rollbackState.canClaim, false);
   assert.equal(rollbackState.dayToClaim, 2);
-  const repeat = claimLoginReward(first.progress, rollbackNow, seededRng(10));
+  const repeat = claimLoginReward(first.progress, rollbackNow);
   assert.equal(repeat.ok, false);
   assert.equal(repeat.progress, first.progress);
 });
 
-test('claimLoginReward: лут сундука дня 6 детерминирован при одинаковом rng', () => {
-  const base = freeze(progressWithLogin('2026-06-05', 5));
-  const now = localDay(2026, 6, 6);
-  const first = claimLoginReward(base, now, seededRng(77));
-  const second = claimLoginReward(base, now, seededRng(77));
-  assert.equal(first.ok, true);
-  assert.equal(second.ok, true);
-  assert.deepEqual(first.loot, second.loot);
-  assert.deepEqual(first.progress, second.progress);
-  assert.equal(first.loot.length, 3);
-  assert.equal(base.coins, 0);
+test('claimLoginReward: день 6/7 не меняет валюты кроме бонусных кристаллов и не выдаёт лут', () => {
+  const base = freeze(progressWithLogin('2026-06-05', 5, { coins: 42, parts: 7, gems: 3 }));
+  const day6 = claimLoginReward(base, localDay(2026, 6, 6));
+  assert.equal(day6.ok, true);
+  assert.equal(day6.reward.chestTier, 'epic');
+  assert.equal(day6.progress.coins, 42);
+  assert.equal(day6.progress.parts, 7);
+  assert.equal(day6.progress.gems, 3);
+
+  const base7 = freeze(progressWithLogin('2026-06-06', 6, { coins: 42, parts: 7, gems: 3 }));
+  const day7 = claimLoginReward(base7, localDay(2026, 6, 7));
+  assert.equal(day7.ok, true);
+  assert.equal(day7.reward.chestTier, 'legendary');
+  assert.equal(day7.progress.coins, 42);
+  assert.equal(day7.progress.parts, 7);
+  assert.equal(day7.progress.gems, 28);
   assert.equal(base.meta.boostersInventory.armor_plate, undefined);
 });

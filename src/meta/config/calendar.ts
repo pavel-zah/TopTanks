@@ -3,14 +3,14 @@
 
 import { tr } from '../../i18n.ts';
 import { BOOSTER_IDS } from '../types.ts';
-import type { BoosterId, ChestKind } from '../types.ts';
+import type { BoosterId, ChestTier } from '../types.ts';
 
 /** Сколько дней в цикле календаря входа. */
 export const LOGIN_CALENDAR_DAYS = 7;
 
 /**
  * Награда одного дня календаря.
- * Валюты/бустеры начисляются напрямую, сундук (chest) — через generateChestLoot.
+ * Валюты/бустеры начисляются напрямую, сундук (chestTier) попадает в очередь pendingChests.
  */
 export interface CalendarReward {
   /** Номер дня в цикле 1..7. */
@@ -22,8 +22,8 @@ export interface CalendarReward {
   gems?: number;
   /** Фиксированные бустеры, выдаваемые по одному (день 3). */
   boosters?: readonly BoosterId[];
-  /** Тип наградного сундука (дни 6–7), лут генерируется без списания кристаллов. */
-  chest?: ChestKind;
+  /** Тир наградного сундука (дни 6–7): выдаётся в очередь сундуков. */
+  chestTier?: ChestTier;
 }
 
 const CALENDAR_DAY_3_BOOSTER_SET: ReadonlySet<BoosterId> = new Set<BoosterId>([
@@ -48,13 +48,19 @@ export const LOGIN_CALENDAR_REWARDS: readonly CalendarReward[] = [
   { day: 3, boosters: CALENDAR_DAY_3_BOOSTERS, get label() { return tr('3 бустера', '3 boosters'); } },
   { day: 4, coins: 500, get label() { return tr('500 монет', '500 coins'); } },
   { day: 5, gems: 10, get label() { return tr('10 кристаллов', '10 gems'); } },
-  { day: 6, chest: 'heroic', get label() { return tr('Героический сундук', 'Heroic Chest'); } },
+  {
+    day: 6,
+    chestTier: 'epic',
+    get label() {
+      return tr('Эпический сундук', 'Epic Chest');
+    },
+  },
   {
     day: 7,
-    chest: 'epic',
+    chestTier: 'legendary',
     gems: 25,
     get label() {
-      return tr('Эпический сундук + 25 кристаллов', 'Epic Chest + 25 Gems');
+      return tr('Легендарный сундук + 25 кристаллов', 'Legendary Chest + 25 Gems');
     },
   },
 ];

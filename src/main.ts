@@ -2,15 +2,16 @@ import './style.css';
 import { createBattleLauncher } from './meta/app/battleBridge.ts';
 import { setLocale } from './i18n.ts';
 import { createMetaApp } from './meta/app/MetaApp.ts';
-import { getStorageService } from './meta/storage/StorageService.ts';
+import { getVkStorageAdapter } from './meta/vkStorageAdapter.ts';
 import { MetaStore } from './meta/store/MetaStore.ts';
 import type { MetaStoreState } from './meta/store/MetaStore.ts';
 import { getPlatformAdapter } from './game/platform/PlatformAdapter';
 import { audio } from './game/view/AudioService';
-import { installVkLifecycle } from './platform/vkLifecycle.ts';
+import type { BattleLauncher } from './meta/types.ts';
+import { initVkPlatform } from './platform/vkPlatform.ts';
 import { installAppHeight, installAutoFullscreen } from './utils/fullscreen.ts';
 
-// Legacy-адаптер платформы (S1+ использует StorageService); оставлен для совместимости.
+// Legacy-адаптер платформы (платформенный слой ВК — platform/vkPlatform); оставлен для совместимости.
 const platform = getPlatformAdapter();
 void platform.init();
 
@@ -84,10 +85,35 @@ function resolveUiRoot(): HTMLElement {
 
 // Меню — стартовый экран; Phaser-игра создаётся лениво из battleBridge (S11).
 async function boot(): Promise<void> {
+  // Бой создаётся ниже, но хукам платформы нужен доступ к нему через замыкание.
+  let battle: BattleLauncher | null = null;
+
+  // Самый первый шаг запуска: VKWebAppInit и настройки окна/отступов до тяжёлой инициализации.
+  // Реклама и сворачивание окна глушат звук и ставят бой на фоновую паузу.
+  void initVkPlatform({
+    onHiddenChange: (hidden) => {
+      if (hidden) {
+        audio.setSuspended(true);
+        battle?.pauseForBackground();
+      } else {
+        audio.setSuspended(false);
+        battle?.resumeForBackground?.();
+      }
+    },
+    onAdStart: () => {
+      audio.setSuspended(true);
+      battle?.pauseForBackground();
+    },
+    onAdEnd: () => {
+      audio.setSuspended(false);
+      battle?.resumeForBackground?.();
+    },
+  });
+
   document.body.dataset.appScreen = 'menu';
 
-  // VK Storage стартует максимально рано; loading gate держится до store.init().
-  const storage = getStorageService();
+  // Шардированный VK Storage стартует максимально рано; loading gate держится до store.init().
+  const storage = getVkStorageAdapter();
   const storageInitTask = storage.init().catch((error: unknown) => {
     console.error('[main] storage.init failed', error);
   });
@@ -102,23 +128,13 @@ async function boot(): Promise<void> {
   void waitForFonts(FONT_LOAD_TIMEOUT_MS);
 
   const store = new MetaStore({ storage });
-  const battle = createBattleLauncher({
+  const battleLauncher = createBattleLauncher({
     // Прогресс для BattleLoadout (основной путь — progressSnapshot в самом запросе боя).
     getProgress: () => store.getState().progress,
   });
+  battle = battleLauncher;
 
-  // Скрытие вкладки/окна VK: тишина и фоновая пауза боя (если он идёт).
-  // Возврат: только возвращаем звук; бой остаётся на паузе до «Продолжить».
-  installVkLifecycle((hidden) => {
-    if (hidden) {
-      audio.setSuspended(true);
-      battle.pauseForBackground();
-    } else {
-      audio.setSuspended(false);
-    }
-  });
-
-  createMetaApp({ root: resolveUiRoot(), store, battle });
+  createMetaApp({ root: resolveUiRoot(), store, battle: battleLauncher });
 
   // Настройки из store применяем к бою/звуку при ready и при каждом изменении.
   let appliedSettings: MetaStoreState['settings'] | null = null;
@@ -131,7 +147,7 @@ async function boot(): Promise<void> {
     }
     appliedSettings = state.settings;
     setLocale(state.settings.language);
-    battle.applySettings(state.settings);
+    battleLauncher.applySettings(state.settings);
   };
   store.subscribe((state) => applySettings(state));
   applySettings(store.getState());

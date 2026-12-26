@@ -23,7 +23,13 @@ import {
 } from './meta/config/leagues.ts';
 import { AVATAR_DEFS, getAvatarDef } from './meta/config/avatars.ts';
 import { LOGIN_CALENDAR_REWARDS } from './meta/config/calendar.ts';
-import { CHESTS, LEAGUES, LEAGUE_BOTS, SHOP_CARD_CONFIGS } from './meta/config/economy.ts';
+import { LEAGUES, LEAGUE_BOTS, SHOP_CARD_CONFIGS } from './meta/config/economy.ts';
+import {
+  CHEST_TIER_CONFIGS,
+  SKIN_DEFS,
+  STAR_4_PERKS,
+  STAR_UPGRADE_STEPS,
+} from './meta/lootConfig.ts';
 import { MASTERY_BONUSES, PLAYER_PROGRESS_REWARDS } from './meta/config/progression.ts';
 import { DAILY_MISSION_TEMPLATES } from './meta/missionsConfig.ts';
 import { LEVELS } from './game/configs/levels.ts';
@@ -82,9 +88,19 @@ test('i18n content: английские названия и описания ч
     for (const reward of LOGIN_CALENDAR_REWARDS) {
       assert.doesNotMatch(reward.label, CYRILLIC, `calendar day ${reward.day}`);
     }
-    for (const chest of Object.values(CHESTS)) {
-      assert.doesNotMatch(chest.name, CYRILLIC, `${chest.kind} chest name`);
-      assert.doesNotMatch(chest.description, CYRILLIC, `${chest.kind} chest desc`);
+    for (const chest of Object.values(CHEST_TIER_CONFIGS)) {
+      assert.doesNotMatch(chest.name, CYRILLIC, `${chest.tier} chest name`);
+      assert.doesNotMatch(chest.description, CYRILLIC, `${chest.tier} chest desc`);
+    }
+    for (const def of SKIN_DEFS) {
+      assert.doesNotMatch(def.name, CYRILLIC, `${def.id} skin name`);
+      assert.doesNotMatch(def.description, CYRILLIC, `${def.id} skin desc`);
+    }
+    for (const perk of Object.values(STAR_4_PERKS)) {
+      assert.doesNotMatch(perk.label, CYRILLIC, `perk ${perk.kind}`);
+    }
+    for (const step of STAR_UPGRADE_STEPS) {
+      assert.ok(step.cards > 0 && step.coins > 0 && step.statBonus > 0);
     }
     assert.equal(SHOP_CARD_CONFIGS.tank_cards.label, 'Tank Cards');
     assert.deepEqual(
@@ -139,7 +155,10 @@ test('i18n content: возврат к ru восстанавливает русс
   assert.equal(getLeagueByIndex(1).promotionReward, 'Героический сундук + 20 кристаллов');
   assert.equal(LEAGUE_BOT_NAMES[0], 'Стальной Лис');
   assert.equal(LOGIN_CALENDAR_REWARDS[0].label, '200 монет');
-  assert.equal(CHESTS.battle.name, 'Боевой сундук');
+  assert.equal(CHEST_TIER_CONFIGS.basic.name, 'Базовый сундук');
+  assert.equal(CHEST_TIER_CONFIGS.legendary.name, 'Легендарный сундук');
+  assert.equal(SKIN_DEFS[1].name, 'Камуфляж');
+  assert.equal(STAR_4_PERKS.titan.label, '+10% к урону орудий');
   assert.equal(PLAYER_PROGRESS_REWARDS[0].label, '200 монет');
   assert.equal(DAILY_MISSION_TEMPLATES[0].title, 'Сыграть 2 боя');
   assert.equal(LEVELS[0].name, 'Первые дюны');
